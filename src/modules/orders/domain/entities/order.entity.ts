@@ -10,8 +10,10 @@ import { emptyTimeline, type OrderTimeline } from '../order-timeline.js';
 import {
   computeTotal,
   deriveOrderId,
+  fromCents,
   isValidIdempotencyKey,
   lineTotal,
+  toCents,
 } from '../services/order-identity.js';
 
 /** The same limits inventory applies when it holds stock for an order. */
@@ -52,6 +54,14 @@ export interface NewOrderItem {
   quantity: number;
 }
 
+/** The voucher an order was placed with, once one of its uses has been taken for the order. */
+export interface OrderVoucher {
+  voucherId: string;
+  code: string;
+  /** What the voucher takes off the goods; the order's total is the goods minus this. */
+  discountAmount: number;
+}
+
 const refuse = (reason: string): never => {
   throw new OrderDomainException(OrderErrorCodes.DOMAIN_EXCEPTION, { reason });
 };
@@ -81,6 +91,12 @@ export class Order {
     public readonly updatedAt: Date,
     /** When it reached each status (empty until it happens). */
     public readonly timeline: OrderTimeline = emptyTimeline(),
+    /** The voucher this order used, if any; `total` is already net of its `discountAmount`. */
+    public readonly voucherId: string | null = null,
+    public readonly voucherCode: string | null = null,
+    public readonly discountAmount: number = 0,
+    /** Closed (cancelled or expired) and its use of the voucher is not given back yet. */
+    public readonly voucherReturnPending: boolean = false,
   ) {}
 
   /**
@@ -95,6 +111,7 @@ export class Order {
     shippingAddress: ShippingAddress;
     items: ReadonlyArray<NewOrderItem>;
     expiresAt: Date;
+    voucher?: OrderVoucher;
     now?: Date;
   }): Order {
     if (!isValidIdempotencyKey(params.idempotencyKey)) {
@@ -141,8 +158,24 @@ export class Order {
       };
     });
 
-    const total = computeTotal(items);
-    if (total > MAX_ORDER_TOTAL) refuse('The total is too large');
+    const subtotal = computeTotal(items);
+    if (subtotal > MAX_ORDER_TOTAL) refuse('The total is too large');
+
+    // The total is what the customer pays: the goods minus the voucher's discount
+    const voucher = params.voucher;
+    let total = subtotal;
+    if (voucher) {
+      if (
+        !Number.isFinite(voucher.discountAmount) ||
+        voucher.discountAmount <= 0
+      ) {
+        refuse('A voucher must take something off the order');
+      }
+      if (toCents(voucher.discountAmount) >= toCents(subtotal)) {
+        refuse('A voucher cannot take off the whole order');
+      }
+      total = fromCents(toCents(subtotal) - toCents(voucher.discountAmount));
+    }
 
     const now = params.now ?? new Date();
     return new Order(
@@ -159,6 +192,11 @@ export class Order {
       params.expiresAt,
       now,
       now,
+      emptyTimeline(),
+      voucher?.voucherId ?? null,
+      voucher?.code ?? null,
+      voucher?.discountAmount ?? 0,
+      false,
     );
   }
 
@@ -178,6 +216,10 @@ export class Order {
     createdAt: Date;
     updatedAt: Date;
     timeline?: OrderTimeline;
+    voucherId?: string | null;
+    voucherCode?: string | null;
+    discountAmount?: number;
+    voucherReturnPending?: boolean;
   }): Order {
     return new Order(
       data.id,
@@ -194,6 +236,10 @@ export class Order {
       data.createdAt,
       data.updatedAt,
       data.timeline ?? emptyTimeline(),
+      data.voucherId ?? null,
+      data.voucherCode ?? null,
+      data.discountAmount ?? 0,
+      data.voucherReturnPending ?? false,
     );
   }
 
@@ -204,6 +250,11 @@ export class Order {
   /** Whether this order may move to `to` from where it is now. */
   canMoveTo(to: OrderStatus): boolean {
     return canTransition(this.status, to, this.paymentMethod);
+  }
+
+  /** The goods before any voucher: what `total` is when no voucher was used. */
+  get subtotal(): number {
+    return fromCents(toCents(this.total) + toCents(this.discountAmount));
   }
 
   get itemCount(): number {

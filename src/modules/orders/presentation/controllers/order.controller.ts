@@ -108,12 +108,16 @@ export class OrderController {
   })
   @ApiResponse({
     status: 404,
-    description: 'Address not found (ADDR-001)',
+    description: 'Address not found (ADDR-001) or no such voucher (VOU-001)',
   })
   @ApiResponse({
     status: 409,
     description:
-      'Not enough stock (ORD-001), empty cart (ORD-003), items no longer on sale (ORD-004)',
+      'Not enough stock (ORD-001), empty cart (ORD-003), items no longer on sale (ORD-004), or the voucher cannot be used (VOU-002 to VOU-006)',
+  })
+  @ApiResponse({
+    status: 503,
+    description: 'Vouchers unavailable (VOU-007)',
   })
   async place(
     @CurrentUser() user: ICurrentUser,
@@ -130,6 +134,7 @@ export class OrderController {
         idempotencyKey as string,
         dto.addressId,
         dto.paymentMethod,
+        dto.voucherCode,
       ),
     );
     if (replayed) {

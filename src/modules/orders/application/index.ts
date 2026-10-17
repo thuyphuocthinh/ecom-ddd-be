@@ -7,6 +7,7 @@ export * from './commands/cancel-order.handler.js';
 export * from './commands/sweep-commands.js';
 export * from './commands/sweep.handlers.js';
 export * from './services/order-stock-returner.service.js';
+export * from './services/order-voucher-returner.service.js';
 export * from './maintenance/order-maintenance.service.js';
 export * from './sweep.js';
 export * from './commands/shipping-commands.js';

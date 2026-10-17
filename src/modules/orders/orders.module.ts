@@ -5,6 +5,7 @@ import { CatalogModule } from '../catalog/catalog.module.js';
 import { CartModule } from '../cart/cart.module.js';
 import { InventoryModule } from '../inventory/inventory.module.js';
 import { UsersModule } from '../users/users.module.js';
+import { VouchersModule } from '../vouchers/vouchers.module.js';
 import {
   CancelOrderHandler,
   ConfirmOrderHandler,
@@ -15,8 +16,10 @@ import {
   ListOrdersHandler,
   OrderMaintenance,
   OrderStockReturner,
+  OrderVoucherReturner,
   PlaceOrderHandler,
   ReturnStockForCancelledOrdersHandler,
+  ReturnVouchersForClosedOrdersHandler,
   ShipOrderHandler,
   StartOrderPaymentHandler,
   ReopenOrderHandler,
@@ -46,6 +49,7 @@ const CommandHandlers = [
   ExpireDueOrdersHandler,
   FinishPendingCodOrdersHandler,
   ReturnStockForCancelledOrdersHandler,
+  ReturnVouchersForClosedOrdersHandler,
   StartOrderPaymentHandler,
   ReopenOrderHandler,
   ExpireOrderHandler,
@@ -73,6 +77,7 @@ const QueryHandlers = [
     CartModule, // CartOrderingService
     InventoryModule, // the stock commands, through the command bus
     UsersModule, // the address query, through the query bus
+    VouchersModule, // check and take a voucher use, give it back, through the buses
   ],
   controllers: [OrderController, AdminOrderController],
   providers: [
@@ -83,6 +88,7 @@ const QueryHandlers = [
     OrderStatusStreamService,
     OutboxPublisher,
     OrderStockReturner,
+    OrderVoucherReturner,
     OrderMaintenance,
     ...CommandHandlers,
     ...QueryHandlers,

@@ -406,6 +406,38 @@ describe('validateEnv', () => {
     });
   });
 
+  describe('voucher settings', () => {
+    it('are optional: the defaults apply when none is set', () => {
+      expect(() => validateEnv({ ...VALID })).not.toThrow();
+    });
+
+    it('accepts whole numbers, and 0 to switch the sweep off', () => {
+      expect(() =>
+        validateEnv({
+          ...VALID,
+          VOUCHER_MAINTENANCE_INTERVAL_SECONDS: '60',
+          VOUCHER_TAKE_GRACE_SECONDS: '120',
+        }),
+      ).not.toThrow();
+      expect(() =>
+        validateEnv({ ...VALID, VOUCHER_MAINTENANCE_INTERVAL_SECONDS: '0' }),
+      ).not.toThrow();
+    });
+
+    it.each([
+      ['VOUCHER_MAINTENANCE_INTERVAL_SECONDS', '-5'],
+      ['VOUCHER_MAINTENANCE_INTERVAL_SECONDS', '1.5'],
+      ['VOUCHER_MAINTENANCE_INTERVAL_SECONDS', 'often'],
+      ['VOUCHER_TAKE_GRACE_SECONDS', '0'],
+      ['VOUCHER_TAKE_GRACE_SECONDS', '2.5'],
+      ['VOUCHER_TAKE_GRACE_SECONDS', 'soon'],
+    ])('rejects %s=%s', (name, value) => {
+      expect(() => validateEnv({ ...VALID, [name]: value })).toThrow(
+        new RegExp(name),
+      );
+    });
+  });
+
   describe('payment settings', () => {
     it('accepts the defaults, and values in range', () => {
       expect(() => validateEnv({ ...VALID })).not.toThrow();

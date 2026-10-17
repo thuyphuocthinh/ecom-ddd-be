@@ -8,5 +8,7 @@ export class PlaceOrderCommand implements ICommand {
     public readonly idempotencyKey: string,
     public readonly addressId: string,
     public readonly paymentMethod: PaymentMethod,
+    /** A discount code to use on this order (one at most); empty or missing means none. */
+    public readonly voucherCode?: string | null,
   ) {}
 }

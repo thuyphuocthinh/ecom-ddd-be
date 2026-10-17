@@ -9,6 +9,7 @@ import {
   type Order,
 } from '../../domain/index.js';
 import { moveOrder } from '../order-move.js';
+import { OrderVoucherReturner } from '../services/order-voucher-returner.service.js';
 import {
   ExpireOrderCommand,
   ReopenOrderCommand,
@@ -67,6 +68,7 @@ export class ExpireOrderHandler implements ICommandHandler<
   constructor(
     @Inject('IOrderRepository') private readonly orders: IOrderRepository,
     private readonly commandBus: CommandBus,
+    private readonly voucherReturner: OrderVoucherReturner,
   ) {}
 
   async execute({ orderId }: ExpireOrderCommand): Promise<Order> {
@@ -79,6 +81,7 @@ export class ExpireOrderHandler implements ICommandHandler<
         `Order ${orderId} expired but its held stock could not be given back: ${(error as Error).message}`,
       );
     }
+    await this.voucherReturner.giveBackQuietly(expired);
     return expired;
   }
 }

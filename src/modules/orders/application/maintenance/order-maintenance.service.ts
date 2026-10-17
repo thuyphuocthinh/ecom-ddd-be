@@ -12,14 +12,16 @@ import {
   ExpireDueOrdersCommand,
   FinishPendingCodOrdersCommand,
   ReturnStockForCancelledOrdersCommand,
+  ReturnVouchersForClosedOrdersCommand,
 } from '../commands/sweep-commands.js';
 
 const LOCK_NAME = 'order:maintenance';
 const LOCK_TTL_MS = 5 * 60_000;
 
 /**
- * Runs the three sweeps on a timer: expire unpaid online orders, finish cash-on-delivery orders
- * left half-done, and put back the stock of cancelled orders. Every copy of the server runs this
+ * Runs the four sweeps on a timer: expire unpaid online orders, finish cash-on-delivery orders
+ * left half-done, put back the stock of cancelled orders, and give back the voucher use of closed
+ * orders. Every copy of the server runs this
  * under a lock that is not waited for: the one that gets it works, the others skip that round.
  * Each sweep is safe to repeat, and one failing does not stop the next.
  *
@@ -60,6 +62,7 @@ export class OrderMaintenance
             new ExpireDueOrdersCommand(),
             new FinishPendingCodOrdersCommand(),
             new ReturnStockForCancelledOrdersCommand(),
+            new ReturnVouchersForClosedOrdersCommand(),
           ]) {
             try {
               await this.commandBus.execute(command);

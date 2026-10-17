@@ -22,6 +22,10 @@ export class OrderMapper {
       status: row.status as OrderStatus,
       version: row.version,
       stockReturnPending: row.stockReturnPending,
+      voucherId: row.voucherId,
+      voucherCode: row.voucherCode,
+      discountAmount: Number(row.discountAmount),
+      voucherReturnPending: row.voucherReturnPending,
       total: Number(row.total),
       shippingAddress: row.shippingAddress as unknown as ShippingAddress,
       // The same order every time we read it, whatever order Postgres returns the rows in

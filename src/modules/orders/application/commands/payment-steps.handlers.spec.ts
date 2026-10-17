@@ -3,6 +3,7 @@ import type { CommandBus } from '@nestjs/cqrs';
 import { Logger } from '@nestjs/common';
 import { OrderErrorCodes } from '@/core/index.js';
 import { ReleaseReservationCommand } from '../../../inventory/application/index.js';
+import { OrderVoucherReturner } from '../services/order-voucher-returner.service.js';
 import {
   Order,
   OrderStatus,
@@ -202,6 +203,10 @@ describe('the order steps of an online payment (AC-20)', () => {
       new ExpireOrderHandler(
         orders as IOrderRepository,
         bus as unknown as CommandBus,
+        new OrderVoucherReturner(
+          orders as IOrderRepository,
+          bus as unknown as CommandBus,
+        ),
       ).execute(new ExpireOrderCommand('O1'));
 
     beforeEach(() => {

@@ -123,6 +123,37 @@ export const CACHE = {
       INFLIGHT_INDEX: `${GLOBAL_PREFIX}:${GLOBAL_VER}:inventory:v1:inflight_index`,
     },
   },
+  VOUCHER: {
+    _VER: 'v1',
+    SETTINGS: {
+      // How long the "this order took a use" record survives if nobody undoes it (the process
+      // died between Redis and Postgres). Far longer than any repair delay.
+      TAKEN_RECORD_TTL: buildTTL('HOUR', 1),
+      // How long the "this order's use was given back" record survives. Only has to outlast the
+      // retries of a give-back that was cut short, which the sweep makes within minutes.
+      RETURNED_RECORD_TTL: buildTTL('DAY', 1),
+    },
+    KEYS: {
+      // Uses taken of a voucher, all users together. Only a copy: rebuilt from the orders that
+      // carry the voucher when the key is missing. The limit is NOT in Redis, it is read from
+      // Postgres every time.
+      USED: (voucherId: string) =>
+        `${GLOBAL_PREFIX}:${GLOBAL_VER}:voucher:${CACHE.VOUCHER._VER}:used:${voucherId}`,
+      // Uses taken of a voucher by one user. Rebuilt the same way, one (voucher, user) at a time.
+      USED_BY_USER: (voucherId: string, userId: string) =>
+        `${GLOBAL_PREFIX}:${GLOBAL_VER}:voucher:${CACHE.VOUCHER._VER}:used:${voucherId}:user:${userId}`,
+      // "This order took a use": stops a request sent again from taking a second one, and lets a
+      // repair job find a use that leaked (taken, but the order was never saved).
+      TAKEN: (orderId: string) =>
+        `${GLOBAL_PREFIX}:${GLOBAL_VER}:voucher:${CACHE.VOUCHER._VER}:taken:${orderId}`,
+      // Sorted set of the orders that took a use, scored by the moment (milliseconds, Redis clock)
+      // they took it. Lets the repair job find the old ones without scanning keys.
+      TAKEN_INDEX: `${GLOBAL_PREFIX}:${GLOBAL_VER}:voucher:v1:taken_index`,
+      // "The use of this order was given back": makes giving back safe to repeat.
+      RETURNED: (orderId: string) =>
+        `${GLOBAL_PREFIX}:${GLOBAL_VER}:voucher:${CACHE.VOUCHER._VER}:returned:${orderId}`,
+    },
+  },
   CART: {
     _VER: 'v1',
     SETTINGS: {

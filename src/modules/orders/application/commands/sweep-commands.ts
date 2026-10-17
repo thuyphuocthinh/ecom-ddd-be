@@ -8,3 +8,6 @@ export class FinishPendingCodOrdersCommand implements ICommand {}
 
 /** Sweep: cancelled orders whose stock is still to be put back get it put back. */
 export class ReturnStockForCancelledOrdersCommand implements ICommand {}
+
+/** Sweep: closed orders whose voucher use is still to be given back get it given back. */
+export class ReturnVouchersForClosedOrdersCommand implements ICommand {}

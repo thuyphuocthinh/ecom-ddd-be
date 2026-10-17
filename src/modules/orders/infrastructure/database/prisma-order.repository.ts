@@ -10,10 +10,10 @@ import {
   ALL_ORDER_STATUSES,
   Order,
   OrderAlreadyExistsError,
+  OrderStatus,
   TIMELINE_COLUMN,
   type IOrderRepository,
   type OrderListFilters,
-  type OrderStatus,
   type OrderStatusCounts,
   type OutboxEventDraft,
   type TransitionOptions,
@@ -135,6 +135,10 @@ export class PrismaOrderRepository implements IOrderRepository {
             status: order.status,
             version: order.version,
             stockReturnPending: order.stockReturnPending,
+            voucherId: order.voucherId,
+            voucherCode: order.voucherCode,
+            discountAmount: order.discountAmount,
+            voucherReturnPending: order.voucherReturnPending,
             total: order.total,
             shippingAddress:
               order.shippingAddress as unknown as Prisma.InputJsonValue,
@@ -178,6 +182,8 @@ export class PrismaOrderRepository implements IOrderRepository {
   ): Promise<Order | null> {
     return this.prisma.$transaction(async (tx) => {
       const flag = options.stockReturnPending === true;
+      // An order that closes with a voucher owes that voucher its use back
+      const closes = to === OrderStatus.CANCELLED || to === OrderStatus.EXPIRED;
       // The time as text with its zone, turned into the UTC wall time the column holds
       const setExpiry = options.expiresAt
         ? Prisma.sql`"expiresAt" = (${options.expiresAt.toISOString()}::timestamptz AT TIME ZONE 'UTC'),`
@@ -193,6 +199,7 @@ export class PrismaOrderRepository implements IOrderRepository {
         SET "status" = ${to}::"OrderStatus",
             "version" = "version" + 1,
             "stockReturnPending" = ("stockReturnPending" OR ${flag}::boolean),
+            "voucherReturnPending" = ("voucherReturnPending" OR (${closes}::boolean AND "voucherId" IS NOT NULL)),
             ${setExpiry}
             ${setTime}
             "updatedAt" = ${DATABASE_NOW}
@@ -263,6 +270,26 @@ export class PrismaOrderRepository implements IOrderRepository {
       UPDATE "Order"
       SET "stockReturnPending" = false, "updatedAt" = ${DATABASE_NOW}
       WHERE "id" = ${orderId} AND "stockReturnPending" = true`;
+  }
+
+  async findVoucherReturnPendingIds(
+    olderThanSeconds: number,
+    limit: number,
+  ): Promise<string[]> {
+    const rows = await this.prisma.$queryRaw<{ id: string }[]>`
+      SELECT "id" FROM "Order"
+      WHERE "voucherReturnPending" = true
+        AND "updatedAt" <= ${DATABASE_NOW} - make_interval(secs => ${olderThanSeconds})
+      ORDER BY "updatedAt"
+      LIMIT ${limit}`;
+    return rows.map((row) => row.id);
+  }
+
+  async clearVoucherReturnPending(orderId: string): Promise<void> {
+    await this.prisma.$executeRaw`
+      UPDATE "Order"
+      SET "voucherReturnPending" = false, "updatedAt" = ${DATABASE_NOW}
+      WHERE "id" = ${orderId} AND "voucherReturnPending" = true`;
   }
 
   private writeEvent(tx: Prisma.TransactionClient, event: OutboxEventDraft) {

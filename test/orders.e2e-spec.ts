@@ -261,15 +261,18 @@ describe('Orders (e2e)', () => {
     ]);
     expect(Object.keys(order).sort()).toEqual([
       'createdAt',
+      'discountAmount',
       'expiresAt',
       'id',
       'items',
       'paymentMethod',
       'shippingAddress',
       'status',
+      'subtotal',
       'timeline',
       'total',
       'updatedAt',
+      'voucherCode',
     ]);
     // The cart is emptied and the stock is held
     const cart = await http()

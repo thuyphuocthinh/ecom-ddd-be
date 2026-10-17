@@ -1,0 +1,89 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Mã giảm giá (voucher) — test API bằng extension "REST Client" của VS Code (humao.rest-client).
+# Bấm "Send Request" ngay phía trên dòng GET/POST.
+#
+# Cần có sẵn (một lần, theo thứ tự):
+#   - Một tài khoản đã đăng ký (xem http/auth.http). Request 1 đăng nhập để lấy token.
+#   - Sản phẩm và tồn kho:
+#       docker exec -i ecom_postgres psql -U root -d ecom_db < scripts/seed-catalog.sql
+#       docker exec -i ecom_postgres psql -U root -d ecom_db < scripts/seed-stock.sql
+#   - Hai mã mẫu (chạy lại an toàn):
+#       docker exec -i ecom_postgres psql -U root -d ecom_db < scripts/seed-vouchers.sql
+#       GIAM50K  giảm 50.000, đơn tối thiểu 200.000, 100 lượt, mỗi người 1 lượt
+#       SALE10   giảm 10% (tối đa 100.000), không tối thiểu, 1000 lượt, mỗi người 3 lượt
+#   - Một địa chỉ giao hàng và vài món trong giỏ (xem http/addresses.http, http/cart.http).
+#
+# Cách dùng ở giao diện: bấm vào ô "Mã giảm giá" thì gọi GET /vouchers (request 2) để hiện danh sách;
+# mã nào dùng được thì chọn, rồi POST /vouchers/preview (request 3) cho biết giảm bao nhiêu mà chưa tốn
+# lượt nào; bấm "Đặt hàng" thì gửi mã trong POST /orders (xem http/orders.http, request 21).
+# Mỗi đơn dùng được MỘT mã. Mã tính trên cả đơn (không theo từng sản phẩm).
+#
+# Lượt dùng chỉ bị trừ khi ĐẶT ĐƠN. Đơn bị hủy hoặc hết hạn thì lượt được trả lại (chậm nhất vài chục
+# giây, theo vòng quét mỗi 60 giây).
+#
+# Tạo, sửa, tắt mã bằng SQL (chưa có API quản trị). Ví dụ:
+#   - Tắt mã:        UPDATE "Voucher" SET "active" = false WHERE "code" = 'GIAM50K';
+#   - Tăng số lượt:  UPDATE "Voucher" SET "totalLimit" = 200 WHERE "code" = 'GIAM50K';  (có hiệu lực ngay)
+#   - Mã đã có đơn dùng thì không xóa được (database từ chối): hãy tắt mã thay vì xóa.
+#
+# Lỗi hay gặp: VOU-001 không có mã, VOU-002 mã chưa dùng được (kèm errors.reason: DISABLED, NOT_STARTED,
+# ENDED), VOU-003 không hợp với giỏ (BELOW_MINIMUM: chưa đủ đơn tối thiểu; NO_DISCOUNT: không giảm được
+# đồng nào), VOU-004 mã đã hết lượt, VOU-005 bạn đã dùng đủ lượt của mình, VOU-006 cùng đơn nhưng gửi mã
+# khác, VOU-007 mã giảm giá tạm thời không dùng được (Redis), ORD-003 giỏ rỗng (khi xem trước).
+# Giới hạn: GET /vouchers 60 lần/phút/user; POST /vouchers/preview 10 lần/phút/user.
+# ─────────────────────────────────────────────────────────────────────────────
+
+@baseUrl = http://localhost:4000/api/v1
+@email = thuyphuocthinhtpt+1@gmail.com
+@password = 123456Aa
+
+# Lấy tự động từ response của request 1 (không cần sửa)
+@accessToken = {{login.response.body.$.data.accessToken}}
+
+
+### 1. Đăng nhập để lấy token (5 lần/15 phút/IP)
+# @name login
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "{{email}}",
+  "password": "{{password}}"
+}
+
+
+### 2. Danh sách mã đang chạy, mỗi mã đánh dấu dùng được hay không cho GIỎ HIỆN TẠI (và vì sao không)
+# data[].usable, data[].reason (BELOW_MINIMUM, NO_DISCOUNT, USED_UP, USER_LIMIT_REACHED), data[].discountAmount
+GET {{baseUrl}}/vouchers
+Authorization: Bearer {{accessToken}}
+
+
+### 3. Xem trước mã trên giỏ hiện tại (không tốn lượt) → code, discountAmount, subtotal, total
+# Gõ chữ thường hay thừa khoảng trắng đều được
+POST {{baseUrl}}/vouchers/preview
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "code": "giam50k"
+}
+
+
+### 4. Mã không có → 404 VOU-001
+POST {{baseUrl}}/vouchers/preview
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "code": "KHONGCO"
+}
+
+
+### 5. Mã phần trăm có trần (SALE10: 10%, tối đa 100.000)
+POST {{baseUrl}}/vouchers/preview
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "code": "SALE10"
+}

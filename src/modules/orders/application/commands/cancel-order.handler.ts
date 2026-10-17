@@ -10,6 +10,7 @@ import {
   type Order,
 } from '../../domain/index.js';
 import { OrderStockReturner } from '../services/order-stock-returner.service.js';
+import { OrderVoucherReturner } from '../services/order-voucher-returner.service.js';
 import { CancelOrderCommand } from './cancel-order.command.js';
 
 /**
@@ -37,6 +38,7 @@ export class CancelOrderHandler implements ICommandHandler<
   constructor(
     @Inject('IOrderRepository') private readonly orders: IOrderRepository,
     private readonly returner: OrderStockReturner,
+    private readonly voucherReturner: OrderVoucherReturner,
     private readonly commandBus: CommandBus,
   ) {}
 
@@ -62,11 +64,16 @@ export class CancelOrderHandler implements ICommandHandler<
       throw new OrderDomainException(OrderErrorCodes.INVALID_STATE_TRANSITION);
     }
 
+    // The order carries its voucher use until it is given back: the flag was set by the cancel
+    // itself, so a failure here is only logged and the sweep finishes the job
     if (!needsStockBack) {
       await this.giveBackHold(orderId);
+      await this.voucherReturner.giveBackQuietly(cancelled);
       return cancelled;
     }
-    return this.putStockBack(orderId, cancelled);
+    const result = await this.putStockBack(orderId, cancelled);
+    await this.voucherReturner.giveBackQuietly(cancelled);
+    return result;
   }
 
   /** Never throws: the order is cancelled, and an unreleased hold expires by itself. */

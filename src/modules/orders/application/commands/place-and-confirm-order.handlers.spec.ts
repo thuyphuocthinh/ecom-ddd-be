@@ -4,6 +4,7 @@ import {
   DomainException,
   InventoryErrorCodes,
   OrderErrorCodes,
+  VoucherErrorCodes,
   type LockService,
 } from '@/core/index.js';
 import type { SkuLookupService } from '../../../catalog/application/index.js';
@@ -15,6 +16,12 @@ import {
   ReturnReservationCommand,
 } from '../../../inventory/application/index.js';
 import { InventoryDomainException } from '../../../inventory/domain/index.js';
+import {
+  CheckVoucherQuery,
+  RedeemVoucherCommand,
+  UndoVoucherTakeCommand,
+} from '../../../vouchers/application/index.js';
+import { VoucherDomainException } from '../../../vouchers/domain/index.js';
 import {
   Order,
   OrderAlreadyExistsError,
@@ -83,6 +90,9 @@ const setup = (
     lines?: { skuId: string; quantity: number }[];
     skus?: ReturnType<typeof sku>[];
     existing?: Order | null;
+    /** What the vouchers module answers (the default: a voucher that takes 50 off). */
+    checkVoucher?: () => unknown;
+    redeemVoucher?: () => unknown;
   } = {},
 ) => {
   const calls: string[] = [];
@@ -120,7 +130,11 @@ const setup = (
     }),
   };
   const queryBus = {
-    execute: vi.fn(async () => {
+    execute: vi.fn(async (query: object) => {
+      if (query instanceof CheckVoucherQuery) {
+        calls.push('voucher.check');
+        return options.checkVoucher?.() ?? undefined;
+      }
       calls.push('address.get');
       return ADDRESS;
     }),
@@ -134,6 +148,20 @@ const setup = (
       if (command instanceof ReleaseReservationCommand) {
         calls.push('inventory.release');
         return undefined;
+      }
+      if (command instanceof RedeemVoucherCommand) {
+        calls.push('voucher.redeem');
+        return (
+          options.redeemVoucher?.() ?? {
+            voucherId: 'voucher-1',
+            code: 'GIAM50K',
+            discountAmount: 50,
+          }
+        );
+      }
+      if (command instanceof UndoVoucherTakeCommand) {
+        calls.push('voucher.undo');
+        return true;
       }
       if (command instanceof ConfirmOrderCommand) {
         calls.push('order.confirm');
@@ -156,8 +184,11 @@ const setup = (
   return { handler, calls, cart, lookup, orders, lock, queryBus, commandBus };
 };
 
-const place = (method = PaymentMethod.ONLINE, key = KEY) =>
-  new PlaceOrderCommand(USER, key, 'address-1', method);
+const place = (
+  method = PaymentMethod.ONLINE,
+  key = KEY,
+  voucherCode?: string | null,
+) => new PlaceOrderCommand(USER, key, 'address-1', method, voucherCode);
 
 const rejection = async (promise: Promise<unknown>) => {
   try {
@@ -468,6 +499,217 @@ describe('PlaceOrderHandler', () => {
 
       expect(result.order.status).toBe('PENDING');
     });
+  });
+});
+
+describe('PlaceOrderHandler with a voucher', () => {
+  const refusal = (error: typeof VoucherErrorCodes.USED_UP) =>
+    new VoucherDomainException(error);
+
+  it('checks the voucher before anything is held, takes a use right after the stock is held, and writes the order after both (AC-24)', async () => {
+    const s = setup();
+
+    const result = await s.handler.execute(
+      place(PaymentMethod.ONLINE, KEY, 'giam50k'),
+    );
+
+    expect(s.calls).toEqual([
+      'lock',
+      'cart.getLines',
+      'catalog.findMany',
+      'address.get',
+      'voucher.check',
+      'inventory.reserve',
+      'voucher.redeem',
+      'orders.create',
+      'cart.removeLines',
+    ]);
+    // 2 x 100 = 200 goods, 50 off: the customer pays 150
+    expect(result.order).toMatchObject({
+      total: 150,
+      discountAmount: 50,
+      voucherCode: 'GIAM50K',
+      voucherId: 'voucher-1',
+    });
+    expect(result.order.subtotal).toBe(200);
+  });
+
+  it('checks and takes with the goods of the order and the code the customer gave', async () => {
+    const s = setup();
+
+    await s.handler.execute(place(PaymentMethod.COD, KEY, '  giam50k '));
+
+    const check = s.queryBus.execute.mock.calls
+      .map(([q]) => q)
+      .find((q) => q instanceof CheckVoucherQuery) as CheckVoucherQuery;
+    expect(check).toMatchObject({
+      userId: USER,
+      code: 'giam50k',
+      subtotal: 200,
+    });
+    const redeem = s.commandBus.execute.mock.calls
+      .map(([c]) => c)
+      .find((c) => c instanceof RedeemVoucherCommand) as RedeemVoucherCommand;
+    expect(redeem).toMatchObject({
+      orderId: ORDER_ID,
+      userId: USER,
+      code: 'giam50k',
+      subtotal: 200,
+    });
+  });
+
+  it.each([[undefined], [null], [''], ['   ']])(
+    'a code of %j means no voucher: the vouchers are not asked at all',
+    async (code) => {
+      const s = setup();
+
+      const result = await s.handler.execute(
+        place(PaymentMethod.ONLINE, KEY, code as never),
+      );
+
+      expect(s.calls.filter((c) => c.startsWith('voucher.'))).toEqual([]);
+      expect(result.order).toMatchObject({
+        total: 200,
+        discountAmount: 0,
+        voucherCode: null,
+      });
+    },
+  );
+
+  it('a code that cannot be used turns the request away before anything is held (AC-26)', async () => {
+    const s = setup({
+      checkVoucher: () => {
+        throw refusal(VoucherErrorCodes.NOT_FOUND);
+      },
+    });
+
+    const error = await rejection(
+      s.handler.execute(place(PaymentMethod.ONLINE, KEY, 'NOPE')),
+    );
+
+    expect(error.code).toBe(VoucherErrorCodes.NOT_FOUND.code);
+    expect(s.calls).not.toContain('inventory.reserve');
+    expect(s.calls).not.toContain('voucher.redeem');
+    expect(s.orders.create).not.toHaveBeenCalled();
+    expect(s.cart.removeLines).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['used up', VoucherErrorCodes.USED_UP],
+    ['used up by this person', VoucherErrorCodes.USER_LIMIT_REACHED],
+    ['no longer usable', VoucherErrorCodes.NOT_ACTIVE],
+  ])(
+    'a use lost to somebody else (%s) gives the stock back at once and saves nothing (AC-26)',
+    async (_name, code) => {
+      const s = setup({
+        redeemVoucher: () => {
+          throw refusal(code);
+        },
+      });
+
+      const error = await rejection(
+        s.handler.execute(place(PaymentMethod.ONLINE, KEY, 'GIAM50K')),
+      );
+
+      expect(error.code).toBe(code.code);
+      expect(s.calls).toEqual([
+        'lock',
+        'cart.getLines',
+        'catalog.findMany',
+        'address.get',
+        'voucher.check',
+        'inventory.reserve',
+        'voucher.redeem',
+        'inventory.release',
+      ]);
+      expect(s.orders.create).not.toHaveBeenCalled();
+      expect(s.cart.removeLines).not.toHaveBeenCalled();
+    },
+  );
+
+  it('the vouchers being out of reach (VOU-007) keeps the held stock, like every temporary failure (AC-26)', async () => {
+    const s = setup({
+      redeemVoucher: () => {
+        throw refusal(VoucherErrorCodes.UNAVAILABLE);
+      },
+    });
+
+    const error = await rejection(
+      s.handler.execute(place(PaymentMethod.ONLINE, KEY, 'GIAM50K')),
+    );
+
+    expect(error.code).toBe(VoucherErrorCodes.UNAVAILABLE.code);
+    expect(s.calls).toContain('inventory.reserve');
+    expect(s.calls).not.toContain('inventory.release');
+    expect(s.orders.create).not.toHaveBeenCalled();
+  });
+
+  it('a temporary failure while saving keeps the stock AND the use for the request sent again (AC-25)', async () => {
+    const s = setup();
+    const failure = new Error('connection lost');
+    s.orders.create.mockRejectedValueOnce(failure);
+
+    await expect(
+      s.handler.execute(place(PaymentMethod.ONLINE, KEY, 'GIAM50K')),
+    ).rejects.toBe(failure);
+
+    expect(s.calls).toContain('voucher.redeem');
+    expect(s.calls).not.toContain('voucher.undo');
+    expect(s.calls).not.toContain('inventory.release');
+  });
+
+  it('an order that is refused for good gives back the stock AND the voucher use (AC-25)', async () => {
+    const s = setup({
+      skus: [sku('A', 99_999_999.99)],
+      lines: [{ skuId: 'A', quantity: 1000 }],
+    });
+
+    const error = await rejection(
+      s.handler.execute(place(PaymentMethod.ONLINE, KEY, 'GIAM50K')),
+    );
+
+    expect(error.code).toBe(OrderErrorCodes.DOMAIN_EXCEPTION.code);
+    expect(s.calls).toContain('inventory.release');
+    expect(s.calls).toContain('voucher.undo');
+  });
+
+  it('a refused order without a voucher does not ask the vouchers to undo anything', async () => {
+    const s = setup({
+      skus: [sku('A', 99_999_999.99)],
+      lines: [{ skuId: 'A', quantity: 1000 }],
+    });
+
+    await rejection(s.handler.execute(place(PaymentMethod.ONLINE)));
+
+    expect(s.calls).not.toContain('voucher.undo');
+  });
+
+  it('does not give back the use when the order turns out to exist already: that use belongs to the order', async () => {
+    const s = setup();
+    const saved = orderOf(PaymentMethod.ONLINE);
+    s.orders.create.mockRejectedValueOnce(
+      new OrderAlreadyExistsError(ORDER_ID),
+    );
+    s.orders.findById.mockResolvedValueOnce(null).mockResolvedValueOnce(saved);
+
+    const result = await s.handler.execute(
+      place(PaymentMethod.ONLINE, KEY, 'GIAM50K'),
+    );
+
+    expect(result).toEqual({ order: saved, replayed: true });
+    expect(s.calls).not.toContain('voucher.undo');
+    expect(s.calls).not.toContain('inventory.release');
+  });
+
+  it('a request sent again for an order that exists answers it without asking the vouchers (AC-25)', async () => {
+    const s = setup({ existing: orderOf(PaymentMethod.ONLINE) });
+
+    const result = await s.handler.execute(
+      place(PaymentMethod.ONLINE, KEY, 'GIAM50K'),
+    );
+
+    expect(result.replayed).toBe(true);
+    expect(s.calls.filter((c) => c.startsWith('voucher.'))).toEqual([]);
   });
 });
 

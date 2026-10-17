@@ -160,6 +160,117 @@ describe('Order.create', () => {
   });
 });
 
+describe('Order.create with a voucher (AC-24)', () => {
+  const voucher = (discountAmount: number) => ({
+    voucherId: 'voucher-1',
+    code: 'GIAM50K',
+    discountAmount,
+  });
+
+  it('the total is the goods minus the discount, the lines stay as they are', () => {
+    const order = make({ voucher: voucher(50_000) });
+
+    expect(order.subtotal).toBe(8179000.5);
+    expect(order.discountAmount).toBe(50_000);
+    expect(order.total).toBe(8129000.5);
+    expect(order.items.map((i) => i.lineTotal)).toEqual([7980000, 199000.5]);
+    expect(order).toMatchObject({
+      voucherId: 'voucher-1',
+      voucherCode: 'GIAM50K',
+      voucherReturnPending: false,
+    });
+  });
+
+  it('is exact to the hundredth', () => {
+    const order = make({ voucher: voucher(0.25) });
+
+    expect(order.total).toBe(8179000.25);
+    expect(order.subtotal).toBe(8179000.5);
+  });
+
+  it('without a voucher: no discount, the total is the goods, nothing to give back', () => {
+    const order = make();
+
+    expect(order).toMatchObject({
+      voucherId: null,
+      voucherCode: null,
+      discountAmount: 0,
+      voucherReturnPending: false,
+      total: 8179000.5,
+    });
+    expect(order.subtotal).toBe(order.total);
+  });
+
+  it.each([[0], [-1], [Number.NaN], [Number.POSITIVE_INFINITY]])(
+    'refuses a voucher that takes %s off (ORD-000)',
+    (discount) => {
+      expect(failure(() => make({ voucher: voucher(discount) })).code).toBe(
+        'ORD-000',
+      );
+    },
+  );
+
+  it('refuses a voucher that would take off the whole order, or more (ORD-000)', () => {
+    expect(failure(() => make({ voucher: voucher(8179000.5) })).code).toBe(
+      'ORD-000',
+    );
+    expect(failure(() => make({ voucher: voucher(9_000_000) })).code).toBe(
+      'ORD-000',
+    );
+  });
+
+  it('an order read back from the database keeps its voucher, and one from before vouchers has none', () => {
+    const order = make({ voucher: voucher(50_000) });
+    const restored = Order.restore({
+      ...order,
+      voucherReturnPending: true,
+    } as never);
+    expect(restored).toMatchObject({
+      voucherId: 'voucher-1',
+      discountAmount: 50_000,
+      voucherReturnPending: true,
+    });
+    expect(restored.subtotal).toBe(8179000.5);
+
+    const old = Order.restore({
+      id: 'o',
+      userId: 'u',
+      idempotencyKey: 'k',
+      paymentMethod: PaymentMethod.COD,
+      status: OrderStatus.PENDING,
+      version: 1,
+      stockReturnPending: false,
+      total: 100,
+      shippingAddress: ADDRESS,
+      items: [],
+      expiresAt: new Date(),
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    expect(old).toMatchObject({
+      voucherId: null,
+      voucherCode: null,
+      discountAmount: 0,
+      voucherReturnPending: false,
+    });
+    expect(old.subtotal).toBe(100);
+  });
+
+  it('order.created tells what the voucher took off, and still nothing personal', () => {
+    const order = make({ voucher: voucher(50_000) });
+
+    const event = orderCreatedEvent(order);
+
+    expect(event.payload).toMatchObject({
+      total: 8129000.5,
+      subtotal: 8179000.5,
+      discountAmount: 50_000,
+      voucherCode: 'GIAM50K',
+    });
+    expect(JSON.stringify(event)).not.toContain('0912345678');
+  });
+});
+
 describe('Order.canMoveTo and isFinal', () => {
   it('follows the table for its own payment method', () => {
     const online = make({ paymentMethod: PaymentMethod.ONLINE });
@@ -215,6 +326,9 @@ describe('the outbox events of an order (AC-15)', () => {
       userId: 'user-1',
       paymentMethod: 'COD',
       total: 8179000.5,
+      subtotal: 8179000.5,
+      discountAmount: 0,
+      voucherCode: null,
       expiresAt: '2026-10-11T09:00:00.000Z',
       items: [
         { skuId: 'A', quantity: 2, unitPrice: 3990000 },

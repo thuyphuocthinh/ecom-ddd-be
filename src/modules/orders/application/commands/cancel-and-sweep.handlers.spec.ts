@@ -21,6 +21,7 @@ import {
 } from '../../domain/index.js';
 import type { OrdersConfig } from '../../orders.config.js';
 import { OrderStockReturner } from '../services/order-stock-returner.service.js';
+import { OrderVoucherReturner } from '../services/order-voucher-returner.service.js';
 import { OrderMaintenance } from '../maintenance/order-maintenance.service.js';
 import { SWEEP_BATCH_SIZE, SWEEP_MAX_BATCHES } from '../sweep.js';
 import { CancelOrderCommand } from './cancel-order.command.js';
@@ -29,6 +30,7 @@ import {
   ExpireDueOrdersHandler,
   FinishPendingCodOrdersHandler,
   ReturnStockForCancelledOrdersHandler,
+  ReturnVouchersForClosedOrdersHandler,
 } from './sweep.handlers.js';
 
 const USER = 'user-1';
@@ -113,6 +115,12 @@ const fakeOrders = (calls: string[], stored: Order[] = []) => {
     clearStockReturnPending: vi.fn(async () => {
       calls.push('clearFlag');
     }),
+    findVoucherReturnPendingIds: vi.fn(
+      async (_s: number, _limit: number): Promise<string[]> => [],
+    ),
+    clearVoucherReturnPending: vi.fn(async () => {
+      calls.push('clearVoucherFlag');
+    }),
   };
 };
 
@@ -147,6 +155,10 @@ describe('CancelOrderHandler', () => {
     const handler = new CancelOrderHandler(
       orders as unknown as IOrderRepository,
       returner,
+      new OrderVoucherReturner(
+        orders as unknown as IOrderRepository,
+        bus as unknown as CommandBus,
+      ),
       bus as unknown as CommandBus,
     );
     return { handler, calls, orders, bus };
@@ -350,6 +362,10 @@ describe('ExpireDueOrdersHandler', () => {
     const handler = new ExpireDueOrdersHandler(
       repo as unknown as IOrderRepository,
       bus as unknown as CommandBus,
+      new OrderVoucherReturner(
+        repo as unknown as IOrderRepository,
+        bus as unknown as CommandBus,
+      ),
     );
     return { handler, calls, repo, bus };
   };
@@ -430,9 +446,11 @@ describe('ExpireDueOrdersHandler', () => {
     repo.findDueOnlineIds.mockResolvedValue(
       Array.from({ length: SWEEP_BATCH_SIZE }, (_, i) => `missing-${i}`),
     );
+    const bus = fakeBus(calls) as unknown as CommandBus;
     const handler = new ExpireDueOrdersHandler(
       repo as unknown as IOrderRepository,
-      fakeBus(calls) as unknown as CommandBus,
+      bus,
+      new OrderVoucherReturner(repo as unknown as IOrderRepository, bus),
     );
 
     await handler.execute();
@@ -455,6 +473,10 @@ describe('FinishPendingCodOrdersHandler', () => {
       handler: new FinishPendingCodOrdersHandler(
         repo as unknown as IOrderRepository,
         bus as unknown as CommandBus,
+        new OrderVoucherReturner(
+          repo as unknown as IOrderRepository,
+          bus as unknown as CommandBus,
+        ),
       ),
     };
   };
@@ -571,7 +593,7 @@ describe('OrderMaintenance', () => {
     return { maintenance, calls, lock };
   };
 
-  it('runs the three sweeps in order, under a lock it does not wait for', async () => {
+  it('runs the four sweeps in order, under a lock it does not wait for', async () => {
     const s = setup(0);
 
     await s.maintenance.runOnce();
@@ -580,6 +602,7 @@ describe('OrderMaintenance', () => {
       'ExpireDueOrdersCommand',
       'FinishPendingCodOrdersCommand',
       'ReturnStockForCancelledOrdersCommand',
+      'ReturnVouchersForClosedOrdersCommand',
     ]);
     expect(s.lock.run.mock.calls[0][2]).toMatchObject({ waitMs: 0 });
   });
@@ -596,6 +619,7 @@ describe('OrderMaintenance', () => {
       'ExpireDueOrdersCommand',
       'FinishPendingCodOrdersCommand',
       'ReturnStockForCancelledOrdersCommand',
+      'ReturnVouchersForClosedOrdersCommand',
     ]);
   });
 
@@ -620,12 +644,238 @@ describe('OrderMaintenance', () => {
       const on = setup(1);
       on.maintenance.onApplicationBootstrap();
       await vi.advanceTimersByTimeAsync(1100);
-      expect(on.calls.length).toBe(3);
+      expect(on.calls.length).toBe(4);
       on.maintenance.onModuleDestroy();
       await vi.advanceTimersByTimeAsync(5000);
-      expect(on.calls.length).toBe(3);
+      expect(on.calls.length).toBe(4);
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+/** An order that was placed with a voucher (a use of it was taken). */
+const withVoucher = (order: Order) =>
+  Order.restore({
+    ...order,
+    voucherId: 'voucher-1',
+    voucherCode: 'GIAM50K',
+    discountAmount: 10,
+  } as never);
+
+describe('closing an order that carries a voucher (AC-27)', () => {
+  const GIVE_BACK = 'ReturnVoucherUseCommand';
+
+  const cancelSetup = (
+    order: Order,
+    handlers: Record<string, (c: any) => unknown> = {},
+  ) => {
+    const calls: string[] = [];
+    const orders = fakeOrders(calls, [order]);
+    const bus = fakeBus(calls, handlers);
+    const handler = new CancelOrderHandler(
+      orders as unknown as IOrderRepository,
+      new OrderStockReturner(
+        orders as unknown as IOrderRepository,
+        bus as unknown as CommandBus,
+      ),
+      new OrderVoucherReturner(
+        orders as unknown as IOrderRepository,
+        bus as unknown as CommandBus,
+      ),
+      bus as unknown as CommandBus,
+    );
+    return { handler, calls, orders, bus };
+  };
+
+  it('cancelling a PENDING order: the order changes first, the stock goes back, then the voucher use goes back and the flag is cleared', async () => {
+    const order = withVoucher(
+      orderOf(OrderStatus.PENDING, PaymentMethod.ONLINE),
+    );
+    const s = cancelSetup(order);
+
+    await s.handler.execute(new CancelOrderCommand(USER, order.id));
+
+    expect(s.calls).toEqual([
+      'transition:CANCELLED',
+      'ReleaseReservationCommand',
+      GIVE_BACK,
+      'clearVoucherFlag',
+    ]);
+    const command = s.bus.execute.mock.calls
+      .map(([c]) => c)
+      .find((c) => c.constructor.name === GIVE_BACK);
+    expect(command).toMatchObject({
+      orderId: order.id,
+      voucherId: 'voucher-1',
+      userId: USER,
+    });
+  });
+
+  it('cancelling a CONFIRMED order: the voucher use goes back after the stock does', async () => {
+    const order = withVoucher(orderOf(OrderStatus.CONFIRMED));
+    const s = cancelSetup(order);
+
+    await s.handler.execute(new CancelOrderCommand(USER, order.id));
+
+    expect(s.calls).toEqual([
+      'transition:CANCELLED:flag',
+      'ReturnReservationCommand',
+      'clearFlag',
+      GIVE_BACK,
+      'clearVoucherFlag',
+    ]);
+  });
+
+  it('an order without a voucher never calls the vouchers and has no flag to clear', async () => {
+    const order = orderOf(OrderStatus.PENDING, PaymentMethod.ONLINE);
+    const s = cancelSetup(order);
+
+    await s.handler.execute(new CancelOrderCommand(USER, order.id));
+
+    expect(s.calls).not.toContain(GIVE_BACK);
+    expect(s.calls).not.toContain('clearVoucherFlag');
+  });
+
+  it('giving the use back fails: the order is still cancelled, the flag is NOT cleared, and the answer is a success', async () => {
+    const order = withVoucher(
+      orderOf(OrderStatus.PENDING, PaymentMethod.ONLINE),
+    );
+    const s = cancelSetup(order, {
+      [GIVE_BACK]: () => {
+        throw new Error('vouchers are down');
+      },
+    });
+
+    const result = await s.handler.execute(
+      new CancelOrderCommand(USER, order.id),
+    );
+
+    expect(result.status).toBe('CANCELLED');
+    expect(s.calls).toContain(GIVE_BACK);
+    expect(s.calls).not.toContain('clearVoucherFlag');
+  });
+
+  it('the expiry sweep gives the use back after the order is expired and the stock released', async () => {
+    const order = withVoucher(
+      orderOf(OrderStatus.PENDING, PaymentMethod.ONLINE),
+    );
+    const calls: string[] = [];
+    const repo = fakeOrders(calls, [order]);
+    repo.findDueOnlineIds
+      .mockResolvedValueOnce([order.id])
+      .mockResolvedValue([]);
+    const bus = fakeBus(calls);
+    const handler = new ExpireDueOrdersHandler(
+      repo as unknown as IOrderRepository,
+      bus as unknown as CommandBus,
+      new OrderVoucherReturner(
+        repo as unknown as IOrderRepository,
+        bus as unknown as CommandBus,
+      ),
+    );
+
+    expect(await handler.execute()).toBe(1);
+
+    expect(calls).toEqual([
+      'transition:EXPIRED',
+      'ReleaseReservationCommand',
+      GIVE_BACK,
+      'clearVoucherFlag',
+    ]);
+  });
+
+  it('a cash-on-delivery order whose held stock was lost expires and gives its voucher use back', async () => {
+    const order = withVoucher(orderOf(OrderStatus.PENDING));
+    const calls: string[] = [];
+    const repo = fakeOrders(calls, [order]);
+    repo.findPendingCodIds
+      .mockResolvedValueOnce([order.id])
+      .mockResolvedValue([]);
+    const bus = fakeBus(calls, {
+      ConfirmOrderCommand: () => ({ kind: 'HOLD_LOST' }),
+    });
+    const handler = new FinishPendingCodOrdersHandler(
+      repo as unknown as IOrderRepository,
+      bus as unknown as CommandBus,
+      new OrderVoucherReturner(
+        repo as unknown as IOrderRepository,
+        bus as unknown as CommandBus,
+      ),
+    );
+
+    expect(await handler.execute()).toBe(1);
+
+    expect(calls).toEqual([
+      'ConfirmOrderCommand',
+      'transition:EXPIRED',
+      GIVE_BACK,
+      'clearVoucherFlag',
+    ]);
+  });
+});
+
+describe('ReturnVouchersForClosedOrdersHandler', () => {
+  it('gives the use back for each order found, older than the grace period, and one failure does not stop the others', async () => {
+    const calls: string[] = [];
+    const orders = ['o1', 'o2', 'o3'].map((key) =>
+      withVoucher(
+        orderOf(
+          OrderStatus.CANCELLED,
+          PaymentMethod.ONLINE,
+          `checkout-key-${key}00000`,
+        ),
+      ),
+    );
+    const repo = fakeOrders(calls, orders);
+    repo.findVoucherReturnPendingIds
+      .mockResolvedValueOnce(orders.map((o) => o.id))
+      .mockResolvedValue([]);
+    const bus = fakeBus(calls, {
+      ReturnVoucherUseCommand: (c: { orderId: string }) => {
+        if (c.orderId === orders[1].id) throw new Error('vouchers are down');
+      },
+    });
+    const handler = new ReturnVouchersForClosedOrdersHandler(
+      repo as unknown as IOrderRepository,
+      new OrderVoucherReturner(
+        repo as unknown as IOrderRepository,
+        bus as unknown as CommandBus,
+      ),
+    );
+
+    const count = await handler.execute();
+
+    expect(count).toBe(2);
+    expect(repo.findVoucherReturnPendingIds).toHaveBeenCalledWith(
+      30,
+      SWEEP_BATCH_SIZE,
+    );
+    expect(repo.clearVoucherReturnPending).toHaveBeenCalledTimes(2);
+    expect(repo.clearVoucherReturnPending).not.toHaveBeenCalledWith(
+      orders[1].id,
+    );
+  });
+
+  it('an order that is gone, or has no voucher, is skipped without calling the vouchers', async () => {
+    const calls: string[] = [];
+    const plain = orderOf(OrderStatus.CANCELLED, PaymentMethod.ONLINE);
+    const repo = fakeOrders(calls, [plain]);
+    repo.findVoucherReturnPendingIds
+      .mockResolvedValueOnce([plain.id, 'gone'])
+      .mockResolvedValue([]);
+    const bus = fakeBus(calls);
+    const handler = new ReturnVouchersForClosedOrdersHandler(
+      repo as unknown as IOrderRepository,
+      new OrderVoucherReturner(
+        repo as unknown as IOrderRepository,
+        bus as unknown as CommandBus,
+      ),
+    );
+
+    await handler.execute();
+
+    expect(calls).not.toContain('ReturnVoucherUseCommand');
+    expect(repo.clearVoucherReturnPending).not.toHaveBeenCalled();
   });
 });

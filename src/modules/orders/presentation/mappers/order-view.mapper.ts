@@ -10,7 +10,7 @@ const SUMMARY_ITEMS = 3;
 
 /**
  * What the outside world sees of an order. Written out field by field on purpose: the user id, the
- * Idempotency-Key, the version and the stock flag are internal, and a field added to the entity
+ * Idempotency-Key, the version, the voucher id and the stock and voucher flags are internal, and a field added to the entity
  * later must not leak by accident.
  */
 export class OrderViewMapper {
@@ -19,6 +19,9 @@ export class OrderViewMapper {
       id: order.id,
       status: order.status,
       paymentMethod: order.paymentMethod,
+      subtotal: order.subtotal,
+      discountAmount: order.discountAmount,
+      voucherCode: order.voucherCode,
       total: order.total,
       items: order.items.map((item) => ({
         skuId: item.skuId,

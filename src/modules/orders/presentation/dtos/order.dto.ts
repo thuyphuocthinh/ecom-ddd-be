@@ -40,6 +40,16 @@ export class PlaceOrderDto {
   })
   @IsEnum(PaymentMethod)
   paymentMethod: PaymentMethod;
+
+  @ApiPropertyOptional({
+    description:
+      'A discount code to use on this order (one at most; upper or lower case). Pick it from GET /vouchers. Leave it out to use none.',
+    example: 'GIAM50K',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  voucherCode?: string;
 }
 
 /** The filters that narrow a list of orders and the count of them. */
@@ -204,7 +214,21 @@ export class OrderResponseDto {
   @ApiProperty({ enum: PaymentMethod })
   paymentMethod: PaymentMethod;
 
-  @ApiProperty()
+  @ApiProperty({ description: 'The goods before any voucher' })
+  subtotal: number;
+
+  @ApiProperty({ description: 'What the voucher took off (0 without one)' })
+  discountAmount: number;
+
+  @ApiProperty({
+    nullable: true,
+    description: 'The voucher used on this order, or null',
+  })
+  voucherCode: string | null;
+
+  @ApiProperty({
+    description: 'What the customer pays: the subtotal minus the discount',
+  })
   total: number;
 
   @ApiProperty({ type: [OrderItemResponseDto] })

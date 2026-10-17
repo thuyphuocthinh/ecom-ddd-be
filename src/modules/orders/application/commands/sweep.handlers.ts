@@ -8,11 +8,13 @@ import {
   type IOrderRepository,
 } from '../../domain/index.js';
 import { OrderStockReturner } from '../services/order-stock-returner.service.js';
+import { OrderVoucherReturner } from '../services/order-voucher-returner.service.js';
 import { SWEEP_GRACE_SECONDS, sweepInBatches } from '../sweep.js';
 import {
   ExpireDueOrdersCommand,
   FinishPendingCodOrdersCommand,
   ReturnStockForCancelledOrdersCommand,
+  ReturnVouchersForClosedOrdersCommand,
 } from './sweep-commands.js';
 import type { ConfirmOrderResult } from './confirm-order.handler.js';
 import { ConfirmOrderCommand } from './confirm-order.command.js';
@@ -32,6 +34,7 @@ export class ExpireDueOrdersHandler implements ICommandHandler<
   constructor(
     @Inject('IOrderRepository') private readonly orders: IOrderRepository,
     private readonly commandBus: CommandBus,
+    private readonly voucherReturner: OrderVoucherReturner,
   ) {}
 
   execute(): Promise<number> {
@@ -63,6 +66,7 @@ export class ExpireDueOrdersHandler implements ICommandHandler<
         `Order ${orderId} expired but its held stock could not be given back: ${(error as Error).message}`,
       );
     }
+    await this.voucherReturner.giveBackQuietly(order);
     return true;
   }
 }
@@ -84,6 +88,7 @@ export class FinishPendingCodOrdersHandler implements ICommandHandler<
   constructor(
     @Inject('IOrderRepository') private readonly orders: IOrderRepository,
     private readonly commandBus: CommandBus,
+    private readonly voucherReturner: OrderVoucherReturner,
   ) {}
 
   execute(): Promise<number> {
@@ -121,6 +126,7 @@ export class FinishPendingCodOrdersHandler implements ICommandHandler<
       OrderStatus.EXPIRED,
       orderStatusChangedEvent(order, OrderStatus.PENDING, OrderStatus.EXPIRED),
     );
+    if (expired) await this.voucherReturner.giveBackQuietly(order);
     return expired !== null;
   }
 }
@@ -155,6 +161,41 @@ export class ReturnStockForCancelledOrdersHandler implements ICommandHandler<
       (orderId, error) =>
         this.logger.error(
           `Could not put back the stock of order ${orderId}: ${error.message}`,
+        ),
+    );
+  }
+}
+
+/**
+ * Closed orders whose voucher use is still to be given back: the order was cancelled or expired
+ * but the request died, or the vouchers module was out of reach, before the use was given back.
+ * Returns how many orders it gave a use back for.
+ */
+@CommandHandler(ReturnVouchersForClosedOrdersCommand)
+export class ReturnVouchersForClosedOrdersHandler implements ICommandHandler<
+  ReturnVouchersForClosedOrdersCommand,
+  number
+> {
+  private readonly logger = new Logger(
+    ReturnVouchersForClosedOrdersHandler.name,
+  );
+
+  constructor(
+    @Inject('IOrderRepository') private readonly orders: IOrderRepository,
+    private readonly returner: OrderVoucherReturner,
+  ) {}
+
+  execute(): Promise<number> {
+    return sweepInBatches(
+      (limit) =>
+        this.orders.findVoucherReturnPendingIds(SWEEP_GRACE_SECONDS, limit),
+      async (orderId) => {
+        await this.returner.giveBackById(orderId);
+        return true;
+      },
+      (orderId, error) =>
+        this.logger.error(
+          `Could not give back the voucher use of order ${orderId}: ${error.message}`,
         ),
     );
   }

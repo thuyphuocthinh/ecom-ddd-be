@@ -223,3 +223,20 @@ Authorization: Bearer {{accessToken}}
 ### 20. Số đơn theo từng trạng thái (cho các tab). Nhận createdFrom, createdTo, q như danh sách; KHÔNG nhận status hay limit
 GET {{baseUrl}}/orders/counts?createdFrom=2026-10-01T00:00:00%2B07:00
 Authorization: Bearer {{accessToken}}
+
+
+
+### 21. Đặt đơn KÈM MÃ GIẢM GIÁ (xem http/vouchers.http): body có thêm "voucherCode" (một mã mỗi đơn, hoa thường đều được)
+# Đơn trả về có subtotal (tiền hàng), discountAmount (mức giảm), voucherCode và total (= tiền khách phải trả, đã trừ giảm).
+# Mã sai hoặc không dùng được → VOU-001 đến VOU-005 và KHÔNG có đơn nào, hàng không bị giữ; Redis mã giảm giá lỗi → 503 VOU-007.
+# Hủy đơn hoặc để đơn hết hạn thì lượt dùng mã được trả lại. Gửi lại cùng Idempotency-Key không tốn lượt thứ hai.
+POST {{baseUrl}}/orders
+Authorization: Bearer {{accessToken}}
+Idempotency-Key: voucher-order-0001
+Content-Type: application/json
+
+{
+  "addressId": "{{addressId}}",
+  "paymentMethod": "COD",
+  "voucherCode": "GIAM50K"
+}

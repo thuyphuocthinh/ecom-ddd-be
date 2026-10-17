@@ -329,34 +329,80 @@ enum PaymentMethod {
 // and that stock has not been put back yet (cleared once it is).
 // Hand-written in the migration (Prisma cannot express them): CHECKs on total and version, and a
 // partial index on the orders whose stock is still to be put back.
+// voucherId, voucherCode, discountAmount: the voucher used, if any. `total` is what the customer
+// pays (the goods minus discountAmount). An order that carries a voucher and is not CANCELLED or
+// EXPIRED IS one use of that voucher: this table is the ledger of the uses (see the vouchers module).
+// voucherReturnPending = the order was closed (CANCELLED or EXPIRED) and its use of the voucher has
+// not been given back yet (set by the same UPDATE that closes the order, cleared once it is back).
+// Hand-written in the migration: CHECKs on the voucher columns, and two partial indexes (the uses of
+// a voucher, and the orders whose use is still to be given back).
 model Order {
-  id                 String        @id
-  userId             String
-  idempotencyKey     String        @db.VarChar(100)
-  paymentMethod      PaymentMethod
-  status             OrderStatus   @default(PENDING)
-  version            Int           @default(1)
-  stockReturnPending Boolean       @default(false)
-  total              Decimal       @db.Decimal(12, 2)
-  shippingAddress    Json
-  expiresAt          DateTime
+  id                   String        @id
+  userId               String
+  idempotencyKey       String        @db.VarChar(100)
+  paymentMethod        PaymentMethod
+  status               OrderStatus   @default(PENDING)
+  version              Int           @default(1)
+  stockReturnPending   Boolean       @default(false)
+  voucherId            String?
+  voucherCode          String?       @db.VarChar(20)
+  discountAmount       Decimal       @default(0) @db.Decimal(12, 2)
+  voucherReturnPending Boolean       @default(false)
+  total                Decimal       @db.Decimal(12, 2)
+  shippingAddress      Json
+  expiresAt            DateTime
   // When the order reached each of these statuses, by the database clock, written in the same
   // UPDATE that moves the status. Empty until it happens (and for orders from before they existed).
-  confirmedAt        DateTime?
-  shippedAt          DateTime?
-  deliveredAt        DateTime?
-  cancelledAt        DateTime?
-  expiredAt          DateTime?
-  createdAt          DateTime      @default(now())
-  updatedAt          DateTime      @updatedAt
+  confirmedAt          DateTime?
+  shippedAt            DateTime?
+  deliveredAt          DateTime?
+  cancelledAt          DateTime?
+  expiredAt            DateTime?
+  createdAt            DateTime      @default(now())
+  updatedAt            DateTime      @updatedAt
 
   user     User        @relation(fields: [userId], references: [id], onDelete: Restrict)
+  // A voucher that was ever used cannot be deleted (RESTRICT): switch it off instead
+  voucher  Voucher?    @relation(fields: [voucherId], references: [id], onDelete: Restrict)
   items    OrderItem[]
   payments Payment[]
 
   @@unique([userId, idempotencyKey])
   @@index([userId, createdAt(sort: Desc), id(sort: Desc)])
   @@index([status, expiresAt])
+}
+
+// FIXED_AMOUNT = take `value` off the goods; PERCENTAGE = take `value` percent (a whole number from 1
+// to 100), at most `maxDiscount` when that is set.
+enum VoucherType {
+  FIXED_AMOUNT
+  PERCENTAGE
+}
+
+// A discount code with a limited number of uses. The rules live here and are edited with SQL
+// (limits are read from this table every time, so a change takes effect at once). How many uses are
+// taken is NOT stored here: it is counted from the orders that carry the voucher, and Redis keeps
+// a fast copy of the counts. Whether it is running, upcoming, ended or switched off is worked out
+// from `active`, `startsAt` and `endsAt`.
+// Hand-written in the migration (Prisma cannot express them): CHECKs on the code format, the
+// amounts, the limits and the dates.
+model Voucher {
+  id            String      @id
+  code          String      @unique @db.VarChar(20)
+  name          String      @db.VarChar(120)
+  type          VoucherType
+  value         Decimal     @db.Decimal(12, 2)
+  maxDiscount   Decimal?    @db.Decimal(12, 2)
+  minOrderValue Decimal     @default(0) @db.Decimal(12, 2)
+  totalLimit    Int
+  perUserLimit  Int         @default(1)
+  startsAt      DateTime
+  endsAt        DateTime
+  active        Boolean     @default(true)
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  orders Order[]
 }
 
 // One line of an order, as it was when the order was placed. skuId is plain text, NOT a foreign

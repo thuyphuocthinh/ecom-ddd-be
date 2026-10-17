@@ -59,7 +59,9 @@ export interface IOrderRepository {
   create(order: Order, event: OutboxEventDraft): Promise<void>;
 
   /**
-   * Moves the order from one status to another and writes the event, in one transaction. The
+   * Moves the order from one status to another and writes the event, in one transaction. When the
+   * move closes the order (to CANCELLED or EXPIRED) and the order carries a voucher, the same
+   * update sets the "voucher use still to give back" flag. The
    * move is conditional on the order still being in `from`, so when two moves reach the same order
    * together one of them finds nothing to change. Returns the order as it is now, or null when it
    * was no longer in `from` (or does not exist).
@@ -96,4 +98,16 @@ export interface IOrderRepository {
 
   /** The stock of this order is back: clear the flag. */
   clearStockReturnPending(orderId: string): Promise<void>;
+
+  /**
+   * Cancelled or expired orders whose use of a voucher is still to be given back (the flag is set
+   * by `transition` in the same step that closes the order), last changed more than this long ago.
+   */
+  findVoucherReturnPendingIds(
+    olderThanSeconds: number,
+    limit: number,
+  ): Promise<string[]>;
+
+  /** The voucher use of this order is back: clear the flag. */
+  clearVoucherReturnPending(orderId: string): Promise<void>;
 }

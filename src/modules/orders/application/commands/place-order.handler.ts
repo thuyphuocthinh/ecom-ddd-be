@@ -10,6 +10,7 @@ import {
   InventoryErrorCodes,
   LockService,
   OrderErrorCodes,
+  VoucherErrorCodes,
 } from '@/core/index.js';
 import { SkuLookupService } from '../../../catalog/application/index.js';
 import { CartOrderingService } from '../../../cart/application/index.js';
@@ -19,17 +20,25 @@ import {
   ReserveStockCommand,
   type ReserveStockResult,
 } from '../../../inventory/application/index.js';
+import {
+  CheckVoucherQuery,
+  RedeemVoucherCommand,
+  UndoVoucherTakeCommand,
+  type RedeemVoucherResult,
+} from '../../../vouchers/application/index.js';
 import type { AddressSnapshot } from '../../../users/domain/index.js';
 import {
   Order,
   OrderAlreadyExistsError,
   OrderDomainException,
   PaymentMethod,
+  computeTotal,
   deriveOrderId,
   isValidIdempotencyKey,
   orderCreatedEvent,
   type IOrderRepository,
   type NewOrderItem,
+  type OrderVoucher,
 } from '../../domain/index.js';
 import { ConfirmOrderCommand } from './confirm-order.command.js';
 import type { ConfirmOrderResult } from './confirm-order.handler.js';
@@ -57,6 +66,12 @@ const LOCK_TTL_MS = 30_000;
  *     hold stays, so the same request sent again goes through.
  *  4. Cash on delivery only: confirm at once (stock out of the warehouse first, then the order).
  *  5. The ordered items leave the cart.
+ *
+ * With a voucher code, the code is checked in step 1 (nothing taken yet) and one use of it is
+ * taken right after the stock is held, before the order is written. A use that was lost to
+ * somebody else gives the stock back at once, like running out of stock. A failure while writing
+ * the order that retrying cannot change gives back the stock AND the use; any other failure keeps
+ * both for the request sent again (the use is remembered per order id, so it is not taken twice).
  *
  * Steps 4 and 5 never turn a saved order into a failed request. The whole thing runs under a lock
  * per user, so two requests of one person take turns; the order id is made from the user and the
@@ -98,7 +113,13 @@ export class PlaceOrderHandler implements ICommandHandler<
   }
 
   private async place(
-    { userId, idempotencyKey, addressId, paymentMethod }: PlaceOrderCommand,
+    {
+      userId,
+      idempotencyKey,
+      addressId,
+      paymentMethod,
+      voucherCode,
+    }: PlaceOrderCommand,
     orderId: string,
   ): Promise<PlaceOrderResult> {
     // 1. A request sent again gets its own order back
@@ -138,8 +159,24 @@ export class PlaceOrderHandler implements ICommandHandler<
       })
       .sort((a, b) => a.skuId.localeCompare(b.skuId));
 
+    // The code of the voucher, if the customer gave one. Checked now, while nothing is held, so a
+    // code that cannot be used turns the request away before anything is taken.
+    const code = voucherCode?.trim() || null;
+    const subtotal = computeTotal(items);
+    if (code) {
+      await this.queryBus.execute(
+        new CheckVoucherQuery(userId, code, subtotal, orderId),
+      );
+    }
+
     // 3. Hold the stock for the whole order: every item, or nothing
     const hold = await this.hold(orderId, items);
+
+    // 3b. Take one use of the voucher for this order. Somebody may have taken the last one since
+    // the check above: then the stock held a moment ago goes back
+    const voucher = code
+      ? await this.redeem(orderId, userId, code, subtotal)
+      : undefined;
 
     // 4. Save the order
     let order: Order;
@@ -151,6 +188,7 @@ export class PlaceOrderHandler implements ICommandHandler<
         shippingAddress: address,
         items,
         expiresAt: hold.expiresAt,
+        voucher,
       });
       await this.orders.create(order, orderCreatedEvent(order));
     } catch (error) {
@@ -164,7 +202,10 @@ export class PlaceOrderHandler implements ICommandHandler<
       // hold at once. Any other failure (a lost connection, a timeout) KEEPS the hold: the
       // customer sends the same request again and finds the stock still held for this order id.
       // If nobody does, the hold expires by itself.
-      if (error instanceof OrderDomainException) await this.giveBack(orderId);
+      if (error instanceof OrderDomainException) {
+        await this.giveBack(orderId);
+        if (voucher) await this.undoVoucherTake(orderId);
+      }
       throw error;
     }
 
@@ -204,6 +245,48 @@ export class PlaceOrderHandler implements ICommandHandler<
         );
       }
       throw error;
+    }
+  }
+
+  /**
+   * Takes the voucher use. A refusal that retrying cannot change (used up, used by this person,
+   * the voucher stopped being usable) gives the held stock back at once; a failure of the
+   * vouchers themselves (Redis unreachable) keeps the hold, like every temporary failure.
+   */
+  private async redeem(
+    orderId: string,
+    userId: string,
+    code: string,
+    subtotal: number,
+  ): Promise<OrderVoucher> {
+    try {
+      const result: RedeemVoucherResult = await this.commandBus.execute(
+        new RedeemVoucherCommand(orderId, userId, code, subtotal),
+      );
+      return {
+        voucherId: result.voucherId,
+        code: result.code,
+        discountAmount: result.discountAmount,
+      };
+    } catch (error) {
+      if (
+        error instanceof DomainException &&
+        error.code !== VoucherErrorCodes.UNAVAILABLE.code
+      ) {
+        await this.giveBack(orderId);
+      }
+      throw error;
+    }
+  }
+
+  /** Never throws: the use is remembered per order and the repair job finds it if this fails. */
+  private async undoVoucherTake(orderId: string): Promise<void> {
+    try {
+      await this.commandBus.execute(new UndoVoucherTakeCommand(orderId));
+    } catch (error) {
+      this.logger.error(
+        `Order ${orderId}: could not give the voucher use back after a failure (the repair job will): ${(error as Error).message}`,
+      );
     }
   }
 

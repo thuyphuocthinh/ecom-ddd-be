@@ -99,6 +99,18 @@ const INT_SETTING_VARS = [
     min: 0,
     max: Number.MAX_SAFE_INTEGER,
   },
+  {
+    name: 'VOUCHER_MAINTENANCE_INTERVAL_SECONDS',
+    unit: 'seconds',
+    min: 0,
+    max: Number.MAX_SAFE_INTEGER,
+  },
+  {
+    name: 'VOUCHER_TAKE_GRACE_SECONDS',
+    unit: 'seconds',
+    min: 1,
+    max: Number.MAX_SAFE_INTEGER,
+  },
 ];
 
 /**

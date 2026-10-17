@@ -29,7 +29,11 @@ export function orderCreatedEvent(order: Order): OutboxEventDraft {
       orderId: order.id,
       userId: order.userId,
       paymentMethod: order.paymentMethod,
+      // What the customer pays (net of the voucher), the goods before it, and what was taken off
       total: order.total,
+      subtotal: order.subtotal,
+      discountAmount: order.discountAmount,
+      voucherCode: order.voucherCode,
       expiresAt: order.expiresAt.toISOString(),
       items: order.items.map((item) => ({
         skuId: item.skuId,

@@ -319,6 +319,49 @@ export const CartErrorCodes = {
   },
 };
 
+export const VoucherErrorCodes = {
+  DOMAIN_EXCEPTION: {
+    code: 'VOU-000',
+    message: 'Voucher domain exception',
+    status: HttpStatus.BAD_REQUEST,
+  },
+  NOT_FOUND: {
+    code: 'VOU-001',
+    message: 'This voucher code does not exist',
+    status: HttpStatus.NOT_FOUND,
+  },
+  NOT_ACTIVE: {
+    code: 'VOU-002',
+    message: 'This voucher cannot be used right now',
+    status: HttpStatus.CONFLICT,
+  },
+  NOT_APPLICABLE: {
+    code: 'VOU-003',
+    message: 'This voucher cannot be applied to this cart',
+    status: HttpStatus.CONFLICT,
+  },
+  USED_UP: {
+    code: 'VOU-004',
+    message: 'This voucher has been used up',
+    status: HttpStatus.CONFLICT,
+  },
+  USER_LIMIT_REACHED: {
+    code: 'VOU-005',
+    message: 'You have already used this voucher as many times as allowed',
+    status: HttpStatus.CONFLICT,
+  },
+  ORDER_HOLDS_ANOTHER_VOUCHER: {
+    code: 'VOU-006',
+    message: 'This order request already used a different voucher',
+    status: HttpStatus.CONFLICT,
+  },
+  UNAVAILABLE: {
+    code: 'VOU-007',
+    message: 'Vouchers are temporarily unavailable, please try again later',
+    status: HttpStatus.SERVICE_UNAVAILABLE,
+  },
+};
+
 export const AddressErrorCodes = {
   DOMAIN_EXCEPTION: {
     code: 'ADDR-000',

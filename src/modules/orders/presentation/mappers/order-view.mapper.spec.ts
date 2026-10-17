@@ -128,6 +128,56 @@ describe('the detail of an order', () => {
   });
 });
 
+describe('the voucher in the detail of an order (AC-24)', () => {
+  const withVoucher = () =>
+    Order.restore({
+      ...orderWith([item(1)]),
+      total: 950,
+      voucherId: 'secret-voucher-id',
+      voucherCode: 'GIAM50K',
+      discountAmount: 50,
+      voucherReturnPending: true,
+    } as never);
+
+  it('shows the goods, what the voucher took off, its code, and what the customer pays', () => {
+    const detail = OrderViewMapper.toDetail(withVoucher());
+
+    expect(detail).toMatchObject({
+      subtotal: 1000,
+      discountAmount: 50,
+      voucherCode: 'GIAM50K',
+      total: 950,
+    });
+  });
+
+  it('shows no discount and no code for an order without a voucher', () => {
+    const detail = OrderViewMapper.toDetail(orderWith([item(1)]));
+
+    expect(detail).toMatchObject({
+      subtotal: 1000,
+      discountAmount: 0,
+      voucherCode: null,
+      total: 1000,
+    });
+  });
+
+  it('does not show the id of the voucher or the flag that it is still to be given back', () => {
+    const text = JSON.stringify(OrderViewMapper.toDetail(withVoucher()));
+
+    expect(text).not.toContain('secret-voucher-id');
+    expect(text).not.toContain('voucherId');
+    expect(text).not.toContain('voucherReturnPending');
+  });
+
+  it('the list does not carry the voucher (the total is already what the customer pays)', () => {
+    const summary = OrderViewMapper.toSummary(withVoucher());
+
+    expect(summary).not.toHaveProperty('discountAmount');
+    expect(summary).not.toHaveProperty('voucherCode');
+    expect(summary.total).toBe(950);
+  });
+});
+
 describe('the counts', () => {
   it('shows the seven statuses', () => {
     const counts: OrderStatusCounts = {

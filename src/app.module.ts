@@ -10,6 +10,7 @@ import { LocationsModule } from './modules/locations/locations.module.js';
 import { CartModule } from './modules/cart/cart.module.js';
 import { OrdersModule } from './modules/orders/orders.module.js';
 import { PaymentsModule } from './modules/payments/payments.module.js';
+import { VouchersModule } from './modules/vouchers/vouchers.module.js';
 import { validateEnv } from './core/config/env.validation.js';
 import { resolveCorrelationId } from './core/utils/correlation-id.util.js';
 import { DatabaseModule } from './core/infrastructure/database/database.module.js';
@@ -52,6 +53,7 @@ import { ImageStorageModule } from './core/infrastructure/storage/image-storage.
     CartModule,
     OrdersModule,
     PaymentsModule,
+    VouchersModule,
   ],
   controllers: [AppController],
 })
