@@ -25,6 +25,7 @@ import { CreateCategoryDto } from '../dtos/create-category.dto.js';
 import { MoveCategoryDto } from '../dtos/move-category.dto.js';
 import { UpdateCategoryDto } from '../dtos/update-category.dto.js';
 import { CategoryMapper } from '../mappers/category.mapper.js';
+import { CategoryResponseDto } from '../dtos/category-response.dto.js';
 import {
   CreateCategoryCommand,
   DeleteCategoryCommand,
@@ -61,7 +62,11 @@ export class AdminCategoryController {
     description:
       'Optional client-generated key. Retrying the same key within 24h replays the original response instead of creating a duplicate category.',
   })
-  @ApiResponse({ status: 201, description: 'Category created successfully' })
+  @ApiResponse({
+    status: 201,
+    type: CategoryResponseDto,
+    description: 'Category created successfully',
+  })
   @ApiResponse({ status: 400, description: 'Bad Request' })
   @ApiResponse({
     status: 409,
@@ -89,7 +94,11 @@ export class AdminCategoryController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Update category details' })
   @ApiParam({ name: 'id', description: 'Category ID' })
-  @ApiResponse({ status: 200, description: 'Category updated successfully' })
+  @ApiResponse({
+    status: 200,
+    type: CategoryResponseDto,
+    description: 'Category updated successfully',
+  })
   @ApiResponse({ status: 404, description: 'Category not found' })
   async updateCategory(
     @Param('id') id: string,
@@ -123,7 +132,11 @@ export class AdminCategoryController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Move a category to a new parent' })
   @ApiParam({ name: 'id', description: 'Category ID' })
-  @ApiResponse({ status: 200, description: 'Category moved successfully' })
+  @ApiResponse({
+    status: 200,
+    type: CategoryResponseDto,
+    description: 'Category moved successfully',
+  })
   @ApiResponse({ status: 404, description: 'Category or New Parent not found' })
   async moveCategory(@Param('id') id: string, @Body() dto: MoveCategoryDto) {
     const command = new MoveCategoryCommand(id, dto.newParentId || null);

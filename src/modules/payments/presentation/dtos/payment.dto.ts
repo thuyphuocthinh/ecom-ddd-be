@@ -18,6 +18,7 @@ export class PaymentResponseDto {
 
   @ApiProperty({
     nullable: true,
+    type: String,
     description:
       'Where to pay. Only while the payment is INITIATED; null in every other state.',
   })

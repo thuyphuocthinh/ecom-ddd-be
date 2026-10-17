@@ -5,7 +5,7 @@ export class PaginatedMetaDto {
   @ApiProperty()
   hasMore: boolean;
 
-  @ApiProperty({ nullable: true })
+  @ApiProperty({ nullable: true, type: String })
   nextCursor: string | null;
 }
 

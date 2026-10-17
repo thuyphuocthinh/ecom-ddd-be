@@ -8,16 +8,30 @@ export class UserResponseDto {
   @ApiProperty({ description: 'User role', enum: UserRole })
   role: UserRole;
 
-  @ApiProperty({ description: 'User display name', required: false })
+  @ApiProperty({
+    type: String,
+    description: 'User display name',
+    required: false,
+    nullable: true,
+  })
   displayName: string | null;
 
-  @ApiProperty({ description: 'User avatar URL', required: false })
+  @ApiProperty({
+    type: String,
+    description: 'User avatar URL',
+    required: false,
+    nullable: true,
+  })
   avatarUrl: string | null;
 
   @ApiProperty({ description: 'Account creation time' })
   createdAt: Date;
 
-  @ApiProperty({ description: 'Email address of the account', nullable: true })
+  @ApiProperty({
+    type: String,
+    description: 'Email address of the account',
+    nullable: true,
+  })
   email: string | null;
 
   @ApiProperty({

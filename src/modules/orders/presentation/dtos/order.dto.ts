@@ -142,7 +142,7 @@ export class OrderItemResponseDto {
   @ApiProperty()
   productName: string;
 
-  @ApiProperty({ nullable: true })
+  @ApiProperty({ nullable: true, type: String })
   thumbnail: string | null;
 
   @ApiProperty({ type: 'object', additionalProperties: { type: 'string' } })
@@ -180,7 +180,7 @@ export class ShippingAddressResponseDto {
   @ApiProperty()
   street: string;
 
-  @ApiProperty({ nullable: true })
+  @ApiProperty({ nullable: true, type: String })
   label: string | null;
 }
 
@@ -188,19 +188,19 @@ export class OrderTimelineResponseDto {
   @ApiProperty({ description: 'When the order was placed' })
   placedAt: Date;
 
-  @ApiProperty({ nullable: true })
+  @ApiProperty({ nullable: true, type: Date })
   confirmedAt: Date | null;
 
-  @ApiProperty({ nullable: true })
+  @ApiProperty({ nullable: true, type: Date })
   shippedAt: Date | null;
 
-  @ApiProperty({ nullable: true })
+  @ApiProperty({ nullable: true, type: Date })
   deliveredAt: Date | null;
 
-  @ApiProperty({ nullable: true })
+  @ApiProperty({ nullable: true, type: Date })
   cancelledAt: Date | null;
 
-  @ApiProperty({ nullable: true })
+  @ApiProperty({ nullable: true, type: Date })
   expiredAt: Date | null;
 }
 
@@ -222,6 +222,7 @@ export class OrderResponseDto {
 
   @ApiProperty({
     nullable: true,
+    type: String,
     description: 'The voucher used on this order, or null',
   })
   voucherCode: string | null;
@@ -257,7 +258,7 @@ export class OrderSummaryItemResponseDto {
   @ApiProperty()
   productName: string;
 
-  @ApiProperty({ nullable: true })
+  @ApiProperty({ nullable: true, type: String })
   thumbnail: string | null;
 
   @ApiProperty()

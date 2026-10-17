@@ -34,6 +34,7 @@ export class UpdateAddressDto {
   street?: string;
 
   @ApiPropertyOptional({
+    type: String,
     description: 'null removes the label',
     nullable: true,
     example: 'Công ty',

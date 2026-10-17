@@ -38,6 +38,7 @@ export class CreateAddressDto {
   street: string;
 
   @ApiPropertyOptional({
+    type: String,
     description:
       'A name for the address, such as "Nhà" or "Công ty" (at most 50 characters)',
     example: 'Nhà',

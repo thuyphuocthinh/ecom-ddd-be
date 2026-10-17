@@ -7,10 +7,10 @@ export class CategoryResponseDto {
   @ApiProperty()
   name: string;
 
-  @ApiProperty({ required: false, nullable: true })
+  @ApiProperty({ required: false, nullable: true, type: String })
   slug?: string | null;
 
-  @ApiProperty({ nullable: true })
+  @ApiProperty({ nullable: true, type: String })
   parentId: string | null;
 
   @ApiProperty()

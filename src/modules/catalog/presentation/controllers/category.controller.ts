@@ -15,6 +15,7 @@ import {
   ApiQuery,
 } from '@nestjs/swagger';
 import { CategoryMapper } from '../mappers/category.mapper.js';
+import { CategoryResponseDto } from '../dtos/category-response.dto.js';
 import {
   GetCategoriesQuery,
   GetCategoryByIdQuery,
@@ -42,6 +43,7 @@ export class CategoryController {
   })
   @ApiResponse({
     status: 200,
+    type: [CategoryResponseDto],
     description: 'Categories retrieved successfully',
   })
   async getCategories(@Query('parentId') parentId?: string) {
@@ -57,7 +59,11 @@ export class CategoryController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Get category by ID or slug' })
   @ApiParam({ name: 'identifier', description: 'Category ID or slug' })
-  @ApiResponse({ status: 200, description: 'Category retrieved successfully' })
+  @ApiResponse({
+    status: 200,
+    type: CategoryResponseDto,
+    description: 'Category retrieved successfully',
+  })
   @ApiResponse({ status: 404, description: 'Category not found' })
   async getCategoryById(@Param('identifier') identifier: string) {
     const query = new GetCategoryByIdQuery(identifier);

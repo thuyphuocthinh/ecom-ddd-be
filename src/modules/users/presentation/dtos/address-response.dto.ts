@@ -25,7 +25,7 @@ export class AddressResponseDto {
   @ApiProperty({ example: '12 Bạch Đằng' })
   street: string;
 
-  @ApiProperty({ nullable: true, example: 'Nhà' })
+  @ApiProperty({ type: String, nullable: true, example: 'Nhà' })
   label: string | null;
 
   @ApiProperty()

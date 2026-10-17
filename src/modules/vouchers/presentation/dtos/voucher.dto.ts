@@ -39,7 +39,8 @@ export class VoucherListItemResponseDto {
     description: 'The amount (FIXED_AMOUNT) or the percent (PERCENTAGE)',
   })
   value: number;
-  @ApiProperty({ nullable: true, example: 100000 }) maxDiscount: number | null;
+  @ApiProperty({ nullable: true, type: Number, example: 100000 }) maxDiscount:
+    number | null;
   @ApiProperty({ example: 200000 }) minOrderValue: number;
   @ApiProperty() endsAt: Date;
   @ApiProperty({
@@ -54,6 +55,7 @@ export class VoucherListItemResponseDto {
   reason: string | null;
   @ApiProperty({
     nullable: true,
+    type: Number,
     description:
       'What it would take off the cart (null when it cannot be used)',
   })

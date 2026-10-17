@@ -56,13 +56,13 @@ export class CartLineResponseDto {
   @ApiProperty()
   skuId: string;
 
-  @ApiProperty({ nullable: true })
+  @ApiProperty({ nullable: true, type: String })
   productId: string | null;
 
-  @ApiProperty({ nullable: true })
+  @ApiProperty({ nullable: true, type: String })
   productName: string | null;
 
-  @ApiProperty({ nullable: true })
+  @ApiProperty({ nullable: true, type: String })
   thumbnail: string | null;
 
   @ApiProperty({ nullable: true, type: 'object', additionalProperties: true })
@@ -73,6 +73,7 @@ export class CartLineResponseDto {
 
   @ApiProperty({
     nullable: true,
+    type: Number,
     description: 'The price now; null when the item is no longer on sale',
   })
   price: number | null;
@@ -82,6 +83,7 @@ export class CartLineResponseDto {
 
   @ApiProperty({
     nullable: true,
+    type: Number,
     description:
       'Units that can be sold now; null when the item is no longer on sale',
   })

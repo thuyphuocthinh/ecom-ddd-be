@@ -12,6 +12,7 @@ export class SkuResponseDto {
 
   @ApiProperty({
     nullable: true,
+    type: Number,
     description:
       'The price before a discount, shown crossed out. Display only: money is always charged at price',
   })
@@ -44,25 +45,25 @@ export class ProductResponseDto {
   @ApiProperty()
   name: string;
 
-  @ApiProperty({ required: false, nullable: true })
+  @ApiProperty({ required: false, nullable: true, type: String })
   slug?: string | null;
 
-  @ApiProperty({ required: false, nullable: true })
+  @ApiProperty({ required: false, nullable: true, type: String })
   metaTitle?: string | null;
 
-  @ApiProperty({ required: false, nullable: true })
+  @ApiProperty({ required: false, nullable: true, type: String })
   metaDescription?: string | null;
 
-  @ApiProperty({ required: false, nullable: true })
+  @ApiProperty({ required: false, nullable: true, type: String })
   ogImage?: string | null;
 
-  @ApiProperty({ required: false, nullable: true })
+  @ApiProperty({ required: false, nullable: true, type: String })
   canonicalUrl?: string | null;
 
-  @ApiProperty({ required: false, nullable: true })
+  @ApiProperty({ required: false, nullable: true, type: String })
   description?: string | null;
 
-  @ApiProperty({ required: false, nullable: true })
+  @ApiProperty({ required: false, nullable: true, type: String })
   thumbnail?: string | null;
 
   @ApiProperty()
@@ -73,6 +74,7 @@ export class ProductResponseDto {
 
   @ApiProperty({
     nullable: true,
+    type: Number,
     description: 'The lowest price among the SKUs ("from ... VND")',
   })
   minPrice: number | null;
