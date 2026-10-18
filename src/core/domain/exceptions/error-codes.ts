@@ -271,6 +271,16 @@ export const InventoryErrorCodes = {
     message: 'Stock service is temporarily unavailable, please try again later',
     status: HttpStatus.SERVICE_UNAVAILABLE,
   },
+  SKU_NOT_FOUND: {
+    code: 'INV-010',
+    message: 'SKU not found',
+    status: HttpStatus.NOT_FOUND,
+  },
+  INVALID_STOCK_ADJUSTMENT: {
+    code: 'INV-011',
+    message: 'Total stock cannot be less than currently reserved quantity',
+    status: HttpStatus.BAD_REQUEST,
+  },
 };
 
 export const LocationErrorCodes = {
@@ -359,6 +369,16 @@ export const VoucherErrorCodes = {
     code: 'VOU-007',
     message: 'Vouchers are temporarily unavailable, please try again later',
     status: HttpStatus.SERVICE_UNAVAILABLE,
+  },
+  CODE_ALREADY_EXISTS: {
+    code: 'VOU-008',
+    message: 'Voucher with this code already exists',
+    status: HttpStatus.CONFLICT,
+  },
+  HAS_ORDERS: {
+    code: 'VOU-009',
+    message: 'Cannot delete voucher that has already been used in orders',
+    status: HttpStatus.CONFLICT,
   },
 };
 
@@ -517,6 +537,12 @@ export const AuthErrorCodes = {
   ADMIN_CANNOT_BE_SUSPENDED: {
     code: 'AUTH-021',
     message: 'An administrator cannot be suspended',
+    status: HttpStatus.FORBIDDEN,
+  },
+  // Administrators cannot demote themselves
+  CANNOT_DEMOTE_SELF: {
+    code: 'AUTH-022',
+    message: 'Cannot demote yourself from ADMIN',
     status: HttpStatus.FORBIDDEN,
   },
   // change-password: the current password the user typed is wrong

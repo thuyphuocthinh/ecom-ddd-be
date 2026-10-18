@@ -1,0 +1,204 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { Prisma, VoucherType } from '@prisma/client';
+import { PrismaService, VoucherErrorCodes } from '@/core/index.js';
+import { VoucherStatus, VoucherDomainException } from '../../domain/index.js';
+import { AdminVoucherService } from './admin-voucher.service.js';
+
+describe('AdminVoucherService', () => {
+  let service: AdminVoucherService;
+  let prisma: {
+    voucher: {
+      findMany: ReturnType<typeof vi.fn>;
+      count: ReturnType<typeof vi.fn>;
+      findUnique: ReturnType<typeof vi.fn>;
+      create: ReturnType<typeof vi.fn>;
+      update: ReturnType<typeof vi.fn>;
+      delete: ReturnType<typeof vi.fn>;
+    };
+    order: {
+      count: ReturnType<typeof vi.fn>;
+      aggregate: ReturnType<typeof vi.fn>;
+    };
+  };
+
+  const now = new Date();
+  const fakeVoucherRow = {
+    id: 'vouch_123',
+    code: 'GIAM20K',
+    name: 'Giảm 20.000đ cho đơn từ 100k',
+    type: VoucherType.FIXED_AMOUNT,
+    value: new Prisma.Decimal('20000.00'),
+    maxDiscount: null,
+    minOrderValue: new Prisma.Decimal('100000.00'),
+    totalLimit: 100,
+    perUserLimit: 1,
+    startsAt: new Date(now.getTime() - 86400000), // yesterday
+    endsAt: new Date(now.getTime() + 86400000), // tomorrow
+    active: true,
+    createdAt: new Date('2026-10-01T00:00:00Z'),
+    updatedAt: new Date('2026-10-01T00:00:00Z'),
+    _count: {
+      orders: 15,
+    },
+  };
+
+  beforeEach(() => {
+    prisma = {
+      voucher: {
+        findMany: vi.fn(),
+        count: vi.fn(),
+        findUnique: vi.fn(),
+        create: vi.fn(),
+        update: vi.fn(),
+        delete: vi.fn(),
+      },
+      order: {
+        count: vi.fn(),
+        aggregate: vi.fn(),
+      },
+    };
+
+    service = new AdminVoucherService(prisma as unknown as PrismaService);
+  });
+
+  describe('listVouchers', () => {
+    it('returns numbered paginated vouchers with derived status and numerical amounts', async () => {
+      prisma.voucher.findMany.mockResolvedValue([fakeVoucherRow]);
+      prisma.voucher.count.mockResolvedValue(1);
+
+      const result = await service.listVouchers({ page: 1, limit: 10 });
+
+      expect(result.data).toHaveLength(1);
+      const v = result.data[0];
+      expect(v.id).toBe('vouch_123');
+      expect(v.code).toBe('GIAM20K');
+      expect(v.discountValue).toBe(20000);
+      expect(typeof v.discountValue).toBe('number');
+      expect(v.minOrderValue).toBe(100000);
+      expect(v.usedCount).toBe(15);
+      expect(v.status).toBe('ACTIVE');
+
+      expect(result.meta).toEqual({
+        page: 1,
+        limit: 10,
+        total: 1,
+        totalPages: 1,
+        hasMore: false,
+        totalCapped: false,
+      });
+    });
+
+    it('filters by status and derives status correctly', async () => {
+      const disabledVoucher = { ...fakeVoucherRow, id: 'v_dis', active: false };
+
+      prisma.voucher.findMany.mockResolvedValue([disabledVoucher]);
+      prisma.voucher.count.mockResolvedValue(1);
+
+      const disabledResult = await service.listVouchers({
+        page: 1,
+        limit: 10,
+        status: VoucherStatus.DISABLED,
+      });
+
+      expect(prisma.voucher.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ active: false }),
+        }),
+      );
+      expect(disabledResult.data).toHaveLength(1);
+      expect(disabledResult.data[0].id).toBe('v_dis');
+      expect(disabledResult.data[0].status).toBe(VoucherStatus.DISABLED);
+    });
+  });
+
+  describe('getVoucherKpis', () => {
+    it('aggregates active voucher count, used count, revenue driven, and discount amount', async () => {
+      prisma.voucher.count.mockResolvedValue(1);
+      prisma.order.aggregate.mockResolvedValue({
+        _count: { id: 25 },
+        _sum: {
+          total: 5000000,
+          discountAmount: 500000,
+        },
+      });
+
+      const kpis = await service.getVoucherKpis();
+
+      expect(kpis.activeCount).toBe(1);
+      expect(kpis.totalUsedCount).toBe(25);
+      expect(kpis.totalRevenueDriven).toBe(5000000);
+      expect(kpis.totalDiscountAmount).toBe(500000);
+    });
+  });
+
+  describe('createVoucher', () => {
+    it('creates a new voucher when code is unique', async () => {
+      prisma.voucher.findUnique.mockResolvedValue(null);
+      prisma.voucher.create.mockResolvedValue({
+        ...fakeVoucherRow,
+        code: 'SALE50',
+      });
+
+      const result = await service.createVoucher({
+        code: 'SALE50',
+        name: 'Giảm 50k',
+        type: VoucherType.FIXED_AMOUNT,
+        value: 50000,
+        totalLimit: 50,
+        startsAt: '2026-10-01T00:00:00Z',
+        endsAt: '2026-10-31T23:59:59Z',
+      });
+
+      expect(prisma.voucher.create).toHaveBeenCalled();
+      expect(result.code).toBe('SALE50');
+    });
+
+    it('throws VoucherDomainException when code already exists', async () => {
+      prisma.voucher.findUnique.mockResolvedValue(fakeVoucherRow);
+
+      await expect(
+        service.createVoucher({
+          code: 'GIAM20K',
+          name: 'Giảm 20k',
+          type: VoucherType.FIXED_AMOUNT,
+          value: 20000,
+          totalLimit: 100,
+          startsAt: '2026-10-01T00:00:00Z',
+          endsAt: '2026-10-31T23:59:59Z',
+        }),
+      ).rejects.toMatchObject({
+        code: VoucherErrorCodes.CODE_ALREADY_EXISTS.code,
+      });
+    });
+  });
+
+  describe('deleteVoucher', () => {
+    it('deletes voucher if never used in orders', async () => {
+      prisma.voucher.findUnique.mockResolvedValue(fakeVoucherRow);
+      prisma.order.count.mockResolvedValue(0);
+
+      await service.deleteVoucher('vouch_123');
+
+      expect(prisma.voucher.delete).toHaveBeenCalledWith({
+        where: { id: 'vouch_123' },
+      });
+    });
+
+    it('throws VoucherDomainException if voucher has already been used in orders', async () => {
+      prisma.voucher.findUnique.mockResolvedValue(fakeVoucherRow);
+      prisma.order.count.mockResolvedValue(5);
+
+      await expect(service.deleteVoucher('vouch_123')).rejects.toMatchObject({
+        code: VoucherErrorCodes.HAS_ORDERS.code,
+      });
+    });
+
+    it('throws VoucherDomainException if voucher not found', async () => {
+      prisma.voucher.findUnique.mockResolvedValue(null);
+
+      await expect(service.deleteVoucher('unknown')).rejects.toMatchObject({
+        code: VoucherErrorCodes.NOT_FOUND.code,
+      });
+    });
+  });
+});

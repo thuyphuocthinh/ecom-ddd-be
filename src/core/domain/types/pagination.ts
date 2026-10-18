@@ -22,6 +22,7 @@ export interface PageMeta {
   hasMore: boolean;
   total: number;
   totalCapped: boolean;
+  totalPages?: number;
 }
 
 export interface PagedResult<T> {
@@ -50,7 +51,6 @@ export function toCursorPage<T>(
   };
 }
 
-/** Turns the rows of one numbered page, with the (capped) total, into a page. */
 export function toPage<T>(
   rows: readonly T[],
   position: {
@@ -58,11 +58,58 @@ export function toPage<T>(
     limit: number;
     total: number;
     totalCapped: boolean;
+    totalPages?: number;
   },
 ): PagedResult<T> {
-  const { page, limit, total, totalCapped } = position;
+  const { page, limit, total, totalCapped, totalPages } = position;
   return {
     data: [...rows],
-    meta: { page, limit, hasMore: page * limit < total, total, totalCapped },
+    meta: {
+      page,
+      limit,
+      hasMore: page * limit < total,
+      total,
+      totalCapped,
+      ...(totalPages !== undefined ? { totalPages } : {}),
+    },
   };
+}
+
+/**
+ * Normalizes page and limit parameters for offset-based pagination and calculates database skip.
+ * Clamps page to >= 1 and limit to [1, maxLimit].
+ */
+export function parseNumberedPagination(
+  query: { page?: number; limit?: number },
+  defaultLimit = 10,
+  maxLimit = 100,
+): { page: number; limit: number; skip: number } {
+  const page = Math.max(1, query.page || 1);
+  const limit = Math.min(maxLimit, Math.max(1, query.limit || defaultLimit));
+  const skip = (page - 1) * limit;
+  return { page, limit, skip };
+}
+
+/**
+ * Turns rows into a numbered page for Admin Portal, calculating totalPages.
+ */
+export function toAdminPage<T>(
+  rows: readonly T[],
+  position: {
+    page: number;
+    limit: number;
+    total: number;
+    totalCapped?: boolean;
+  },
+): PagedResult<T> {
+  const { page, limit, total, totalCapped = false } = position;
+  const safeLimit = Math.max(1, limit);
+  const totalPages = Math.max(1, Math.ceil(total / safeLimit));
+  return toPage(rows, {
+    page,
+    limit,
+    total,
+    totalCapped,
+    totalPages,
+  });
 }

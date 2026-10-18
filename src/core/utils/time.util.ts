@@ -22,4 +22,19 @@ export class TimeUtil {
   static toUtcDate(dateString: string): Date {
     return dayjs(dateString).utc().toDate();
   }
+
+  static startOfDay(date?: string | Date): Date {
+    const base = date ? dayjs(date) : dayjs();
+    return base.startOf('day').toDate();
+  }
+
+  static endOfDay(date?: string | Date): Date {
+    const base = date ? dayjs(date) : dayjs();
+    return base.endOf('day').toDate();
+  }
+
+  static subDays(days: number, fromDate?: string | Date): Date {
+    const base = fromDate ? dayjs(fromDate) : dayjs();
+    return base.subtract(days, 'day').toDate();
+  }
 }

@@ -38,8 +38,9 @@ export class AllExceptionsFilter implements ExceptionFilter {
         code = CoreErrorCodes.VALIDATION_ERROR.code;
         errors = res.message;
       } else {
-        message = res.message || exception.message;
-        code = `HTTP_${status}`;
+        message =
+          (typeof res === 'object' && res?.message) || exception.message;
+        code = (typeof res === 'object' && res?.code) || `HTTP_${status}`;
       }
     } else if (exception instanceof DomainException) {
       status = exception.status;

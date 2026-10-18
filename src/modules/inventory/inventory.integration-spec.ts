@@ -14,6 +14,8 @@ import {
   PrismaService,
   RedisModule,
   RedisService,
+  JwtAuthGuard,
+  RolesGuard,
   type IJobQueue,
 } from '@/core/index.js';
 import { InventoryModule } from './inventory.module.js';
@@ -110,6 +112,10 @@ describe('Inventory (Integration)', () => {
         InventoryModule,
       ],
     })
+      .overrideGuard(JwtAuthGuard)
+      .useValue({ canActivate: () => true })
+      .overrideGuard(RolesGuard)
+      .useValue({ canActivate: () => true })
       .overrideProvider(inventoryConfig.KEY)
       .useValue(config(settings));
     customise?.(builder);

@@ -43,3 +43,4 @@ export * from './commands/suspend-user.command.js';
 export * from './commands/suspend-user.handler.js';
 export * from './commands/reinstate-user.command.js';
 export * from './commands/reinstate-user.handler.js';
+export * from './services/admin-user.service.js';

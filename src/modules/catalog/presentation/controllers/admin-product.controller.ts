@@ -22,9 +22,15 @@ import {
   ApiExtraModels,
   getSchemaPath,
   ApiBearerAuth,
+  ApiProperty,
 } from '@nestjs/swagger';
-import { JwtAuthGuard, RolesGuard, Roles } from '@/core/index.js';
-import { UserRole } from '@prisma/client';
+import {
+  JwtAuthGuard,
+  RolesGuard,
+  Roles,
+  PrismaService,
+} from '@/core/index.js';
+import { UserRole, ProductStatus } from '@prisma/client';
 import {
   IdempotencyService,
   computeIdempotencyFingerprint,
@@ -50,6 +56,13 @@ import {
 import { Product, Sku } from '../../domain/index.js';
 import { PaginatedResult, PaginatedResponseDto } from '@/core/index.js';
 
+export class AdminProductCountsResponseDto {
+  @ApiProperty() ALL: number;
+  @ApiProperty() [ProductStatus.PUBLISHED]: number;
+  @ApiProperty() [ProductStatus.DRAFT]: number;
+  @ApiProperty() [ProductStatus.ARCHIVED]: number;
+}
+
 /**
  * Everything an admin does with products. The guards sit on the class, so no
  * endpoint added here can be reached without an ADMIN token. These are also
@@ -60,12 +73,17 @@ import { PaginatedResult, PaginatedResponseDto } from '@/core/index.js';
 @Controller('admin/catalog/products')
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles(UserRole.ADMIN)
-@ApiExtraModels(PaginatedResponseDto, ProductResponseDto)
+@ApiExtraModels(
+  PaginatedResponseDto,
+  ProductResponseDto,
+  AdminProductCountsResponseDto,
+)
 export class AdminProductController {
   constructor(
     private readonly commandBus: CommandBus,
     private readonly queryBus: QueryBus,
     private readonly idempotencyService: IdempotencyService,
+    private readonly prisma: PrismaService,
   ) {}
 
   @Get()
@@ -107,6 +125,35 @@ export class AdminProductController {
     >(query);
 
     return PaginatedResponseDto.map(result, ProductMapper.toResponse);
+  }
+
+  // Declared BEFORE `:id` to prevent route collision
+  @Get('counts')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Count products by status for tab navigation' })
+  @ApiResponse({ status: 200, type: AdminProductCountsResponseDto })
+  async counts(): Promise<AdminProductCountsResponseDto> {
+    const grouped = await this.prisma.product.groupBy({
+      by: ['status'],
+      _count: { id: true },
+    });
+
+    const counts: AdminProductCountsResponseDto = {
+      ALL: 0,
+      [ProductStatus.PUBLISHED]: 0,
+      [ProductStatus.DRAFT]: 0,
+      [ProductStatus.ARCHIVED]: 0,
+    };
+
+    for (const g of grouped) {
+      const c = g._count.id;
+      if (g.status in counts) {
+        counts[g.status as keyof AdminProductCountsResponseDto] = c;
+      }
+      counts.ALL += c;
+    }
+
+    return counts;
   }
 
   @Get(':id')

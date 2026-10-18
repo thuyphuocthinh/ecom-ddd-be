@@ -20,7 +20,11 @@ import {
   PrismaVoucherRepository,
   RedisVoucherUsageStore,
 } from './infrastructure/index.js';
-import { VoucherController } from './presentation/index.js';
+import {
+  VoucherController,
+  AdminVoucherController,
+} from './presentation/index.js';
+import { AdminVoucherService } from './application/services/admin-voucher.service.js';
 
 const CommandHandlers = [
   RedeemVoucherHandler,
@@ -34,19 +38,13 @@ const QueryHandlers = [
   ListVouchersHandler,
 ];
 
-/**
- * Vouchers: discount codes with a limited number of uses. The order module takes and gives back
- * uses through the command bus; customers list and preview codes through the controller. No
- * endpoint changes a voucher: they are created and edited with SQL. PrismaService, RedisService
- * and LockService come from the global modules in AppModule.
- */
 @Module({
   imports: [
     CqrsModule,
     ConfigModule.forFeature(vouchersConfig),
     CartModule, // GetCartQuery, through the query bus
   ],
-  controllers: [VoucherController],
+  controllers: [VoucherController, AdminVoucherController],
   providers: [
     { provide: 'IVoucherRepository', useClass: PrismaVoucherRepository },
     { provide: 'IVoucherUsageStore', useClass: RedisVoucherUsageStore },
@@ -54,6 +52,7 @@ const QueryHandlers = [
     VoucherUsageReader,
     VoucherUsageRebuilder,
     VoucherMaintenance,
+    AdminVoucherService,
     ...CommandHandlers,
     ...QueryHandlers,
   ],

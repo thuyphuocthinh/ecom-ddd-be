@@ -19,3 +19,6 @@ export * from './services/order-status-stream.service.js';
 export * from './listeners/order-status-feed.listener.js';
 export * from './commands/payment-steps.commands.js';
 export * from './commands/payment-steps.handlers.js';
+export * from './commands/admin-cancel-order.command.js';
+export * from './commands/admin-cancel-order.handler.js';
+export * from './services/admin-order.service.js';

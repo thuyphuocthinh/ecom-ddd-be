@@ -65,3 +65,40 @@ export function WithPageNumber<TBase extends Constructor>(Base: TBase) {
 }
 
 export class PaginationQueryDto extends WithCursorPagination(class {}) {}
+
+/**
+ * Adds `page` (1-based) and `limit` to a query class for offset-based pagination.
+ * Excludes `cursor` so client and OpenAPI docs only see numbered pagination.
+ */
+export function WithNumberedPagination<TBase extends Constructor>(Base: TBase) {
+  class NumberedPagination extends Base {
+    @ApiPropertyOptional({
+      default: 1,
+      minimum: 1,
+      description: 'Page number (1-based)',
+    })
+    @IsOptional()
+    @Type(() => Number)
+    @IsInt()
+    @Min(1)
+    page?: number = 1;
+
+    @ApiPropertyOptional({
+      default: 10,
+      minimum: 1,
+      maximum: 100,
+      description: 'Items per page',
+    })
+    @IsOptional()
+    @Type(() => Number)
+    @IsInt()
+    @Min(1)
+    @Max(100)
+    limit?: number = 10;
+  }
+  return NumberedPagination;
+}
+
+export class NumberedPaginationQueryDto extends WithNumberedPagination(
+  class {},
+) {}

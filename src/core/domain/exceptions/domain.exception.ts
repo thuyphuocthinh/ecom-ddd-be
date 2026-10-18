@@ -6,11 +6,21 @@ export class DomainException extends Error {
   public readonly status: HttpStatus;
   public readonly details?: unknown;
 
-  constructor(errorCode: ErrorCode, details?: unknown) {
-    super(errorCode.message);
+  constructor(
+    errorCode: ErrorCode,
+    customMessageOrDetails?: string | unknown,
+    details?: unknown,
+  ) {
+    const isCustomMessage = typeof customMessageOrDetails === 'string';
+    const message = isCustomMessage
+      ? customMessageOrDetails
+      : errorCode.message;
+    const finalDetails = isCustomMessage ? details : customMessageOrDetails;
+
+    super(message);
     this.name = 'DomainException';
     this.code = errorCode.code;
     this.status = errorCode.status;
-    this.details = details;
+    this.details = finalDetails;
   }
 }

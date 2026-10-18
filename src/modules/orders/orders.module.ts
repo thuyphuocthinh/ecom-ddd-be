@@ -29,6 +29,8 @@ import {
   CountOrdersByStatusHandler,
   OrderStatusFeedListener,
   OrderStatusStreamService,
+  AdminCancelOrderHandler,
+  AdminOrderService,
 } from './application/index.js';
 import {
   OutboxPublisher,
@@ -44,6 +46,7 @@ const CommandHandlers = [
   PlaceOrderHandler,
   ConfirmOrderHandler,
   CancelOrderHandler,
+  AdminCancelOrderHandler,
   ShipOrderHandler,
   DeliverOrderHandler,
   ExpireDueOrdersHandler,
@@ -90,6 +93,7 @@ const QueryHandlers = [
     OrderStockReturner,
     OrderVoucherReturner,
     OrderMaintenance,
+    AdminOrderService,
     ...CommandHandlers,
     ...QueryHandlers,
   ],

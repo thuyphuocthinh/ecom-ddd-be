@@ -24,6 +24,8 @@ import {
   PrismaStockRepository,
   RedisAvailabilityStore,
 } from './infrastructure/index.js';
+import { AdminInventoryService } from './application/services/admin-inventory.service.js';
+import { AdminInventoryController } from './presentation/controllers/admin-inventory.controller.js';
 
 const CommandHandlers = [
   ReserveStockHandler,
@@ -62,8 +64,10 @@ const CommandHandlers = [
     ReservationReleaser,
     ReleaseReservationJobHandler,
     ReservationMaintenance,
+    AdminInventoryService,
     ...CommandHandlers,
   ],
+  controllers: [AdminInventoryController],
   exports: [StockAvailabilityService], // the cart reads the stock of many SKUs at once with it
 })
 export class InventoryModule {}

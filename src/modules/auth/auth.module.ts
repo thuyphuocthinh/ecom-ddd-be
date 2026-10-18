@@ -41,6 +41,7 @@ import {
   ReinstateUserHandler,
   GoogleIdentityService,
   AccountMailer,
+  AdminUserService,
 } from './application/index.js';
 import {
   PrismaSessionRepository,
@@ -124,6 +125,7 @@ const QueryHandlers = [ListSessionsHandler];
     GoogleTokenStore,
     GoogleIdentityService,
     AccountMailer,
+    AdminUserService,
     {
       // Checks Google ID tokens against Google's public keys; no secret is involved
       provide: GOOGLE_TOKEN_VERIFIER,
