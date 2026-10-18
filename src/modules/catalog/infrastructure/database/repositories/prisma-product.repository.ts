@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
@@ -9,6 +10,7 @@ import {
   PrismaService,
   PaginatedResult,
   PagedResult,
+  PageMeta,
   toCursorPage,
   toPage,
   CatalogErrorCodes,
@@ -270,6 +272,7 @@ export class PrismaProductRepository implements IProductRepository {
         CACHE.CATALOG.KEYS.PRODUCT_DETAIL(product.slug),
       );
     }
+    await this.redis.bumpVersion(CACHE.CATALOG.TRACKERS.SEARCH);
   }
 
   async findSkusByIds(skuIds: string[]): Promise<SkuLookupItem[]> {
@@ -409,6 +412,33 @@ export class PrismaProductRepository implements IProductRepository {
         'page is beyond the results that can be read',
       );
     }
+
+    // 1. Check Redis cache with tracker versioning
+    const version = await this.redis.getVersion(CACHE.CATALOG.TRACKERS.SEARCH);
+    const sortedKeyObject = Object.keys(params)
+      .sort()
+      .reduce((acc, k) => ({ ...acc, [k]: (params as any)[k] }), {});
+    const filterHash = createHash('md5')
+      .update(JSON.stringify(sortedKeyObject))
+      .digest('hex');
+    const cacheKey = CACHE.CATALOG.KEYS.PRODUCT_SEARCH_PAGE(
+      version,
+      filterHash,
+    );
+
+    const cached = await this.redis.get<{
+      rows: any[];
+      meta: PageMeta;
+    }>(cacheKey);
+
+    if (cached) {
+      return {
+        data: cached.rows.map((row) => CatalogMapper.toProductDomain(row)),
+        meta: cached.meta,
+      };
+    }
+
+    // 2. Cache miss: query database
     const where = Prisma.join(searchConditions(params), ' AND ');
 
     const [rows, counted] = await Promise.all([
@@ -424,12 +454,38 @@ export class PrismaProductRepository implements IProductRepository {
         ) t`,
     ]);
     const n = counted[0]?.n ?? 0;
-    return toPage(await this.loadInOrder(rows.map((row) => row.id)), {
-      page,
-      limit,
-      total: Math.min(n, MAX_RESULT_WINDOW),
-      totalCapped: n > MAX_RESULT_WINDOW,
-    });
+
+    const ids = rows.map((r) => r.id);
+    let rawProducts: any[] = [];
+    if (ids.length > 0) {
+      const dbRows = await this.prisma.product.findMany({
+        where: { id: { in: ids } },
+        include: { skus: true },
+      });
+      const byId = new Map(dbRows.map((row) => [row.id, row]));
+      rawProducts = ids
+        .map((id) => byId.get(id))
+        .filter((row): row is NonNullable<typeof row> => row !== undefined);
+    }
+
+    const pagedResult = toPage(
+      rawProducts.map((row) => CatalogMapper.toProductDomain(row)),
+      {
+        page,
+        limit,
+        total: Math.min(n, MAX_RESULT_WINDOW),
+        totalCapped: n > MAX_RESULT_WINDOW,
+      },
+    );
+
+    // 3. Cache the raw rows and pagination metadata
+    await this.redis.set(
+      cacheKey,
+      { rows: rawProducts, meta: pagedResult.meta },
+      TTL.TINY,
+    );
+
+    return pagedResult;
   }
 
   async findInStockSkuIds(skuIds: string[]): Promise<Set<string>> {

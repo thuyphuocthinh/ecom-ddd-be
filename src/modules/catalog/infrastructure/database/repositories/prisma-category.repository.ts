@@ -62,10 +62,21 @@ export class PrismaCategoryRepository implements ICategoryRepository {
 
   async findByParentId(parentId: string | null): Promise<Category[]> {
     this.logger.debug(`Finding categories by parent ID: ${parentId}`);
+    const version = await this.redis.getVersion(
+      CACHE.CATALOG.TRACKERS.CATEGORIES,
+    );
+    const cacheKey = CACHE.CATALOG.KEYS.CATEGORY_LIST(version, parentId);
+    const cached = await this.redis.get<any[]>(cacheKey);
+    if (cached) {
+      return cached.map((cat) => CatalogMapper.toCategoryDomain(cat));
+    }
+
     const categories = await this.prisma.category.findMany({
       where: { parentId },
       orderBy: { name: 'asc' }, // Sắp xếp theo tên cho dễ nhìn
     });
+
+    await this.redis.set(cacheKey, categories, TTL.SHORT);
     return categories.map((cat) => CatalogMapper.toCategoryDomain(cat));
   }
 
@@ -85,6 +96,7 @@ export class PrismaCategoryRepository implements ICategoryRepository {
         CACHE.CATALOG.KEYS.CATEGORY_DETAIL(category.slug),
       );
     }
+    await this.redis.bumpVersion(CACHE.CATALOG.TRACKERS.CATEGORIES);
   }
 
   async updatePathAndChildren(
@@ -133,6 +145,7 @@ export class PrismaCategoryRepository implements ICategoryRepository {
         this.redis.invalidateDetail(CACHE.CATALOG.KEYS.CATEGORY_DETAIL(id)),
       ),
     );
+    await this.redis.bumpVersion(CACHE.CATALOG.TRACKERS.CATEGORIES);
   }
 
   async hasProducts(id: string): Promise<boolean> {
@@ -157,5 +170,6 @@ export class PrismaCategoryRepository implements ICategoryRepository {
       where: { id },
     });
     await this.redis.invalidateDetail(CACHE.CATALOG.KEYS.CATEGORY_DETAIL(id));
+    await this.redis.bumpVersion(CACHE.CATALOG.TRACKERS.CATEGORIES);
   }
 }

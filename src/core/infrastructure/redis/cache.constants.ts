@@ -34,12 +34,23 @@ export const CACHE = {
   CATALOG: {
     _VER: 'v1',
 
+    TRACKERS: {
+      SEARCH: `${GLOBAL_PREFIX}:${GLOBAL_VER}:catalog:v1:tracker:search`,
+      CATEGORIES: `${GLOBAL_PREFIX}:${GLOBAL_VER}:catalog:v1:tracker:categories`,
+    },
+
     KEYS: {
       PRODUCT_DETAIL: (id: string): string =>
         `${GLOBAL_PREFIX}:${GLOBAL_VER}:catalog:${CACHE.CATALOG._VER}:product:id_${id}`,
 
       CATEGORY_DETAIL: (id: string): string =>
         `${GLOBAL_PREFIX}:${GLOBAL_VER}:catalog:${CACHE.CATALOG._VER}:category:id_${id}`,
+
+      CATEGORY_LIST: (version: number, parentId: string | null): string =>
+        `${GLOBAL_PREFIX}:${GLOBAL_VER}:catalog:${CACHE.CATALOG._VER}:v${version}:category_list:parent_${parentId ?? 'root'}`,
+
+      PRODUCT_SEARCH_PAGE: (version: number, filterHash: string): string =>
+        `${GLOBAL_PREFIX}:${GLOBAL_VER}:catalog:${CACHE.CATALOG._VER}:v${version}:product_search:hash_${filterHash}`,
     },
   },
   AUTH: {

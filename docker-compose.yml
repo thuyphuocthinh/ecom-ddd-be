@@ -17,6 +17,31 @@ services:
       - postgres_data:/var/lib/postgresql/data
     restart: unless-stopped
 
+  pgbouncer:
+    image: edoburu/pgbouncer:latest
+    container_name: ecom_pgbouncer
+    environment:
+      DB_USER: root
+      DB_PASSWORD: rootpassword
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: ecom_db
+      POOL_MODE: transaction
+      MAX_CLIENT_CONN: 5000
+      DEFAULT_POOL_SIZE: 50
+      MIN_POOL_SIZE: 10
+      RESERVE_POOL_SIZE: 10
+      MAX_DB_CONNECTIONS: 150
+      IGNORE_STARTUP_PARAMETERS: extra_float_digits
+      AUTH_TYPE: scram-sha-256
+      ADMIN_USERS: root,postgres
+      LISTEN_PORT: 6432
+    ports:
+      - '6432:6432'
+    depends_on:
+      - postgres
+    restart: unless-stopped
+
   redis:
     image: redis:7-alpine
     container_name: ecom_redis
@@ -44,6 +69,17 @@ services:
       - '15672:15672'
     volumes:
       - rabbitmq_data:/var/lib/rabbitmq
+    restart: unless-stopped
+
+  nginx:
+    image: nginx:alpine
+    container_name: ecom_nginx
+    ports:
+      - '80:80'
+    volumes:
+      - ./docker/nginx.conf:/etc/nginx/nginx.conf:ro
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
     restart: unless-stopped
 
 volumes:
