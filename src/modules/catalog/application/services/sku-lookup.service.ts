@@ -1,23 +1,22 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
-import { RedisService, CACHE, TTL } from '@/core/index.js';
+import { TieredCacheService, CACHE, TTL } from '@/core/index.js';
 import type { IProductRepository, SkuLookupItem } from '../../domain/index.js';
 
 /**
- * Many SKUs at once, for other modules (the cart): price, product name, picture and whether the
+ * Many SKUs at once, for other modules (the cart, checkout): price, product name, picture and whether the
  * product is still on sale, in one query however many SKUs are asked for.
  *
- * It is an internal reader, not an endpoint, so nothing here checks who is asking: the caller must
- * not show details of a product that is no longer on sale to anyone who should not see them.
- *
- * Employs a cache-aside pattern on Redis (TTL 5 mins) to protect the database from being flooded
- * by read storms during flash sales or heavy checkout load.
+ * Employs a Multi-tier Cache Pattern:
+ * - L1: In-Memory LRU Cache (< 0.005ms) for super-hot SKUs (e.g. Flash Sale)
+ * - L2: Redis Distributed Cache (1-2ms)
+ * - L3: PostgreSQL Database Query (only on double-miss)
  */
 @Injectable()
 export class SkuLookupService {
   constructor(
     @Inject('IProductRepository')
     private readonly productRepo: IProductRepository,
-    @Optional() private readonly redis?: RedisService,
+    @Optional() private readonly tieredCache?: TieredCacheService,
   ) {}
 
   /** The SKUs that exist, by id. A SKU that does not exist is not in the map. */
@@ -26,57 +25,43 @@ export class SkuLookupService {
     if (unique.length === 0) return new Map();
 
     const result = new Map<string, SkuLookupItem>();
-    const missing: string[] = [];
+    const missingInL1: string[] = [];
 
-    // 1. Try Redis cache first if Redis is available
-    if (this.redis) {
-      try {
-        const client = this.redis.getClient();
-        const keys = unique.map((id) => CACHE.CATALOG.KEYS.SKU_LOOKUP(id));
-        const cached = await client.mget(keys);
-        for (let i = 0; i < unique.length; i++) {
-          const val = cached[i];
-          if (val) {
-            try {
-              result.set(unique[i], JSON.parse(val));
-            } catch {
-              missing.push(unique[i]);
-            }
-          } else {
-            missing.push(unique[i]);
-          }
+    // 1. Try L1 (In-Memory LRU Cache) first
+    if (this.tieredCache) {
+      for (const id of unique) {
+        const key = CACHE.CATALOG.KEYS.SKU_LOOKUP(id);
+        // Fast synchronous check if available or async get
+        const cached = await this.tieredCache.get<SkuLookupItem>(key);
+        if (cached) {
+          result.set(id, cached);
+        } else {
+          missingInL1.push(id);
         }
-      } catch {
-        missing.push(...unique);
       }
     } else {
-      missing.push(...unique);
+      missingInL1.push(...unique);
     }
 
-    // 2. Fetch missing items from PostgreSQL
-    if (missing.length > 0) {
-      const dbItems = await this.productRepo.findSkusByIds(missing);
-      if (dbItems.length > 0) {
-        for (const item of dbItems) {
-          result.set(item.skuId, item);
-        }
+    // If all items hit L1, return immediately (ultra-fast zero network path)
+    if (missingInL1.length === 0) {
+      return result;
+    }
 
-        // Cache in Redis asynchronously
-        if (this.redis) {
-          try {
-            const pipeline = this.redis.getClient().pipeline();
-            for (const item of dbItems) {
-              pipeline.set(
-                CACHE.CATALOG.KEYS.SKU_LOOKUP(item.skuId),
-                JSON.stringify(item),
-                'EX',
-                TTL.SHORT,
-              );
-            }
-            await pipeline.exec();
-          } catch {
-            // Ignore cache write errors
-          }
+    // 2. Fetch missing items from PostgreSQL (L3)
+    // Any item fetched from DB is then populated into both L1 (5s) and L2 (Redis TTL.SHORT)
+    const dbItems = await this.productRepo.findSkusByIds(missingInL1);
+    if (dbItems.length > 0) {
+      for (const item of dbItems) {
+        result.set(item.skuId, item);
+
+        if (this.tieredCache) {
+          const key = CACHE.CATALOG.KEYS.SKU_LOOKUP(item.skuId);
+          // Set in both L1 (5000ms) and L2 Redis (TTL.SHORT)
+          void this.tieredCache.set(key, item, {
+            l1TtlMs: 5000,
+            l2TtlSec: TTL.SHORT,
+          });
         }
       }
     }
