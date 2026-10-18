@@ -9,5 +9,6 @@ foreach ($port in $ports) {
     }
     
     Write-Host "Starting instance on port ${port}..." -ForegroundColor Cyan
-    Start-Process cmd -ArgumentList "/c set PORT=$port && node dist/main.js" -WorkingDirectory $dir -WindowStyle Hidden
+    Start-Process node -ArgumentList "test/load/run-instance.js $port" -WorkingDirectory $dir -WindowStyle Hidden
+    Start-Sleep -Milliseconds 500
 }

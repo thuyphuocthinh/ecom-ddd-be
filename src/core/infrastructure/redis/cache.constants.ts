@@ -51,6 +51,9 @@ export const CACHE = {
 
       PRODUCT_SEARCH_PAGE: (version: number, filterHash: string): string =>
         `${GLOBAL_PREFIX}:${GLOBAL_VER}:catalog:${CACHE.CATALOG._VER}:v${version}:product_search:hash_${filterHash}`,
+
+      SKU_LOOKUP: (skuId: string): string =>
+        `${GLOBAL_PREFIX}:${GLOBAL_VER}:catalog:${CACHE.CATALOG._VER}:sku:id_${skuId}`,
     },
   },
   AUTH: {
@@ -176,6 +179,16 @@ export const CACHE = {
       // price when it was put in and the moment it was first put in (see the cart module)
       CART: (userId: string) =>
         `${GLOBAL_PREFIX}:${GLOBAL_VER}:cart:${CACHE.CART._VER}:user:${userId}`,
+    },
+  },
+  ORDER: {
+    _VER: 'v1',
+    SETTINGS: {
+      PLACED_TTL: buildTTL('DAY', 7),
+    },
+    KEYS: {
+      PLACED: (orderId: string) =>
+        `${GLOBAL_PREFIX}:${GLOBAL_VER}:order:v1:placed:${orderId}`,
     },
   },
 } as const;

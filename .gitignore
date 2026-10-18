@@ -46,3 +46,4 @@ lerna-debug.log*
 .env.production
 
 /generated/prisma
+test/load/*.json
