@@ -11,6 +11,15 @@ export type HoldResult =
   /** At least one SKU has less than asked for; nothing was taken. */
   | { kind: 'SHORT'; shortages: Shortage[] };
 
+/** What `adjust` did. */
+export type AdjustResult =
+  /** The number was changed. */
+  | 'ADJUSTED'
+  /** Redis has no number for this SKU (it will be rebuilt from Postgres): nothing to change. */
+  | 'ABSENT'
+  /** The number would drop below 0, i.e. the new stock is less than the units held: nothing changed. */
+  | 'WOULD_GO_NEGATIVE';
+
 /**
  * The fast side of the stock: how many units of each SKU can be sold right now, kept in Redis.
  * It only guards against overselling and can always be rebuilt from Postgres.
@@ -54,6 +63,13 @@ export interface IAvailabilityStore {
    * the quantity alone would be wrong. Its next read rebuilds the number from Postgres.
    */
   giveBack(items: StockItem[]): Promise<void>;
+
+  /**
+   * Changes a SKU's number by `delta` after an admin changed the stock on hand, in one atomic
+   * step that refuses to go below 0. Unlike `delete`, it keeps the units that orders are holding at
+   * this very moment (their holds are already taken off the number).
+   */
+  adjust(skuId: string, delta: number): Promise<AdjustResult>;
 
   /** Writes a SKU's number only if Redis has none, so a rebuild never overwrites a live number. */
   setIfAbsent(skuId: string, available: number): Promise<boolean>;

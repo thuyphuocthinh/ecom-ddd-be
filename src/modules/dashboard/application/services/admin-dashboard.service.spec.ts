@@ -115,7 +115,51 @@ describe('AdminDashboardService', () => {
     });
   });
 
+  describe('getRevenueChart buckets', () => {
+    it('puts each order on its own day and sums orders of the same day', async () => {
+      const today = new Date();
+      const earlierToday = new Date(today.getTime() - 1000);
+      // Same weekday one period (7 days) ago falls on the "previous" line of today's point
+      const weekAgo = new Date(today.getTime() - 7 * 86_400_000);
+      prisma.order.findMany.mockResolvedValue([
+        { total: new Prisma.Decimal('100000'), createdAt: today },
+        { total: new Prisma.Decimal('50000'), createdAt: earlierToday },
+        { total: new Prisma.Decimal('30000'), createdAt: weekAgo },
+      ]);
+
+      const chart = await service.getRevenueChart(7);
+
+      const last = chart[chart.length - 1];
+      expect(last.current).toBeGreaterThanOrEqual(100000);
+      expect(last.previous).toBe(30000);
+      expect(chart.reduce((sum, p) => sum + p.previous, 0)).toBe(30000);
+    });
+
+    it('returns as many points as the range asks for, with no cap at 30', async () => {
+      prisma.order.findMany.mockResolvedValue([]);
+
+      const chart = await service.getRevenueChart(60);
+
+      expect(chart).toHaveLength(60);
+    });
+  });
+
   describe('getTopProducts', () => {
+    it('names the category "Không rõ" when the SKU no longer exists', async () => {
+      prisma.orderItem.groupBy.mockResolvedValue([
+        {
+          skuId: 'sku_gone',
+          productName: 'Áo cũ',
+          _sum: { quantity: 1, lineTotal: new Prisma.Decimal('1000') },
+        },
+      ]);
+      prisma.sku.findMany.mockResolvedValue([]);
+
+      const top = await service.getTopProducts(5);
+
+      expect(top[0].category).toBe('Không rõ');
+    });
+
     it('returns top products mapped with categories, sold count, and revenue', async () => {
       prisma.orderItem.groupBy.mockResolvedValue([
         {

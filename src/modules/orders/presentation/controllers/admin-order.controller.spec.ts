@@ -1,41 +1,32 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { CommandBus } from '@nestjs/cqrs';
 import { AdminOrderController } from './admin-order.controller.js';
 import { AdminOrderService } from '../../application/services/admin-order.service.js';
-import { OrderStatus, PaymentMethod } from '../../domain/index.js';
-import {
-  DeliverOrderCommand,
-  ShipOrderCommand,
-} from '../../application/index.js';
-import { OrderViewMapper } from '../mappers/order-view.mapper.js';
+import { OrderStatus } from '../../domain/index.js';
 
 describe('AdminOrderController', () => {
   let controller: AdminOrderController;
-  let commandBus: {
-    execute: ReturnType<typeof vi.fn>;
-  };
   let adminOrderService: {
     listOrders: ReturnType<typeof vi.fn>;
     getOrderCounts: ReturnType<typeof vi.fn>;
     getOrderDetail: ReturnType<typeof vi.fn>;
     cancelOrder: ReturnType<typeof vi.fn>;
+    shipOrder: ReturnType<typeof vi.fn>;
+    deliverOrder: ReturnType<typeof vi.fn>;
     exportOrdersCsv: ReturnType<typeof vi.fn>;
   };
 
   beforeEach(() => {
-    commandBus = {
-      execute: vi.fn(),
-    };
     adminOrderService = {
       listOrders: vi.fn(),
       getOrderCounts: vi.fn(),
       getOrderDetail: vi.fn(),
       cancelOrder: vi.fn(),
+      shipOrder: vi.fn(),
+      deliverOrder: vi.fn(),
       exportOrdersCsv: vi.fn(),
     };
 
     controller = new AdminOrderController(
-      commandBus as unknown as CommandBus,
       adminOrderService as unknown as AdminOrderService,
     );
   });
@@ -130,90 +121,26 @@ describe('AdminOrderController', () => {
   });
 
   describe('ship', () => {
-    it('executes ShipOrderCommand and maps with OrderViewMapper.toDetail', async () => {
-      const fakeOrder = {
-        id: 'ord_123',
-        status: OrderStatus.SHIPPING,
-        paymentMethod: PaymentMethod.COD,
-        total: 100000,
-        subtotal: 100000,
-        discountAmount: 0,
-        voucherCode: null,
-        items: [],
-        shippingAddress: {
-          recipientName: 'A',
-          phone: '0901',
-          provinceCode: '01',
-          provinceName: 'HN',
-          wardCode: '01',
-          wardName: 'W',
-          street: 'S',
-          label: null,
-        },
-        timeline: {
-          confirmedAt: new Date(),
-          shippedAt: new Date(),
-          deliveredAt: null,
-          cancelledAt: null,
-          expiredAt: null,
-        },
-        expiresAt: new Date(),
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      };
-      commandBus.execute.mockResolvedValue(fakeOrder);
-      const mapperSpy = vi.spyOn(OrderViewMapper, 'toDetail');
+    it('delegates to adminOrderService.shipOrder and returns the admin order detail', async () => {
+      const detail = { id: 'ord_123', status: OrderStatus.SHIPPING };
+      adminOrderService.shipOrder.mockResolvedValue(detail);
 
-      await controller.ship('ord_123');
+      const res = await controller.ship('ord_123');
 
-      expect(commandBus.execute).toHaveBeenCalledWith(
-        expect.any(ShipOrderCommand),
-      );
-      expect(mapperSpy).toHaveBeenCalledWith(fakeOrder);
+      expect(adminOrderService.shipOrder).toHaveBeenCalledWith('ord_123');
+      expect(res).toBe(detail);
     });
   });
 
   describe('deliver', () => {
-    it('executes DeliverOrderCommand and maps with OrderViewMapper.toDetail', async () => {
-      const fakeOrder = {
-        id: 'ord_123',
-        status: OrderStatus.DELIVERED,
-        paymentMethod: PaymentMethod.COD,
-        total: 100000,
-        subtotal: 100000,
-        discountAmount: 0,
-        voucherCode: null,
-        items: [],
-        shippingAddress: {
-          recipientName: 'A',
-          phone: '0901',
-          provinceCode: '01',
-          provinceName: 'HN',
-          wardCode: '01',
-          wardName: 'W',
-          street: 'S',
-          label: null,
-        },
-        timeline: {
-          confirmedAt: new Date(),
-          shippedAt: new Date(),
-          deliveredAt: new Date(),
-          cancelledAt: null,
-          expiredAt: null,
-        },
-        expiresAt: new Date(),
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      };
-      commandBus.execute.mockResolvedValue(fakeOrder);
-      const mapperSpy = vi.spyOn(OrderViewMapper, 'toDetail');
+    it('delegates to adminOrderService.deliverOrder and returns the admin order detail', async () => {
+      const detail = { id: 'ord_123', status: OrderStatus.DELIVERED };
+      adminOrderService.deliverOrder.mockResolvedValue(detail);
 
-      await controller.deliver('ord_123');
+      const res = await controller.deliver('ord_123');
 
-      expect(commandBus.execute).toHaveBeenCalledWith(
-        expect.any(DeliverOrderCommand),
-      );
-      expect(mapperSpy).toHaveBeenCalledWith(fakeOrder);
+      expect(adminOrderService.deliverOrder).toHaveBeenCalledWith('ord_123');
+      expect(res).toBe(detail);
     });
   });
 });

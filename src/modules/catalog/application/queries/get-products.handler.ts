@@ -7,7 +7,7 @@ import type {
   IProductRepository,
 } from '../../domain/index.js';
 
-import { PaginatedResult } from '@/core/index.js';
+import { CursorPage } from '@/core/index.js';
 
 @QueryHandler(GetProductsQuery)
 export class GetProductsHandler implements IQueryHandler<GetProductsQuery> {
@@ -20,7 +20,7 @@ export class GetProductsHandler implements IQueryHandler<GetProductsQuery> {
     private readonly categoryRepo: ICategoryRepository,
   ) {}
 
-  async execute(query: GetProductsQuery): Promise<PaginatedResult<Product>> {
+  async execute(query: GetProductsQuery): Promise<CursorPage<Product>> {
     this.logger.log(
       `Executing GetProductsQuery (limit: ${query.limit}, cursor: ${query.cursor})`,
     );

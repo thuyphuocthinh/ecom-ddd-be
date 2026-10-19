@@ -4,7 +4,6 @@ import { OrderErrorCodes } from '@/core/index.js';
 import { AdminCancelOrderHandler } from './admin-cancel-order.handler.js';
 import { AdminCancelOrderCommand } from './admin-cancel-order.command.js';
 import {
-  OrderDomainException,
   OrderStatus,
   PaymentMethod,
   type IOrderRepository,

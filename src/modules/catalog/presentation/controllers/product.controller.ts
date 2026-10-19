@@ -33,7 +33,7 @@ import {
   type SitemapEntry,
 } from '../../application/index.js';
 import type { CategoryProductCount } from '../../domain/index.js';
-import { PaginatedResponseDto } from '@/core/index.js';
+import { CursorPageResponseDto } from '@/core/index.js';
 
 /**
  * The public storefront: no login needed, and only PUBLISHED products are ever
@@ -43,7 +43,7 @@ import { PaginatedResponseDto } from '@/core/index.js';
 @ApiTags('Catalog - Products')
 @Controller('catalog/products')
 @ApiExtraModels(
-  PaginatedResponseDto,
+  CursorPageResponseDto,
   PageMetaResponseDto,
   ProductResponseDto,
   CategoryProductCountResponseDto,
@@ -63,7 +63,7 @@ export class ProductController {
     description: 'Products retrieved successfully',
     schema: {
       allOf: [
-        { $ref: getSchemaPath(PaginatedResponseDto) },
+        { $ref: getSchemaPath(CursorPageResponseDto) },
         {
           properties: {
             data: {

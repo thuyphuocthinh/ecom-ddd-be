@@ -99,3 +99,24 @@ for i = 1, #KEYS do
 end
 return 1
 `;
+
+/**
+ * Changes a SKU's number by `delta` (an admin changed the stock on hand), but never below 0: a
+ * number already counts the units held for orders, including orders being placed right now, so
+ * "below 0" means the new stock would be less than what is held. A key that does not exist is not
+ * created (see GIVE_BACK_SCRIPT): the next read rebuilds it from Postgres.
+ *
+ * KEYS[1]  available-units key    ARGV[1]  delta (positive adds, negative takes)
+ * Returns 0 when the key does not exist, 1 when it changed it, 2 when it would go below 0.
+ */
+export const ADJUST_SCRIPT = `
+local have = redis.call('GET', KEYS[1])
+if not have then
+  return 0
+end
+if tonumber(have) + tonumber(ARGV[1]) < 0 then
+  return 2
+end
+redis.call('INCRBY', KEYS[1], ARGV[1])
+return 1
+`;

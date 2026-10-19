@@ -2,19 +2,60 @@ import { Injectable } from '@nestjs/common';
 import { Prisma, VoucherType, OrderStatus } from '@prisma/client';
 import {
   PrismaService,
-  toAdminPage,
+  toNumberedPageWithTotalPages,
   parseNumberedPagination,
   VoucherErrorCodes,
-  type PagedResult,
+  type NumberedPage,
 } from '@/core/index.js';
-import { VoucherStatus, VoucherDomainException } from '../../domain/index.js';
 import {
-  AdminCreateVoucherDto,
-  AdminListVouchersQueryDto,
-  AdminUpdateVoucherDto,
-  AdminVoucherKpisDto,
-  AdminVoucherResponseDto,
-} from '../../presentation/dtos/admin-voucher.dto.js';
+  VoucherStatus,
+  VoucherDomainException,
+  findVoucherRuleViolation,
+  type VoucherRules,
+} from '../../domain/index.js';
+import type {
+  AdminVoucherChanges,
+  AdminVoucherFilter,
+  AdminVoucherInput,
+  AdminVoucherKpis,
+  AdminVoucherView,
+} from '../admin-voucher.types.js';
+
+/** A voucher counts as "used" by every order that still holds it (not cancelled, not expired). */
+const WITH_USED_COUNT = {
+  _count: {
+    select: {
+      orders: {
+        where: {
+          status: { notIn: [OrderStatus.CANCELLED, OrderStatus.EXPIRED] },
+        },
+      },
+    },
+  },
+} satisfies Prisma.VoucherInclude;
+
+const UNIQUE_CONSTRAINT_VIOLATION = 'P2002';
+const FOREIGN_KEY_VIOLATION = 'P2003';
+
+const isPrismaError = (error: unknown, code: string): boolean =>
+  error instanceof Prisma.PrismaClientKnownRequestError && error.code === code;
+
+type VoucherRow = {
+  id: string;
+  code: string;
+  name: string;
+  type: VoucherType;
+  value: Prisma.Decimal;
+  maxDiscount: Prisma.Decimal | null;
+  minOrderValue: Prisma.Decimal;
+  totalLimit: number;
+  perUserLimit: number;
+  startsAt: Date;
+  endsAt: Date;
+  active: boolean;
+  createdAt: Date;
+  _count?: { orders: number };
+};
 
 @Injectable()
 export class AdminVoucherService {
@@ -33,24 +74,9 @@ export class AdminVoucherService {
   }
 
   private mapToDto(
-    v: {
-      id: string;
-      code: string;
-      name: string;
-      type: VoucherType;
-      value: Prisma.Decimal;
-      maxDiscount: Prisma.Decimal | null;
-      minOrderValue: Prisma.Decimal;
-      totalLimit: number;
-      perUserLimit: number;
-      startsAt: Date;
-      endsAt: Date;
-      active: boolean;
-      createdAt: Date;
-      _count?: { orders: number };
-    },
+    v: VoucherRow,
     usedCountOverride?: number,
-  ): AdminVoucherResponseDto {
+  ): AdminVoucherView {
     return {
       id: v.id,
       code: v.code,
@@ -71,8 +97,8 @@ export class AdminVoucherService {
   }
 
   async listVouchers(
-    query: AdminListVouchersQueryDto,
-  ): Promise<PagedResult<AdminVoucherResponseDto>> {
+    query: AdminVoucherFilter,
+  ): Promise<NumberedPage<AdminVoucherView>> {
     const { page, limit, skip } = parseNumberedPagination(query);
 
     const where: Prisma.VoucherWhereInput = {};
@@ -112,33 +138,21 @@ export class AdminVoucherService {
         skip,
         take: limit,
         orderBy: { createdAt: 'desc' },
-        include: {
-          _count: {
-            select: {
-              orders: {
-                where: {
-                  status: {
-                    notIn: [OrderStatus.CANCELLED, OrderStatus.EXPIRED],
-                  },
-                },
-              },
-            },
-          },
-        },
+        include: WITH_USED_COUNT,
       }),
       this.prisma.voucher.count({ where }),
     ]);
 
     const data = vouchers.map((v) => this.mapToDto(v));
 
-    return toAdminPage(data, {
+    return toNumberedPageWithTotalPages(data, {
       page,
       limit,
       total,
     });
   }
 
-  async getVoucherKpis(): Promise<AdminVoucherKpisDto> {
+  async getVoucherKpis(): Promise<AdminVoucherKpis> {
     const now = new Date();
     const [activeCount, orderStats] = await Promise.all([
       this.prisma.voucher.count({
@@ -175,119 +189,123 @@ export class AdminVoucherService {
     };
   }
 
-  async getVoucherById(id: string): Promise<AdminVoucherResponseDto> {
+  async getVoucherById(id: string): Promise<AdminVoucherView> {
     const voucher = await this.prisma.voucher.findUnique({
       where: { id },
-      include: {
-        _count: {
-          select: {
-            orders: {
-              where: {
-                status: {
-                  notIn: [OrderStatus.CANCELLED, OrderStatus.EXPIRED],
-                },
-              },
-            },
-          },
-        },
-      },
+      include: WITH_USED_COUNT,
     });
 
     if (!voucher) {
-      throw new VoucherDomainException(
-        VoucherErrorCodes.NOT_FOUND,
-        `Voucher ${id} not found`,
-      );
+      throw this.notFound(id);
     }
 
     return this.mapToDto(voucher);
   }
 
-  async createVoucher(
-    dto: AdminCreateVoucherDto,
-  ): Promise<AdminVoucherResponseDto> {
-    const existing = await this.prisma.voucher.findUnique({
-      where: { code: dto.code.toUpperCase() },
+  async createVoucher(dto: AdminVoucherInput): Promise<AdminVoucherView> {
+    const code = dto.code.toUpperCase();
+    this.assertValidRules({
+      type: dto.type,
+      value: dto.value,
+      maxDiscount: dto.maxDiscount ?? null,
+      minOrderValue: dto.minOrderValue ?? 0,
+      totalLimit: dto.totalLimit,
+      perUserLimit: dto.perUserLimit ?? 1,
+      startsAt: new Date(dto.startsAt),
+      endsAt: new Date(dto.endsAt),
     });
+
+    const existing = await this.prisma.voucher.findUnique({ where: { code } });
     if (existing) {
-      throw new VoucherDomainException(
-        VoucherErrorCodes.CODE_ALREADY_EXISTS,
-        `Voucher with code ${dto.code} already exists`,
-      );
+      throw this.codeAlreadyExists(dto.code);
     }
 
-    const created = await this.prisma.voucher.create({
-      data: {
-        id: crypto.randomUUID(),
-        code: dto.code.toUpperCase(),
-        name: dto.name,
-        type: dto.type,
-        value: new Prisma.Decimal(dto.value),
-        maxDiscount: dto.maxDiscount
-          ? new Prisma.Decimal(dto.maxDiscount)
-          : null,
-        minOrderValue: new Prisma.Decimal(dto.minOrderValue ?? 0),
-        totalLimit: dto.totalLimit,
-        perUserLimit: dto.perUserLimit ?? 1,
-        startsAt: new Date(dto.startsAt),
-        endsAt: new Date(dto.endsAt),
-        active: dto.active ?? true,
-      },
-    });
-
-    return this.mapToDto(created, 0);
+    try {
+      const created = await this.prisma.voucher.create({
+        data: {
+          id: crypto.randomUUID(),
+          code,
+          name: dto.name,
+          type: dto.type,
+          value: new Prisma.Decimal(dto.value),
+          maxDiscount: dto.maxDiscount
+            ? new Prisma.Decimal(dto.maxDiscount)
+            : null,
+          minOrderValue: new Prisma.Decimal(dto.minOrderValue ?? 0),
+          totalLimit: dto.totalLimit,
+          perUserLimit: dto.perUserLimit ?? 1,
+          startsAt: new Date(dto.startsAt),
+          endsAt: new Date(dto.endsAt),
+          active: dto.active ?? true,
+        },
+      });
+      return this.mapToDto(created, 0);
+    } catch (error) {
+      // Two requests with the same new code both pass the check above; the unique index stops the second
+      if (isPrismaError(error, UNIQUE_CONSTRAINT_VIOLATION)) {
+        throw this.codeAlreadyExists(dto.code);
+      }
+      throw error;
+    }
   }
 
   async updateVoucher(
     id: string,
-    dto: AdminUpdateVoucherDto,
-  ): Promise<AdminVoucherResponseDto> {
+    changes: AdminVoucherChanges,
+  ): Promise<AdminVoucherView> {
     const existing = await this.prisma.voucher.findUnique({
       where: { id },
     });
     if (!existing) {
-      throw new VoucherDomainException(
-        VoucherErrorCodes.NOT_FOUND,
-        `Voucher ${id} not found`,
-      );
+      throw this.notFound(id);
     }
+
+    // The rules are checked on the voucher as it will be after the change, not on the change alone:
+    // changing only `type` to FIXED_AMOUNT is wrong while the old cap is still there.
+    this.assertValidRules({
+      type: changes.type ?? existing.type,
+      value: changes.value ?? Number(existing.value),
+      maxDiscount:
+        changes.maxDiscount !== undefined
+          ? changes.maxDiscount
+          : existing.maxDiscount === null
+            ? null
+            : Number(existing.maxDiscount),
+      minOrderValue: changes.minOrderValue ?? Number(existing.minOrderValue),
+      totalLimit: changes.totalLimit ?? existing.totalLimit,
+      perUserLimit: changes.perUserLimit ?? existing.perUserLimit,
+      startsAt: changes.startsAt
+        ? new Date(changes.startsAt)
+        : existing.startsAt,
+      endsAt: changes.endsAt ? new Date(changes.endsAt) : existing.endsAt,
+    });
 
     const updated = await this.prisma.voucher.update({
       where: { id },
       data: {
-        name: dto.name,
-        type: dto.type,
+        name: changes.name,
+        type: changes.type,
         value:
-          dto.value !== undefined ? new Prisma.Decimal(dto.value) : undefined,
+          changes.value !== undefined
+            ? new Prisma.Decimal(changes.value)
+            : undefined,
         maxDiscount:
-          dto.maxDiscount !== undefined
-            ? dto.maxDiscount !== null
-              ? new Prisma.Decimal(dto.maxDiscount)
+          changes.maxDiscount !== undefined
+            ? changes.maxDiscount !== null
+              ? new Prisma.Decimal(changes.maxDiscount)
               : null
             : undefined,
         minOrderValue:
-          dto.minOrderValue !== undefined
-            ? new Prisma.Decimal(dto.minOrderValue)
+          changes.minOrderValue !== undefined
+            ? new Prisma.Decimal(changes.minOrderValue)
             : undefined,
-        totalLimit: dto.totalLimit,
-        perUserLimit: dto.perUserLimit,
-        startsAt: dto.startsAt ? new Date(dto.startsAt) : undefined,
-        endsAt: dto.endsAt ? new Date(dto.endsAt) : undefined,
-        active: dto.active,
+        totalLimit: changes.totalLimit,
+        perUserLimit: changes.perUserLimit,
+        startsAt: changes.startsAt ? new Date(changes.startsAt) : undefined,
+        endsAt: changes.endsAt ? new Date(changes.endsAt) : undefined,
+        active: changes.active,
       },
-      include: {
-        _count: {
-          select: {
-            orders: {
-              where: {
-                status: {
-                  notIn: [OrderStatus.CANCELLED, OrderStatus.EXPIRED],
-                },
-              },
-            },
-          },
-        },
-      },
+      include: WITH_USED_COUNT,
     });
 
     return this.mapToDto(updated);
@@ -296,7 +314,7 @@ export class AdminVoucherService {
   async updateVoucherStatus(
     id: string,
     active: boolean,
-  ): Promise<AdminVoucherResponseDto> {
+  ): Promise<AdminVoucherView> {
     return this.updateVoucher(id, { active });
   }
 
@@ -305,24 +323,57 @@ export class AdminVoucherService {
       where: { id },
     });
     if (!existing) {
-      throw new VoucherDomainException(
-        VoucherErrorCodes.NOT_FOUND,
-        `Voucher ${id} not found`,
-      );
+      throw this.notFound(id);
     }
 
     const orderCount = await this.prisma.order.count({
       where: { voucherId: id },
     });
     if (orderCount > 0) {
-      throw new VoucherDomainException(
-        VoucherErrorCodes.HAS_ORDERS,
-        'Cannot delete voucher that has already been used in orders. Please disable it instead.',
-      );
+      throw this.hasOrders();
     }
 
-    await this.prisma.voucher.delete({
-      where: { id },
-    });
+    try {
+      await this.prisma.voucher.delete({
+        where: { id },
+      });
+    } catch (error) {
+      // An order took the voucher between the count above and the delete; the foreign key stops it
+      if (isPrismaError(error, FOREIGN_KEY_VIOLATION)) {
+        throw this.hasOrders();
+      }
+      throw error;
+    }
+  }
+
+  private assertValidRules(rules: VoucherRules): void {
+    const violation = findVoucherRuleViolation(rules);
+    if (violation) {
+      throw new VoucherDomainException(
+        VoucherErrorCodes.INVALID_RULES,
+        violation,
+      );
+    }
+  }
+
+  private notFound(id: string): VoucherDomainException {
+    return new VoucherDomainException(
+      VoucherErrorCodes.NOT_FOUND,
+      `Voucher ${id} not found`,
+    );
+  }
+
+  private codeAlreadyExists(code: string): VoucherDomainException {
+    return new VoucherDomainException(
+      VoucherErrorCodes.CODE_ALREADY_EXISTS,
+      `Voucher with code ${code} already exists`,
+    );
+  }
+
+  private hasOrders(): VoucherDomainException {
+    return new VoucherDomainException(
+      VoucherErrorCodes.HAS_ORDERS,
+      'Cannot delete voucher that has already been used in orders. Please disable it instead.',
+    );
   }
 }

@@ -13,6 +13,15 @@ export class StringUtil {
     });
   }
 
+  /**
+   * Makes text safe to put inside a LIKE / ILIKE pattern: a percent sign, an underscore and a
+   * backslash would otherwise act as wildcards or escapes, so a search for "50%" would match
+   * everything that starts with 50. Postgres uses the backslash as the escape character by default.
+   */
+  static escapeLike(text: string): string {
+    return text.replace(/[\\%_]/g, '\\$&');
+  }
+
   static generateOrderCode(prefix = 'ORD'): string {
     const timestamp = Date.now().toString(36).toUpperCase();
     const random = randomBytes(2).toString('hex').toUpperCase();

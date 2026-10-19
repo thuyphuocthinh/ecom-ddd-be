@@ -4,6 +4,7 @@ import type {
   IAvailabilityStore,
   IStockRepository,
 } from '../../domain/index.js';
+import { stockLockName } from './stock-lock.js';
 
 /**
  * Gives Redis a number again for SKUs it lost, from what Postgres says:
@@ -52,7 +53,7 @@ export class StockRebuilder {
 
     // A failure is shared by everyone who joined and is not remembered: the next call starts over
     const started = this.locks
-      .run(`inventory:rebuild:${skuId}`, () => this.rebuildOne(skuId))
+      .run(stockLockName(skuId), () => this.rebuildOne(skuId))
       .finally(() => this.running.delete(skuId));
     this.running.set(skuId, started);
     return started;

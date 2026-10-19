@@ -1,19 +1,26 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
 import {
   IsEnum,
-  IsInt,
   IsNotEmpty,
   IsOptional,
   IsString,
-  Max,
   MaxLength,
-  Min,
 } from 'class-validator';
 import { NumberedPaginationQueryDto } from '@/core/index.js';
 import { UserRole, UserStatus } from '@prisma/client';
+import type {
+  AdminUserAddress,
+  AdminUserDetail,
+  AdminUserFilter,
+  AdminUserRecentOrder,
+  AdminUserSession,
+  AdminUserSummary,
+} from '../../application/admin-user.types.js';
 
-export class AdminListUsersQueryDto extends NumberedPaginationQueryDto {
+export class AdminListUsersQueryDto
+  extends NumberedPaginationQueryDto
+  implements AdminUserFilter
+{
   @ApiPropertyOptional({
     enum: UserRole,
     description: 'Filter by role (ADMIN, CUSTOMER)',
@@ -50,7 +57,7 @@ export class AdminUpdateUserRoleDto {
   role: UserRole;
 }
 
-export class AdminUserSummaryDto {
+export class AdminUserSummaryDto implements AdminUserSummary {
   @ApiProperty()
   id: string;
 
@@ -82,7 +89,7 @@ export class AdminUserSummaryDto {
   updatedAt: string;
 }
 
-export class AdminUserAddressDto {
+export class AdminUserAddressDto implements AdminUserAddress {
   @ApiProperty()
   id: string;
 
@@ -105,7 +112,7 @@ export class AdminUserAddressDto {
   isDefault: boolean;
 }
 
-export class AdminUserRecentOrderDto {
+export class AdminUserRecentOrderDto implements AdminUserRecentOrder {
   @ApiProperty()
   id: string;
 
@@ -122,7 +129,7 @@ export class AdminUserRecentOrderDto {
   createdAt: string;
 }
 
-export class AdminUserSessionDto {
+export class AdminUserSessionDto implements AdminUserSession {
   @ApiProperty()
   id: string;
 
@@ -139,7 +146,7 @@ export class AdminUserSessionDto {
   expiresAt: string;
 }
 
-export class AdminUserDetailDto {
+export class AdminUserDetailDto implements AdminUserDetail {
   @ApiProperty()
   id: string;
 

@@ -4,7 +4,7 @@ import { randomUUID } from 'crypto';
 import {
   DatabaseModule,
   PrismaService,
-  type PaginatedResult,
+  type CursorPage,
 } from '@/core/index.js';
 import { PrismaOrderRepository } from './infrastructure/index.js';
 import {
@@ -126,7 +126,7 @@ describe('Order list filters, counts and timeline (Integration)', () => {
     filters: OrderListFilters = {},
     options: { userId?: string; limit?: number; cursor?: string } = {},
   ) =>
-    queries.execute<ListOrdersQuery, PaginatedResult<Order>>(
+    queries.execute<ListOrdersQuery, CursorPage<Order>>(
       new ListOrdersQuery(
         options.userId ?? U1,
         options.limit ?? 50,

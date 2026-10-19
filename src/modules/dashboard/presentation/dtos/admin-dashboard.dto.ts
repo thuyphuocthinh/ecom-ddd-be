@@ -1,6 +1,15 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { IsInt, IsOptional, Max, Min } from 'class-validator';
+import type {
+  AdminDashboardKpis,
+  ChartDataPoint,
+  OrdersKpi,
+  ProductsKpi,
+  RevenueKpi,
+  TopProduct,
+  UsersKpi,
+} from '../../application/admin-dashboard.types.js';
 
 export class AdminDashboardQueryDto {
   @ApiPropertyOptional({
@@ -16,7 +25,22 @@ export class AdminDashboardQueryDto {
   rangeDays: number = 7;
 }
 
-export class RevenueKpiDto {
+export class AdminTopProductsQueryDto {
+  @ApiPropertyOptional({
+    description: 'How many products to return',
+    default: 5,
+    minimum: 1,
+    maximum: 50,
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(50)
+  limit: number = 5;
+}
+
+export class RevenueKpiDto implements RevenueKpi {
   @ApiProperty()
   total: number;
 
@@ -30,7 +54,7 @@ export class RevenueKpiDto {
   comparisonNote: string;
 }
 
-export class OrdersKpiDto {
+export class OrdersKpiDto implements OrdersKpi {
   @ApiProperty()
   total: number;
 
@@ -38,7 +62,7 @@ export class OrdersKpiDto {
   pendingDispatch: number;
 }
 
-export class ProductsKpiDto {
+export class ProductsKpiDto implements ProductsKpi {
   @ApiProperty()
   totalProducts: number;
 
@@ -49,7 +73,7 @@ export class ProductsKpiDto {
   draftCount: number;
 }
 
-export class UsersKpiDto {
+export class UsersKpiDto implements UsersKpi {
   @ApiProperty()
   totalCustomers: number;
 
@@ -57,7 +81,7 @@ export class UsersKpiDto {
   suspendedCount: number;
 }
 
-export class AdminDashboardKpisResponseDto {
+export class AdminDashboardKpisResponseDto implements AdminDashboardKpis {
   @ApiProperty({ type: RevenueKpiDto })
   revenue: RevenueKpiDto;
 
@@ -71,7 +95,7 @@ export class AdminDashboardKpisResponseDto {
   users: UsersKpiDto;
 }
 
-export class ChartDataPointDto {
+export class ChartDataPointDto implements ChartDataPoint {
   @ApiProperty({ example: 'T2' })
   label: string;
 
@@ -82,7 +106,7 @@ export class ChartDataPointDto {
   previous: number;
 }
 
-export class TopProductDto {
+export class TopProductDto implements TopProduct {
   @ApiProperty()
   id: string;
 

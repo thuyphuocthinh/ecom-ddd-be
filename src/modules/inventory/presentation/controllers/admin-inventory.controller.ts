@@ -23,7 +23,8 @@ import {
   JwtAuthGuard,
   RolesGuard,
   Roles,
-  type PagedResult,
+  ApiNumberedPageResponse,
+  type NumberedPage,
 } from '@/core/index.js';
 import { AdminInventoryService } from '../../application/services/admin-inventory.service.js';
 import {
@@ -46,10 +47,10 @@ export class AdminInventoryController {
   @ApiOperation({
     summary: 'List inventory status for all SKUs with numbered pagination',
   })
-  @ApiResponse({ status: 200, type: [AdminInventoryItemDto] })
+  @ApiNumberedPageResponse(AdminInventoryItemDto)
   async list(
     @Query() query: AdminListInventoryQueryDto,
-  ): Promise<PagedResult<AdminInventoryItemDto>> {
+  ): Promise<NumberedPage<AdminInventoryItemDto>> {
     return this.adminInventoryService.listInventory(query);
   }
 
@@ -83,13 +84,13 @@ export class AdminInventoryController {
   @ApiOperation({
     summary: 'Adjust total physical stock on hand for a SKU',
     description:
-      'Total stock cannot be less than the current quantity held for pending orders. Automatically invalidates Redis availability counter.',
+      'Total stock cannot be less than the quantity held for orders, including orders being placed right now. Safe while customers are buying: the stock row is locked and the Redis availability number moves by the same difference, so units held by pending orders are kept.',
   })
   @ApiParam({ name: 'skuId', description: 'SKU ID' })
   @ApiResponse({ status: 200, type: AdminInventoryItemDto })
   @ApiResponse({
     status: 400,
-    description: 'Total stock is less than currently reserved quantity',
+    description: 'Total stock is less than the quantity held for orders',
   })
   @ApiResponse({ status: 404, description: 'SKU not found' })
   async adjust(

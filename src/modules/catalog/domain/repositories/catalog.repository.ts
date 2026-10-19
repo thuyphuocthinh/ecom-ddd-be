@@ -1,6 +1,6 @@
 import { Product } from '../entities/product.entity.js';
 import { Category } from '../entities/category.entity.js';
-import { PaginatedResult, PagedResult } from '@/core/index.js';
+import { CursorPage, NumberedPage } from '@/core/index.js';
 import { ProductStatus } from '../entities/product.entity.js';
 import type {
   CategoryProductCount,
@@ -35,6 +35,11 @@ export interface SkuLookupItem {
   published: boolean;
 }
 
+/** The number of products in each status, and in all of them (`ALL`). */
+export type ProductStatusCounts = Record<ProductStatus, number> & {
+  ALL: number;
+};
+
 export interface IProductRepository {
   findById(id: string): Promise<Product | null>;
   findByIdOrSlug(identifier: string): Promise<Product | null>;
@@ -47,8 +52,11 @@ export interface IProductRepository {
    */
   findSkusByIds(skuIds: string[]): Promise<SkuLookupItem[]>;
 
+  /** How many products there are in each status, read from the database. */
+  countByStatus(): Promise<ProductStatusCounts>;
+
   // For Keyset pagination
-  findList(params: FindProductsParams): Promise<PaginatedResult<Product>>;
+  findList(params: FindProductsParams): Promise<CursorPage<Product>>;
 
   /**
    * The PUBLISHED products that fit the filters, newest first, read after the product with the
@@ -56,7 +64,7 @@ export interface IProductRepository {
    */
   searchByCursor(
     params: SearchProductsByCursorParams,
-  ): Promise<PaginatedResult<Product>>;
+  ): Promise<CursorPage<Product>>;
 
   /**
    * The PUBLISHED products that fit the filters, in the order asked for, as a numbered page. The
@@ -64,7 +72,7 @@ export interface IProductRepository {
    */
   searchByPage(
     params: SearchProductsByPageParams,
-  ): Promise<PagedResult<Product>>;
+  ): Promise<NumberedPage<Product>>;
 
   /**
    * Which of these SKUs are in stock (`onHand > 0`), read now from the database and never from a

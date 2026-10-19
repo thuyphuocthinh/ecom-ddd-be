@@ -18,6 +18,11 @@ import {
   PaymentMethod,
   type OrderListFilters,
 } from '../../domain/index.js';
+import type {
+  OrderItemView,
+  OrderTimelineView,
+  ShippingAddressView,
+} from '../../application/admin-order.types.js';
 
 // A moment with its time zone (`Z` or `+07:00`), so the same text means the same moment everywhere
 export const ISO_WITH_ZONE =
@@ -135,7 +140,7 @@ export class ListOrdersQueryDto extends WithCursorPagination(
 /** The same filters as the list, without `status` (the count is already split by status). */
 export class CountOrdersQueryDto extends OrderFilterQueryDto {}
 
-export class OrderItemResponseDto {
+export class OrderItemResponseDto implements OrderItemView {
   @ApiProperty()
   skuId: string;
 
@@ -158,7 +163,7 @@ export class OrderItemResponseDto {
   lineTotal: number;
 }
 
-export class ShippingAddressResponseDto {
+export class ShippingAddressResponseDto implements ShippingAddressView {
   @ApiProperty()
   recipientName: string;
 
@@ -184,7 +189,7 @@ export class ShippingAddressResponseDto {
   label: string | null;
 }
 
-export class OrderTimelineResponseDto {
+export class OrderTimelineResponseDto implements OrderTimelineView {
   @ApiProperty({ description: 'When the order was placed' })
   placedAt: Date;
 

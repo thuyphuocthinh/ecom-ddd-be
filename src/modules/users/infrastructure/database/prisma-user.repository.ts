@@ -6,7 +6,12 @@ import {
   UserDomainException,
 } from '../../domain/index.js';
 import { UserMapper } from './mappers/user.mapper.js';
-import { CredentialProvider, Prisma, UserStatus } from '@prisma/client';
+import {
+  CredentialProvider,
+  Prisma,
+  UserRole,
+  UserStatus,
+} from '@prisma/client';
 
 const UNIQUE_CONSTRAINT_VIOLATION = 'P2002';
 
@@ -75,6 +80,14 @@ export class PrismaUserRepository implements IUserRepository {
     const { count } = await this.prisma.user.updateMany({
       where: { id: userId },
       data: { status },
+    });
+    return count > 0;
+  }
+
+  async setRole(userId: string, role: UserRole): Promise<boolean> {
+    const { count } = await this.prisma.user.updateMany({
+      where: { id: userId },
+      data: { role },
     });
     return count > 0;
   }

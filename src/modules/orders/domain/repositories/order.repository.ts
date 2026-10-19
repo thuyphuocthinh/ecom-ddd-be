@@ -1,4 +1,4 @@
-import type { PaginatedResult } from '@/core/index.js';
+import type { CursorPage } from '@/core/index.js';
 import type { Order } from '../entities/order.entity.js';
 import type { OutboxEventDraft } from '../events/order-events.js';
 import type { OrderListFilters, OrderStatusCounts } from '../order-filters.js';
@@ -41,7 +41,7 @@ export interface IOrderRepository {
     limit: number,
     cursor?: string,
     filters?: OrderListFilters,
-  ): Promise<PaginatedResult<Order> | null>;
+  ): Promise<CursorPage<Order> | null>;
 
   /**
    * How many of the user's orders are in each status. `filters.statuses` is ignored (the point is

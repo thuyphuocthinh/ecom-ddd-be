@@ -4,7 +4,7 @@ import { randomUUID } from 'crypto';
 import {
   DatabaseModule,
   PrismaService,
-  type PaginatedResult,
+  type CursorPage,
 } from '@/core/index.js';
 import { PrismaOrderRepository } from './infrastructure/index.js';
 import {
@@ -256,7 +256,7 @@ describe('Shipping and viewing orders (Integration)', () => {
 
   describe('listing orders (AC-14)', () => {
     const list = (userId: string, limit: number, cursor?: string) =>
-      queries.execute<ListOrdersQuery, PaginatedResult<Order>>(
+      queries.execute<ListOrdersQuery, CursorPage<Order>>(
         new ListOrdersQuery(userId, limit, cursor),
       );
 

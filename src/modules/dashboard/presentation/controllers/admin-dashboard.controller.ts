@@ -18,6 +18,7 @@ import { AdminDashboardService } from '../../application/services/admin-dashboar
 import {
   AdminDashboardKpisResponseDto,
   AdminDashboardQueryDto,
+  AdminTopProductsQueryDto,
   ChartDataPointDto,
   TopProductDto,
 } from '../dtos/admin-dashboard.dto.js';
@@ -60,8 +61,8 @@ export class AdminDashboardController {
   })
   @ApiResponse({ status: 200, type: [TopProductDto] })
   async getTopProducts(
-    @Query('limit') limit?: number,
+    @Query() query: AdminTopProductsQueryDto,
   ): Promise<TopProductDto[]> {
-    return this.adminDashboardService.getTopProducts(limit ? Number(limit) : 5);
+    return this.adminDashboardService.getTopProducts(query.limit);
   }
 }

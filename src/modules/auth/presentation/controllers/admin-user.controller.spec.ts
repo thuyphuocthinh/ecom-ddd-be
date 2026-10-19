@@ -7,6 +7,7 @@ import { AdminUserService } from '../../application/services/admin-user.service.
 import {
   ReinstateUserCommand,
   SuspendUserCommand,
+  UpdateUserRoleCommand,
 } from '../../application/index.js';
 
 describe('AdminUserController', () => {
@@ -17,7 +18,6 @@ describe('AdminUserController', () => {
   let adminUserService: {
     listUsers: ReturnType<typeof vi.fn>;
     getUserDetail: ReturnType<typeof vi.fn>;
-    updateUserRole: ReturnType<typeof vi.fn>;
   };
 
   const fakeAdmin: ICurrentUser = {
@@ -34,7 +34,6 @@ describe('AdminUserController', () => {
     adminUserService = {
       listUsers: vi.fn(),
       getUserDetail: vi.fn(),
-      updateUserRole: vi.fn(),
     };
 
     controller = new AdminUserController(
@@ -79,20 +78,35 @@ describe('AdminUserController', () => {
   });
 
   describe('updateRole', () => {
-    it('delegates to adminUserService.updateUserRole with id, role, and current admin id', async () => {
+    it('executes UpdateUserRoleCommand with id, role and admin id, then returns the fresh detail', async () => {
       const mockUpdated = { id: 'usr_123', role: UserRole.ADMIN };
-      adminUserService.updateUserRole.mockResolvedValue(mockUpdated);
+      commandBus.execute.mockResolvedValue(undefined);
+      adminUserService.getUserDetail.mockResolvedValue(mockUpdated);
 
       const res = await controller.updateRole(fakeAdmin, 'usr_123', {
         role: UserRole.ADMIN,
       });
 
-      expect(adminUserService.updateUserRole).toHaveBeenCalledWith(
-        'usr_123',
-        UserRole.ADMIN,
-        'admin_1',
-      );
+      const [command] = commandBus.execute.mock.calls[0];
+      expect(command).toBeInstanceOf(UpdateUserRoleCommand);
+      expect(command).toMatchObject({
+        userId: 'usr_123',
+        role: UserRole.ADMIN,
+        actorId: 'admin_1',
+      });
+      expect(adminUserService.getUserDetail).toHaveBeenCalledWith('usr_123');
       expect(res).toBe(mockUpdated);
+    });
+
+    it('does not read the detail when the command fails', async () => {
+      commandBus.execute.mockRejectedValue(new Error('refused'));
+
+      await expect(
+        controller.updateRole(fakeAdmin, 'usr_123', {
+          role: UserRole.CUSTOMER,
+        }),
+      ).rejects.toThrow('refused');
+      expect(adminUserService.getUserDetail).not.toHaveBeenCalled();
     });
   });
 

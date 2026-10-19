@@ -380,6 +380,11 @@ export const VoucherErrorCodes = {
     message: 'Cannot delete voucher that has already been used in orders',
     status: HttpStatus.CONFLICT,
   },
+  INVALID_RULES: {
+    code: 'VOU-010',
+    message: 'The voucher settings are not valid',
+    status: HttpStatus.BAD_REQUEST,
+  },
 };
 
 export const AddressErrorCodes = {
@@ -533,7 +538,7 @@ export const AuthErrorCodes = {
     message: 'This account has been suspended. Please contact support.',
     status: HttpStatus.FORBIDDEN,
   },
-  // Administrators cannot be suspended (lower the role first)
+  // Administrators cannot be suspended (change the role in the database first)
   ADMIN_CANNOT_BE_SUSPENDED: {
     code: 'AUTH-021',
     message: 'An administrator cannot be suspended',
@@ -543,6 +548,12 @@ export const AuthErrorCodes = {
   CANNOT_DEMOTE_SELF: {
     code: 'AUTH-022',
     message: 'Cannot demote yourself from ADMIN',
+    status: HttpStatus.FORBIDDEN,
+  },
+  // The API only promotes; an administrator's role is lowered in the database
+  ADMIN_CANNOT_BE_DEMOTED: {
+    code: 'AUTH-023',
+    message: "An administrator's role cannot be lowered through the API",
     status: HttpStatus.FORBIDDEN,
   },
   // change-password: the current password the user typed is wrong

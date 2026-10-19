@@ -39,6 +39,7 @@ import {
   UnlinkGoogleHandler,
   SuspendUserHandler,
   ReinstateUserHandler,
+  UpdateUserRoleHandler,
   GoogleIdentityService,
   AccountMailer,
   AdminUserService,
@@ -76,6 +77,7 @@ const CommandHandlers = [
   UnlinkGoogleHandler,
   SuspendUserHandler,
   ReinstateUserHandler,
+  UpdateUserRoleHandler,
 ];
 
 const QueryHandlers = [ListSessionsHandler];

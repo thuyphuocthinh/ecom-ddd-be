@@ -6,27 +6,33 @@ import {
   UserStatus,
 } from '@prisma/client';
 import { PrismaService, TimeUtil } from '@/core/index.js';
-import {
-  AdminDashboardKpisResponseDto,
-  ChartDataPointDto,
-  TopProductDto,
-} from '../../presentation/dtos/admin-dashboard.dto.js';
+import type {
+  AdminDashboardKpis,
+  ChartDataPoint,
+  TopProduct,
+} from '../admin-dashboard.types.js';
+
+// Only these orders have brought money in; cancelled, expired and unpaid ones have not
+const REVENUE_STATUSES: OrderStatus[] = [
+  OrderStatus.CONFIRMED,
+  OrderStatus.SHIPPING,
+  OrderStatus.DELIVERED,
+];
+
+/** Shown when the SKU of a sold item no longer exists, so its category cannot be looked up */
+const UNKNOWN_CATEGORY = 'Không rõ';
+
+const WEEKDAY_LABELS = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
 
 @Injectable()
 export class AdminDashboardService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async getKpis(rangeDays: number = 7): Promise<AdminDashboardKpisResponseDto> {
+  async getKpis(rangeDays: number = 7): Promise<AdminDashboardKpis> {
     const days = Math.max(1, rangeDays);
     const now = new Date();
     const currentStart = TimeUtil.startOfDay(TimeUtil.subDays(days - 1, now));
     const prevStart = TimeUtil.startOfDay(TimeUtil.subDays(2 * days - 1, now));
-
-    const validStatuses: OrderStatus[] = [
-      OrderStatus.CONFIRMED,
-      OrderStatus.SHIPPING,
-      OrderStatus.DELIVERED,
-    ];
 
     const [
       currentRevenueAgg,
@@ -41,14 +47,14 @@ export class AdminDashboardService {
     ] = await Promise.all([
       this.prisma.order.aggregate({
         where: {
-          status: { in: validStatuses },
+          status: { in: REVENUE_STATUSES },
           createdAt: { gte: currentStart, lte: now },
         },
         _sum: { total: true },
       }),
       this.prisma.order.aggregate({
         where: {
-          status: { in: validStatuses },
+          status: { in: REVENUE_STATUSES },
           createdAt: { gte: prevStart, lt: currentStart },
         },
         _sum: { total: true },
@@ -107,22 +113,15 @@ export class AdminDashboardService {
     };
   }
 
-  async getRevenueChart(rangeDays: number = 7): Promise<ChartDataPointDto[]> {
-    const days = Math.min(30, Math.max(1, rangeDays));
+  async getRevenueChart(rangeDays: number = 7): Promise<ChartDataPoint[]> {
+    const days = Math.max(1, rangeDays);
     const now = new Date();
 
-    const currentStart = TimeUtil.startOfDay(TimeUtil.subDays(days - 1, now));
     const prevStart = TimeUtil.startOfDay(TimeUtil.subDays(2 * days - 1, now));
-
-    const validStatuses: OrderStatus[] = [
-      OrderStatus.CONFIRMED,
-      OrderStatus.SHIPPING,
-      OrderStatus.DELIVERED,
-    ];
 
     const orders = await this.prisma.order.findMany({
       where: {
-        status: { in: validStatuses },
+        status: { in: REVENUE_STATUSES },
         createdAt: { gte: prevStart, lte: now },
       },
       select: {
@@ -131,73 +130,44 @@ export class AdminDashboardService {
       },
     });
 
-    const dayLabels = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
-    const chartPoints: ChartDataPointDto[] = [];
+    // Revenue per calendar day, keyed by the start of that day: each order is read once
+    const revenueByDay = new Map<number, number>();
+    for (const order of orders) {
+      const dayKey = TimeUtil.startOfDay(order.createdAt).getTime();
+      revenueByDay.set(
+        dayKey,
+        (revenueByDay.get(dayKey) ?? 0) + Number(order.total),
+      );
+    }
+    const revenueOn = (day: Date): number =>
+      Math.round(revenueByDay.get(day.getTime()) ?? 0);
 
+    const chartPoints: ChartDataPoint[] = [];
     for (let i = 0; i < days; i++) {
-      const currentDayStart = TimeUtil.startOfDay(
+      const currentDay = TimeUtil.startOfDay(
         TimeUtil.subDays(days - 1 - i, now),
       );
-      const currentDayEnd = TimeUtil.endOfDay(currentDayStart);
-
-      const prevDayStart = TimeUtil.startOfDay(
+      const previousDay = TimeUtil.startOfDay(
         TimeUtil.subDays(2 * days - 1 - i, now),
       );
-      const prevDayEnd = TimeUtil.endOfDay(prevDayStart);
-
-      let currentSum = 0;
-      let prevSum = 0;
-
-      for (const order of orders) {
-        const time = order.createdAt.getTime();
-        const amount = Number(order.total);
-        if (
-          time >= currentDayStart.getTime() &&
-          time <= currentDayEnd.getTime()
-        ) {
-          currentSum += amount;
-        } else if (
-          time >= prevDayStart.getTime() &&
-          time <= prevDayEnd.getTime()
-        ) {
-          prevSum += amount;
-        }
-      }
-
-      let label: string;
-      if (days === 7) {
-        label = dayLabels[currentDayStart.getDay()] || `N${i + 1}`;
-      } else {
-        const d = currentDayStart.getDate();
-        const m = currentDayStart.getMonth() + 1;
-        label = `${d}/${m}`;
-      }
 
       chartPoints.push({
-        label,
-        current: Math.round(currentSum),
-        previous: Math.round(prevSum),
+        label: this.dayLabel(currentDay, days),
+        current: revenueOn(currentDay),
+        previous: revenueOn(previousDay),
       });
     }
 
     return chartPoints;
   }
 
-  async getTopProducts(limit: number = 5): Promise<TopProductDto[]> {
+  async getTopProducts(limit: number = 5): Promise<TopProduct[]> {
     const safeLimit = Math.min(50, Math.max(1, limit));
 
     const grouped = await this.prisma.orderItem.groupBy({
       by: ['skuId', 'productName'],
       where: {
-        order: {
-          status: {
-            in: [
-              OrderStatus.CONFIRMED,
-              OrderStatus.SHIPPING,
-              OrderStatus.DELIVERED,
-            ],
-          },
-        },
+        order: { status: { in: REVENUE_STATUSES } },
       },
       _sum: {
         quantity: true,
@@ -242,9 +212,15 @@ export class AdminDashboardService {
     return grouped.map((item) => ({
       id: item.skuId,
       name: item.productName,
-      category: categoryMap.get(item.skuId) || 'Thời trang',
+      category: categoryMap.get(item.skuId) || UNKNOWN_CATEGORY,
       soldCount: item._sum.quantity ?? 0,
       revenue: Number(item._sum.lineTotal ?? 0),
     }));
+  }
+
+  /** A week is labelled by weekday ("T2"); any other length by date ("19/10") */
+  private dayLabel(day: Date, rangeDays: number): string {
+    if (rangeDays === 7) return WEEKDAY_LABELS[day.getDay()];
+    return `${day.getDate()}/${day.getMonth() + 1}`;
   }
 }

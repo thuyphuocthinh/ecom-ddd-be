@@ -17,4 +17,9 @@ describe('StringUtil', () => {
     expect(parts.length).toBe(3);
     expect(parts[0]).toBe('SHOPEE');
   });
+
+  it('escapes the characters that act as wildcards in a LIKE pattern', () => {
+    expect(StringUtil.escapeLike('50%_off\\')).toBe('50\\%\\_off\\\\');
+    expect(StringUtil.escapeLike('áo thun')).toBe('áo thun');
+  });
 });

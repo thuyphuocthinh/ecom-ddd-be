@@ -1,17 +1,21 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
 import {
   IsEnum,
-  IsInt,
   IsOptional,
   IsString,
   Matches,
-  Max,
   MaxLength,
-  Min,
 } from 'class-validator';
 import { NumberedPaginationQueryDto } from '@/core/index.js';
 import { OrderStatus, PaymentMethod } from '../../domain/index.js';
+import type {
+  AdminCancelOrder,
+  AdminCustomerInfo,
+  AdminOrderDetail,
+  AdminOrderFilter,
+  AdminOrderItemSummary,
+  AdminOrderSummary,
+} from '../../application/admin-order.types.js';
 import {
   ISO_WITH_ZONE,
   OrderItemResponseDto,
@@ -19,7 +23,10 @@ import {
   ShippingAddressResponseDto,
 } from './order.dto.js';
 
-export class AdminListOrdersQueryDto extends NumberedPaginationQueryDto {
+export class AdminListOrdersQueryDto
+  extends NumberedPaginationQueryDto
+  implements AdminOrderFilter
+{
   @ApiPropertyOptional({
     enum: OrderStatus,
     description: 'Filter by order status',
@@ -61,7 +68,8 @@ export class AdminListOrdersQueryDto extends NumberedPaginationQueryDto {
   createdTo?: string;
 
   @ApiPropertyOptional({
-    description: 'Search by Order ID/Code, recipient name or phone number',
+    description:
+      "Search by order id, or by the customer's account name, email or phone",
   })
   @IsOptional()
   @IsString()
@@ -69,7 +77,7 @@ export class AdminListOrdersQueryDto extends NumberedPaginationQueryDto {
   q?: string;
 }
 
-export class AdminCancelOrderDto {
+export class AdminCancelOrderDto implements AdminCancelOrder {
   @ApiPropertyOptional({
     description: 'Reason for cancelling the order',
     example: 'Khách hàng yêu cầu hủy qua điện thoại',
@@ -80,7 +88,7 @@ export class AdminCancelOrderDto {
   reason?: string;
 }
 
-export class AdminOrderItemSummaryDto {
+export class AdminOrderItemSummaryDto implements AdminOrderItemSummary {
   @ApiProperty({ description: 'ID of the SKU' })
   sku: string;
 
@@ -94,7 +102,7 @@ export class AdminOrderItemSummaryDto {
   quantity: number;
 }
 
-export class AdminOrderSummaryDto {
+export class AdminOrderSummaryDto implements AdminOrderSummary {
   @ApiProperty()
   id: string;
 
@@ -129,7 +137,7 @@ export class AdminOrderSummaryDto {
   createdAt: string;
 }
 
-export class AdminCustomerInfoDto {
+export class AdminCustomerInfoDto implements AdminCustomerInfo {
   @ApiProperty()
   id: string;
 
@@ -143,7 +151,7 @@ export class AdminCustomerInfoDto {
   phone?: string;
 }
 
-export class AdminOrderDetailDto {
+export class AdminOrderDetailDto implements AdminOrderDetail {
   @ApiProperty()
   id: string;
 

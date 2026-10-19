@@ -27,12 +27,14 @@ import {
   RateLimit,
   buildTTL,
   CurrentUser,
+  ApiNumberedPageResponse,
   type ICurrentUser,
-  type PagedResult,
+  type NumberedPage,
 } from '@/core/index.js';
 import {
   ReinstateUserCommand,
   SuspendUserCommand,
+  UpdateUserRoleCommand,
 } from '../../application/index.js';
 import { AdminUserService } from '../../application/services/admin-user.service.js';
 import {
@@ -58,10 +60,10 @@ export class AdminUserController {
   @ApiOperation({
     summary: 'List all users across the platform with numbered pagination',
   })
-  @ApiResponse({ status: 200, type: [AdminUserSummaryDto] })
+  @ApiNumberedPageResponse(AdminUserSummaryDto)
   async list(
     @Query() query: AdminListUsersQueryDto,
-  ): Promise<PagedResult<AdminUserSummaryDto>> {
+  ): Promise<NumberedPage<AdminUserSummaryDto>> {
     return this.adminUserService.listUsers(query);
   }
 
@@ -79,17 +81,28 @@ export class AdminUserController {
 
   @Patch(':id/role')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Update user role (ADMIN / CUSTOMER)' })
+  @ApiOperation({
+    summary: 'Make a customer an administrator',
+    description:
+      "Only promotes: `role: ADMIN` makes the user an administrator, and it takes effect at once (the access tokens the user already holds stop working with 401, and the next refresh brings a token with the new role; the user is not logged out). An administrator's role cannot be lowered through the API, so `role: CUSTOMER` is refused for an administrator and does nothing for a customer.",
+  })
   @ApiParam({ name: 'id', description: 'User id' })
   @ApiResponse({ status: 200, type: AdminUserDetailDto })
-  @ApiResponse({ status: 403, description: 'Cannot demote self from ADMIN' })
+  @ApiResponse({
+    status: 403,
+    description:
+      'Lowering an administrator: AUTH-022 for oneself, AUTH-023 for another administrator',
+  })
   @ApiResponse({ status: 404, description: 'User not found' })
   async updateRole(
     @CurrentUser() admin: ICurrentUser,
     @Param('id', ParseUUIDPipe) id: string,
     @Body() body: AdminUpdateUserRoleDto,
   ): Promise<AdminUserDetailDto> {
-    return this.adminUserService.updateUserRole(id, body.role, admin.id);
+    await this.commandBus.execute(
+      new UpdateUserRoleCommand(id, body.role, admin.id),
+    );
+    return this.adminUserService.getUserDetail(id);
   }
 
   @Post(':id/suspend')

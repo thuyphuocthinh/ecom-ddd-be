@@ -1,15 +1,14 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { ProductStatus } from '@prisma/client';
 import { AdminProductController } from './admin-product.controller.js';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
-import { IdempotencyService, PrismaService } from '@/core/index.js';
+import { IdempotencyService } from '@/core/index.js';
+import { GetProductCountsQuery } from '../../application/index.js';
 
 describe('AdminProductController', () => {
   let controller: AdminProductController;
   let commandBus: Partial<CommandBus>;
   let queryBus: Partial<QueryBus>;
   let idempotencyService: Partial<IdempotencyService>;
-  let prisma: { product: { groupBy: ReturnType<typeof vi.fn> } };
 
   beforeEach(() => {
     commandBus = { execute: vi.fn() };
@@ -17,53 +16,24 @@ describe('AdminProductController', () => {
     idempotencyService = {
       execute: vi.fn() as unknown as IdempotencyService['execute'],
     };
-    prisma = {
-      product: {
-        groupBy: vi.fn(),
-      },
-    };
-
     controller = new AdminProductController(
       commandBus as CommandBus,
       queryBus as QueryBus,
       idempotencyService as IdempotencyService,
-      prisma as unknown as PrismaService,
     );
   });
 
   describe('counts', () => {
-    it('should aggregate product counts by status correctly', async () => {
-      prisma.product.groupBy.mockResolvedValue([
-        { status: ProductStatus.PUBLISHED, _count: { id: 25 } },
-        { status: ProductStatus.DRAFT, _count: { id: 8 } },
-        { status: ProductStatus.ARCHIVED, _count: { id: 3 } },
-      ]);
+    it('asks the query bus for the product counts and returns them as they are', async () => {
+      const counts = { ALL: 36, PUBLISHED: 25, DRAFT: 8, ARCHIVED: 3 };
+      (queryBus.execute as ReturnType<typeof vi.fn>).mockResolvedValue(counts);
 
       const result = await controller.counts();
 
-      expect(prisma.product.groupBy).toHaveBeenCalledWith({
-        by: ['status'],
-        _count: { id: true },
-      });
-      expect(result).toEqual({
-        ALL: 36,
-        [ProductStatus.PUBLISHED]: 25,
-        [ProductStatus.DRAFT]: 8,
-        [ProductStatus.ARCHIVED]: 3,
-      });
-    });
-
-    it('should return zeroes when no products exist', async () => {
-      prisma.product.groupBy.mockResolvedValue([]);
-
-      const result = await controller.counts();
-
-      expect(result).toEqual({
-        ALL: 0,
-        [ProductStatus.PUBLISHED]: 0,
-        [ProductStatus.DRAFT]: 0,
-        [ProductStatus.ARCHIVED]: 0,
-      });
+      expect(queryBus.execute).toHaveBeenCalledWith(
+        expect.any(GetProductCountsQuery),
+      );
+      expect(result).toBe(counts);
     });
   });
 });

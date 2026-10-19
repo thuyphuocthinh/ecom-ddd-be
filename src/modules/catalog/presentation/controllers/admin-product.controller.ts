@@ -28,13 +28,12 @@ import {
   JwtAuthGuard,
   RolesGuard,
   Roles,
-  PrismaService,
-} from '@/core/index.js';
-import { UserRole, ProductStatus } from '@prisma/client';
-import {
   IdempotencyService,
   computeIdempotencyFingerprint,
+  CursorPage,
+  CursorPageResponseDto,
 } from '@/core/index.js';
+import { UserRole, ProductStatus } from '@prisma/client';
 import { CreateProductDto } from '../dtos/create-product.dto.js';
 import { AdminGetProductsDto } from '../dtos/admin-get-products.dto.js';
 import { UpdateProductDto } from '../dtos/update-product.dto.js';
@@ -45,6 +44,7 @@ import { ProductMapper } from '../mappers/product.mapper.js';
 import {
   CreateProductCommand,
   GetProductsQuery,
+  GetProductCountsQuery,
   GetProductByIdQuery,
   UpdateProductCommand,
   PublishProductCommand,
@@ -54,7 +54,7 @@ import {
   UpdateSkuPriceCommand,
 } from '../../application/index.js';
 import { Product, Sku } from '../../domain/index.js';
-import { PaginatedResult, PaginatedResponseDto } from '@/core/index.js';
+import type { ProductStatusCounts } from '../../domain/index.js';
 
 export class AdminProductCountsResponseDto {
   @ApiProperty() ALL: number;
@@ -74,7 +74,7 @@ export class AdminProductCountsResponseDto {
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles(UserRole.ADMIN)
 @ApiExtraModels(
-  PaginatedResponseDto,
+  CursorPageResponseDto,
   ProductResponseDto,
   AdminProductCountsResponseDto,
 )
@@ -83,7 +83,6 @@ export class AdminProductController {
     private readonly commandBus: CommandBus,
     private readonly queryBus: QueryBus,
     private readonly idempotencyService: IdempotencyService,
-    private readonly prisma: PrismaService,
   ) {}
 
   @Get()
@@ -96,7 +95,7 @@ export class AdminProductController {
     description: 'Products retrieved successfully',
     schema: {
       allOf: [
-        { $ref: getSchemaPath(PaginatedResponseDto) },
+        { $ref: getSchemaPath(CursorPageResponseDto) },
         {
           properties: {
             data: {
@@ -121,10 +120,10 @@ export class AdminProductController {
 
     const result = await this.queryBus.execute<
       GetProductsQuery,
-      PaginatedResult<Product>
+      CursorPage<Product>
     >(query);
 
-    return PaginatedResponseDto.map(result, ProductMapper.toResponse);
+    return CursorPageResponseDto.map(result, ProductMapper.toResponse);
   }
 
   // Declared BEFORE `:id` to prevent route collision
@@ -133,27 +132,9 @@ export class AdminProductController {
   @ApiOperation({ summary: 'Count products by status for tab navigation' })
   @ApiResponse({ status: 200, type: AdminProductCountsResponseDto })
   async counts(): Promise<AdminProductCountsResponseDto> {
-    const grouped = await this.prisma.product.groupBy({
-      by: ['status'],
-      _count: { id: true },
-    });
-
-    const counts: AdminProductCountsResponseDto = {
-      ALL: 0,
-      [ProductStatus.PUBLISHED]: 0,
-      [ProductStatus.DRAFT]: 0,
-      [ProductStatus.ARCHIVED]: 0,
-    };
-
-    for (const g of grouped) {
-      const c = g._count.id;
-      if (g.status in counts) {
-        counts[g.status as keyof AdminProductCountsResponseDto] = c;
-      }
-      counts.ALL += c;
-    }
-
-    return counts;
+    return this.queryBus.execute<GetProductCountsQuery, ProductStatusCounts>(
+      new GetProductCountsQuery(),
+    );
   }
 
   @Get(':id')

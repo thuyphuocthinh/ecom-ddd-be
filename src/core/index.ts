@@ -5,15 +5,18 @@ export * from './domain/base/domain-event.base.js';
 export * from './domain/base/value-object.base.js';
 export * from './domain/exceptions/domain.exception.js';
 export * from './domain/exceptions/error-codes.js';
-export * from './domain/types/pagination.js';
+export * from './domain/types/cursor-page.js';
+export * from './domain/types/numbered-page.js';
 
 // HTTP — web-layer framework glue (filters, interceptors, shared DTOs, logging)
 export * from './http/filters/all-exceptions.filter.js';
 export * from './http/interceptors/logging.interceptor.js';
 export * from './http/interceptors/response.interceptor.js';
 export * from './http/interceptors/rate-limit.interceptor.js';
-export * from './http/dtos/paginated-response.dto.js';
-export * from './http/dtos/pagination-query.dto.js';
+export * from './http/dtos/cursor-page-response.dto.js';
+export * from './http/dtos/numbered-page-response.dto.js';
+export * from './http/dtos/cursor-pagination-query.dto.js';
+export * from './http/dtos/numbered-pagination-query.dto.js';
 export * from './http/logging/app.logger.js';
 export * from './http/guards/jwt-auth.guard.js';
 export * from './http/guards/roles.guard.js';
@@ -22,6 +25,7 @@ export * from './http/decorators/rate-limit.decorator.js';
 export * from './http/decorators/current-user.decorator.js';
 export * from './http/decorators/client-info.decorator.js';
 export * from './http/decorators/roles.decorator.js';
+export * from './http/decorators/api-numbered-page-response.decorator.js';
 export * from './http/interfaces/authenticated-request.interface.js';
 
 // Infrastructure — external systems (DB, cache, message broker, idempotency)

@@ -3,24 +3,26 @@ import { CommandBus } from '@nestjs/cqrs';
 import { Prisma, CredentialProvider } from '@prisma/client';
 import {
   PrismaService,
-  toAdminPage,
+  toNumberedPageWithTotalPages,
   parseNumberedPagination,
   CsvUtil,
   OrderErrorCodes,
-  type PagedResult,
+  type NumberedPage,
 } from '@/core/index.js';
-import {
-  AdminCancelOrderDto,
-  AdminCustomerInfoDto,
-  AdminListOrdersQueryDto,
-  AdminOrderDetailDto,
-  AdminOrderSummaryDto,
-} from '../../presentation/dtos/admin-order.dto.js';
-import {
-  OrderItemResponseDto,
-  ShippingAddressResponseDto,
-} from '../../presentation/dtos/order.dto.js';
+import type {
+  AdminCancelOrder,
+  AdminCustomerInfo,
+  AdminOrderDetail,
+  AdminOrderFilter,
+  AdminOrderSummary,
+  OrderItemView,
+  ShippingAddressView,
+} from '../admin-order.types.js';
 import { AdminCancelOrderCommand } from '../commands/admin-cancel-order.command.js';
+import {
+  DeliverOrderCommand,
+  ShipOrderCommand,
+} from '../commands/shipping-commands.js';
 import {
   type Order,
   OrderStatus,
@@ -39,6 +41,23 @@ interface RawShippingAddress {
   label?: string | null;
 }
 
+/** Shown when neither the shipping address nor the account has a name */
+const DEFAULT_CUSTOMER_NAME = 'Khách hàng';
+
+/** The customer's account: the name and the email / phone it was registered with. */
+const CUSTOMER_ACCOUNT = {
+  select: {
+    id: true,
+    displayName: true,
+    credentials: {
+      select: {
+        provider: true,
+        identifier: true,
+      },
+    },
+  },
+} satisfies { select: Prisma.UserSelect };
+
 @Injectable()
 export class AdminOrderService {
   constructor(
@@ -47,41 +66,10 @@ export class AdminOrderService {
   ) {}
 
   async listOrders(
-    query: AdminListOrdersQueryDto,
-  ): Promise<PagedResult<AdminOrderSummaryDto>> {
+    query: AdminOrderFilter,
+  ): Promise<NumberedPage<AdminOrderSummary>> {
     const { page, limit, skip } = parseNumberedPagination(query);
-
-    const where: Prisma.OrderWhereInput = {};
-
-    if (query.status) {
-      where.status = query.status;
-    }
-
-    if (query.paymentMethod) {
-      where.paymentMethod = query.paymentMethod;
-    }
-
-    if (query.createdFrom || query.createdTo) {
-      where.createdAt = {
-        gte: query.createdFrom ? new Date(query.createdFrom) : undefined,
-        lte: query.createdTo ? new Date(query.createdTo) : undefined,
-      };
-    }
-
-    if (query.q) {
-      const search = query.q.trim();
-      where.OR = [
-        { id: { contains: search, mode: 'insensitive' } },
-        { user: { displayName: { contains: search, mode: 'insensitive' } } },
-        {
-          user: {
-            credentials: {
-              some: { identifier: { contains: search, mode: 'insensitive' } },
-            },
-          },
-        },
-      ];
-    }
+    const where = this.buildWhere(query);
 
     const [orders, total] = await Promise.all([
       this.prisma.order.findMany({
@@ -91,31 +79,16 @@ export class AdminOrderService {
         orderBy: { createdAt: 'desc' },
         include: {
           items: true,
-          user: {
-            select: {
-              id: true,
-              displayName: true,
-              credentials: {
-                select: {
-                  provider: true,
-                  identifier: true,
-                },
-              },
-            },
-          },
+          user: CUSTOMER_ACCOUNT,
         },
       }),
       this.prisma.order.count({ where }),
     ]);
 
-    const data: AdminOrderSummaryDto[] = orders.map((order) => {
-      const addr =
-        (order.shippingAddress as unknown as RawShippingAddress) || {};
-      const fullAddress = [addr.street, addr.wardName, addr.provinceName]
-        .filter(Boolean)
-        .join(', ');
+    const data: AdminOrderSummary[] = orders.map((order) => {
+      const addr = this.readAddress(order.shippingAddress);
 
-      const items = (order.items || []).map((it) => ({
+      const items = order.items.map((it) => ({
         sku: it.skuId,
         name: it.productName,
         price: Number(it.unitPrice),
@@ -126,10 +99,9 @@ export class AdminOrderService {
         id: order.id,
         shortCode: order.id.slice(0, 8),
         userId: order.userId,
-        customerName:
-          addr.recipientName || order.user?.displayName || 'Khách hàng',
+        customerName: this.recipientOrAccountName(addr, order.user),
         customerPhone: addr.phone || '',
-        shippingAddress: fullAddress,
+        shippingAddress: this.oneLineAddress(addr),
         items,
         totalAmount: Number(order.total),
         paymentMethod: order.paymentMethod as PaymentMethod,
@@ -138,7 +110,7 @@ export class AdminOrderService {
       };
     });
 
-    return toAdminPage(data, {
+    return toNumberedPageWithTotalPages(data, {
       page,
       limit,
       total,
@@ -175,23 +147,12 @@ export class AdminOrderService {
     return counts;
   }
 
-  async getOrderDetail(id: string): Promise<AdminOrderDetailDto> {
+  async getOrderDetail(id: string): Promise<AdminOrderDetail> {
     const order = await this.prisma.order.findUnique({
       where: { id },
       include: {
         items: true,
-        user: {
-          select: {
-            id: true,
-            displayName: true,
-            credentials: {
-              select: {
-                provider: true,
-                identifier: true,
-              },
-            },
-          },
-        },
+        user: CUSTOMER_ACCOUNT,
       },
     });
 
@@ -202,7 +163,7 @@ export class AdminOrderService {
       );
     }
 
-    const addr = (order.shippingAddress as unknown as RawShippingAddress) || {};
+    const addr = this.readAddress(order.shippingAddress);
     const emailCred = order.user?.credentials?.find(
       (c) => c.provider === CredentialProvider.EMAIL,
     );
@@ -210,14 +171,15 @@ export class AdminOrderService {
       (c) => c.provider === CredentialProvider.PHONE,
     );
 
-    const customer: AdminCustomerInfoDto = {
+    const customer: AdminCustomerInfo = {
       id: order.userId,
-      fullName: order.user?.displayName || addr.recipientName || 'Khách hàng',
+      fullName:
+        order.user?.displayName || addr.recipientName || DEFAULT_CUSTOMER_NAME,
       email: emailCred?.identifier || '',
       phone: addr.phone || phoneCred?.identifier,
     };
 
-    const items: OrderItemResponseDto[] = (order.items || []).map((it) => ({
+    const items: OrderItemView[] = order.items.map((it) => ({
       skuId: it.skuId,
       productName: it.productName,
       thumbnail: it.thumbnail,
@@ -227,7 +189,7 @@ export class AdminOrderService {
       lineTotal: Number(it.lineTotal),
     }));
 
-    const shippingAddress: ShippingAddressResponseDto = {
+    const shippingAddress: ShippingAddressView = {
       recipientName: addr.recipientName || '',
       phone: addr.phone || '',
       provinceCode: String(addr.provinceCode || ''),
@@ -269,17 +231,80 @@ export class AdminOrderService {
 
   async cancelOrder(
     id: string,
-    dto?: AdminCancelOrderDto,
-  ): Promise<AdminOrderDetailDto> {
+    dto?: AdminCancelOrder,
+  ): Promise<AdminOrderDetail> {
     await this.commandBus.execute<AdminCancelOrderCommand, Order>(
       new AdminCancelOrderCommand(id, dto?.reason),
     );
     return this.getOrderDetail(id);
   }
 
+  /** CONFIRMED to SHIPPING. Answers with the order as the admin sees it, like `cancelOrder`. */
+  async shipOrder(id: string): Promise<AdminOrderDetail> {
+    await this.commandBus.execute<ShipOrderCommand, Order>(
+      new ShipOrderCommand(id),
+    );
+    return this.getOrderDetail(id);
+  }
+
+  /** SHIPPING to DELIVERED. Answers with the order as the admin sees it, like `cancelOrder`. */
+  async deliverOrder(id: string): Promise<AdminOrderDetail> {
+    await this.commandBus.execute<DeliverOrderCommand, Order>(
+      new DeliverOrderCommand(id),
+    );
+    return this.getOrderDetail(id);
+  }
+
+  /** At most CsvUtil.MAX_EXPORT_ROWS rows, newest first. */
   async exportOrdersCsv(
-    query: Partial<AdminListOrdersQueryDto> = {},
+    query: Partial<AdminOrderFilter> = {},
   ): Promise<string> {
+    const orders = await this.prisma.order.findMany({
+      where: this.buildWhere(query),
+      orderBy: { createdAt: 'desc' },
+      take: CsvUtil.MAX_EXPORT_ROWS,
+      include: {
+        user: {
+          select: {
+            displayName: true,
+          },
+        },
+      },
+    });
+
+    const header = [
+      'Mã đơn hàng',
+      'Mã rút gọn',
+      'Khách hàng',
+      'Số điện thoại',
+      'Địa chỉ giao hàng',
+      'Phương thức thanh toán',
+      'Tổng tiền',
+      'Trạng thái',
+      'Ngày tạo',
+    ];
+
+    const rows = orders.map((order) => {
+      const addr = this.readAddress(order.shippingAddress);
+
+      return [
+        order.id,
+        order.id.slice(0, 8),
+        this.recipientOrAccountName(addr, order.user),
+        addr.phone || '',
+        this.oneLineAddress(addr),
+        order.paymentMethod,
+        Number(order.total),
+        order.status,
+        order.createdAt.toISOString(),
+      ];
+    });
+
+    return CsvUtil.buildCsv(header, rows);
+  }
+
+  /** The filters of the list and of the export, so both always show the same orders. */
+  private buildWhere(query: Partial<AdminOrderFilter>): Prisma.OrderWhereInput {
     const where: Prisma.OrderWhereInput = {};
 
     if (query.status) {
@@ -312,53 +337,24 @@ export class AdminOrderService {
       ];
     }
 
-    const orders = await this.prisma.order.findMany({
-      where,
-      orderBy: { createdAt: 'desc' },
-      include: {
-        user: {
-          select: {
-            displayName: true,
-          },
-        },
-      },
-    });
+    return where;
+  }
 
-    const header = [
-      'Mã đơn hàng',
-      'Mã rút gọn',
-      'Khách hàng',
-      'Số điện thoại',
-      'Địa chỉ giao hàng',
-      'Phương thức thanh toán',
-      'Tổng tiền',
-      'Trạng thái',
-      'Ngày tạo',
-    ];
+  private readAddress(shippingAddress: Prisma.JsonValue): RawShippingAddress {
+    return (shippingAddress as unknown as RawShippingAddress) || {};
+  }
 
-    const rows = orders.map((order) => {
-      const addr =
-        (order.shippingAddress as unknown as RawShippingAddress) || {};
-      const fullAddress = [addr.street, addr.wardName, addr.provinceName]
-        .filter(Boolean)
-        .join(', ');
-      const customerName =
-        addr.recipientName || order.user?.displayName || 'Khách hàng';
-      const phone = addr.phone || '';
+  private oneLineAddress(addr: RawShippingAddress): string {
+    return [addr.street, addr.wardName, addr.provinceName]
+      .filter(Boolean)
+      .join(', ');
+  }
 
-      return [
-        order.id,
-        order.id.slice(0, 8),
-        customerName,
-        phone,
-        fullAddress,
-        order.paymentMethod,
-        Number(order.total),
-        order.status,
-        order.createdAt.toISOString(),
-      ];
-    });
-
-    return CsvUtil.buildCsv(header, rows);
+  /** Who the parcel is for: the recipient on the address, else the account's name. */
+  private recipientOrAccountName(
+    addr: RawShippingAddress,
+    user: { displayName: string | null } | null,
+  ): string {
+    return addr.recipientName || user?.displayName || DEFAULT_CUSTOMER_NAME;
   }
 }

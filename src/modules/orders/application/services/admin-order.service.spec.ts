@@ -3,12 +3,12 @@ import { CommandBus } from '@nestjs/cqrs';
 import { Prisma, CredentialProvider } from '@prisma/client';
 import { PrismaService, OrderErrorCodes } from '@/core/index.js';
 import { AdminOrderService } from './admin-order.service.js';
-import {
-  OrderStatus,
-  PaymentMethod,
-  OrderDomainException,
-} from '../../domain/index.js';
+import { OrderStatus, PaymentMethod } from '../../domain/index.js';
 import { AdminCancelOrderCommand } from '../commands/admin-cancel-order.command.js';
+import {
+  DeliverOrderCommand,
+  ShipOrderCommand,
+} from '../commands/shipping-commands.js';
 
 describe('AdminOrderService', () => {
   let service: AdminOrderService;
@@ -265,6 +265,51 @@ describe('AdminOrderService', () => {
     });
   });
 
+  describe('shipOrder and deliverOrder', () => {
+    it('shipOrder executes ShipOrderCommand and answers with the admin order detail', async () => {
+      prisma.order.findUnique.mockResolvedValue({
+        ...fakeOrderRow,
+        status: OrderStatus.SHIPPING,
+        shippedAt: new Date('2026-10-18T12:00:00Z'),
+      });
+
+      const result = await service.shipOrder('ord_123456789');
+
+      expect(commandBus.execute).toHaveBeenCalledWith(
+        expect.any(ShipOrderCommand),
+      );
+      expect(commandBus.execute.mock.calls[0][0]).toMatchObject({
+        orderId: 'ord_123456789',
+      });
+      expect(result.status).toBe(OrderStatus.SHIPPING);
+      expect(result.customer).toBeDefined();
+      expect(result.timeline.shippedAt).toEqual(
+        new Date('2026-10-18T12:00:00Z'),
+      );
+    });
+
+    it('deliverOrder executes DeliverOrderCommand and answers with the admin order detail', async () => {
+      prisma.order.findUnique.mockResolvedValue({
+        ...fakeOrderRow,
+        status: OrderStatus.DELIVERED,
+      });
+
+      const result = await service.deliverOrder('ord_123456789');
+
+      expect(commandBus.execute).toHaveBeenCalledWith(
+        expect.any(DeliverOrderCommand),
+      );
+      expect(result.status).toBe(OrderStatus.DELIVERED);
+    });
+
+    it('does not read the order when the command is refused', async () => {
+      commandBus.execute.mockRejectedValue(new Error('not CONFIRMED'));
+
+      await expect(service.shipOrder('ord_1')).rejects.toThrow('not CONFIRMED');
+      expect(prisma.order.findUnique).not.toHaveBeenCalled();
+    });
+  });
+
   describe('exportOrdersCsv', () => {
     it('generates CSV with UTF-8 BOM, headers, and properly formatted rows', async () => {
       prisma.order.findMany.mockResolvedValue([fakeOrderRow]);
@@ -282,6 +327,35 @@ describe('AdminOrderService', () => {
       expect(csv).toContain('"0901234567"');
       expect(csv).toContain('"450000"');
       expect(csv).toContain('"CONFIRMED"');
+    });
+
+    it('reads at most 10000 rows and uses the same filter as the list', async () => {
+      prisma.order.findMany.mockResolvedValue([]);
+      prisma.order.count.mockResolvedValue(0);
+      const filter = { status: OrderStatus.SHIPPING, q: ' Nguyễn ' };
+
+      await service.listOrders({ ...filter, page: 1, limit: 10 });
+      await service.exportOrdersCsv(filter);
+
+      const [listCall, exportCall] = prisma.order.findMany.mock.calls;
+      expect(exportCall[0].take).toBe(10_000);
+      expect(exportCall[0].where).toEqual(listCall[0].where);
+    });
+
+    it('turns a customer name that looks like a formula into plain text', async () => {
+      prisma.order.findMany.mockResolvedValue([
+        {
+          ...fakeOrderRow,
+          shippingAddress: {
+            ...(fakeOrderRow.shippingAddress as object),
+            recipientName: '=HYPERLINK("http://evil")',
+          },
+        },
+      ]);
+
+      const csv = await service.exportOrdersCsv({});
+
+      expect(csv).toContain(`"'=HYPERLINK(""http://evil"")"`);
     });
 
     it('generates CSV header only when no orders match criteria', async () => {

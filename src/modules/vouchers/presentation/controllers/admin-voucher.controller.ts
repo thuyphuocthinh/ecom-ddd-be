@@ -23,7 +23,8 @@ import {
   JwtAuthGuard,
   RolesGuard,
   Roles,
-  type PagedResult,
+  ApiNumberedPageResponse,
+  type NumberedPage,
 } from '@/core/index.js';
 import { AdminVoucherService } from '../../application/services/admin-voucher.service.js';
 import {
@@ -48,10 +49,10 @@ export class AdminVoucherController {
   @ApiOperation({
     summary: 'List all vouchers across platform with numbered pagination',
   })
-  @ApiResponse({ status: 200, type: [AdminVoucherResponseDto] })
+  @ApiNumberedPageResponse(AdminVoucherResponseDto)
   async list(
     @Query() query: AdminListVouchersQueryDto,
-  ): Promise<PagedResult<AdminVoucherResponseDto>> {
+  ): Promise<NumberedPage<AdminVoucherResponseDto>> {
     return this.adminVoucherService.listVouchers(query);
   }
 

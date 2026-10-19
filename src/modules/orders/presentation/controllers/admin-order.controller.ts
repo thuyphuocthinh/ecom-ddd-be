@@ -11,7 +11,6 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import type { Response } from 'express';
-import { CommandBus } from '@nestjs/cqrs';
 import {
   ApiBearerAuth,
   ApiOperation,
@@ -24,27 +23,22 @@ import {
   JwtAuthGuard,
   Roles,
   RolesGuard,
-  type PagedResult,
+  ApiNumberedPageResponse,
+  type NumberedPage,
 } from '@/core/index.js';
-import {
-  AdminOrderService,
-  DeliverOrderCommand,
-  ShipOrderCommand,
-} from '../../application/index.js';
-import type { Order } from '../../domain/index.js';
-import { OrderResponseDto } from '../dtos/order.dto.js';
+import { AdminOrderService } from '../../application/index.js';
 import {
   AdminCancelOrderDto,
   AdminListOrdersQueryDto,
   AdminOrderDetailDto,
   AdminOrderSummaryDto,
 } from '../dtos/admin-order.dto.js';
-import { OrderViewMapper } from '../mappers/order-view.mapper.js';
 
 /**
  * Everything an admin does with orders:
  * - Read: List all orders across all users with numbered pagination, status counts, full order detail.
  * - State machine transitions: Ship, deliver, or cancel with automatic inventory release and voucher refund.
+ *   Every transition answers with the full admin order detail, the same as reading the order.
  */
 @ApiTags('Admin - Orders')
 @ApiBearerAuth()
@@ -52,22 +46,19 @@ import { OrderViewMapper } from '../mappers/order-view.mapper.js';
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles(UserRole.ADMIN)
 export class AdminOrderController {
-  constructor(
-    private readonly commandBus: CommandBus,
-    private readonly adminOrderService: AdminOrderService,
-  ) {}
+  constructor(private readonly adminOrderService: AdminOrderService) {}
 
   @Get()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'List all orders across all users (numbered pagination)',
     description:
-      'Filter with `status`, `paymentMethod`, `createdFrom`, `createdTo`, and search with `q` (order id, recipient, phone, email).',
+      'Filter with `status`, `paymentMethod`, `createdFrom`, `createdTo`, and search with `q` (order id, or the account name, email, phone of the customer).',
   })
-  @ApiResponse({ status: 200, type: [AdminOrderSummaryDto] })
+  @ApiNumberedPageResponse(AdminOrderSummaryDto)
   async list(
     @Query() query: AdminListOrdersQueryDto,
-  ): Promise<PagedResult<AdminOrderSummaryDto>> {
+  ): Promise<NumberedPage<AdminOrderSummaryDto>> {
     return this.adminOrderService.listOrders(query);
   }
 
@@ -80,6 +71,7 @@ export class AdminOrderController {
   @ApiResponse({
     status: 200,
     description: 'Object with order count by status and total in key ""',
+    schema: { type: 'object', additionalProperties: { type: 'number' } },
   })
   async counts(): Promise<Record<string, number>> {
     return this.adminOrderService.getOrderCounts();
@@ -137,27 +129,21 @@ export class AdminOrderController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'CONFIRMED to SHIPPING' })
   @ApiParam({ name: 'id' })
-  @ApiResponse({ status: 200, type: OrderResponseDto })
+  @ApiResponse({ status: 200, type: AdminOrderDetailDto })
   @ApiResponse({ status: 404, description: 'No such order (ORD-002)' })
   @ApiResponse({ status: 409, description: 'Not CONFIRMED (ORD-006)' })
-  async ship(@Param('id') id: string): Promise<OrderResponseDto> {
-    const order = await this.commandBus.execute<ShipOrderCommand, Order>(
-      new ShipOrderCommand(id),
-    );
-    return OrderViewMapper.toDetail(order);
+  async ship(@Param('id') id: string): Promise<AdminOrderDetailDto> {
+    return this.adminOrderService.shipOrder(id);
   }
 
   @Post(':id/deliver')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'SHIPPING to DELIVERED' })
   @ApiParam({ name: 'id' })
-  @ApiResponse({ status: 200, type: OrderResponseDto })
+  @ApiResponse({ status: 200, type: AdminOrderDetailDto })
   @ApiResponse({ status: 404, description: 'No such order (ORD-002)' })
   @ApiResponse({ status: 409, description: 'Not SHIPPING (ORD-006)' })
-  async deliver(@Param('id') id: string): Promise<OrderResponseDto> {
-    const order = await this.commandBus.execute<DeliverOrderCommand, Order>(
-      new DeliverOrderCommand(id),
-    );
-    return OrderViewMapper.toDetail(order);
+  async deliver(@Param('id') id: string): Promise<AdminOrderDetailDto> {
+    return this.adminOrderService.deliverOrder(id);
   }
 }

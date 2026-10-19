@@ -5,9 +5,7 @@ import {
   UserRole,
   UserStatus,
 } from '@prisma/client';
-import { PrismaService, UserErrorCodes, AuthErrorCodes } from '@/core/index.js';
-import { AuthDomainException } from '../../domain/index.js';
-import { UserDomainException } from '../../../users/domain/index.js';
+import { PrismaService, UserErrorCodes } from '@/core/index.js';
 import { AdminUserService } from './admin-user.service.js';
 
 describe('AdminUserService', () => {
@@ -17,7 +15,6 @@ describe('AdminUserService', () => {
       findMany: ReturnType<typeof vi.fn>;
       count: ReturnType<typeof vi.fn>;
       findUnique: ReturnType<typeof vi.fn>;
-      update: ReturnType<typeof vi.fn>;
     };
     order: {
       aggregate: ReturnType<typeof vi.fn>;
@@ -75,7 +72,6 @@ describe('AdminUserService', () => {
         findMany: vi.fn(),
         count: vi.fn(),
         findUnique: vi.fn(),
-        update: vi.fn(),
       },
       order: {
         aggregate: vi.fn(),
@@ -181,41 +177,6 @@ describe('AdminUserService', () => {
       prisma.user.findUnique.mockResolvedValue(null);
 
       await expect(service.getUserDetail('unknown')).rejects.toMatchObject({
-        code: UserErrorCodes.USER_NOT_FOUND.code,
-      });
-    });
-  });
-
-  describe('updateUserRole', () => {
-    it('updates role successfully when valid', async () => {
-      prisma.user.findUnique
-        .mockResolvedValueOnce({ id: 'usr_target', role: UserRole.CUSTOMER })
-        .mockResolvedValueOnce(fakeUserRow);
-      prisma.order.aggregate.mockResolvedValue({ _sum: { total: 0 } });
-      prisma.user.update.mockResolvedValue({});
-
-      await service.updateUserRole('usr_target', UserRole.ADMIN, 'usr_admin');
-
-      expect(prisma.user.update).toHaveBeenCalledWith({
-        where: { id: 'usr_target' },
-        data: { role: UserRole.ADMIN },
-      });
-    });
-
-    it('throws AuthDomainException when an admin attempts to demote themselves', async () => {
-      await expect(
-        service.updateUserRole('usr_admin', UserRole.CUSTOMER, 'usr_admin'),
-      ).rejects.toMatchObject({
-        code: AuthErrorCodes.CANNOT_DEMOTE_SELF.code,
-      });
-    });
-
-    it('throws UserDomainException when user does not exist', async () => {
-      prisma.user.findUnique.mockResolvedValue(null);
-
-      await expect(
-        service.updateUserRole('usr_missing', UserRole.ADMIN, 'usr_admin'),
-      ).rejects.toMatchObject({
         code: UserErrorCodes.USER_NOT_FOUND.code,
       });
     });

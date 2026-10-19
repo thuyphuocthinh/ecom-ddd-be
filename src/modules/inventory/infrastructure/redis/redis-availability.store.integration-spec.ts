@@ -352,6 +352,61 @@ describe('RedisAvailabilityStore (Integration)', () => {
     });
   });
 
+  describe('adjust: an admin changed the stock on hand', () => {
+    it('adds to and takes from the number that exists', async () => {
+      await setStock({ A: 5 });
+
+      expect(await store.adjust('A', 10)).toBe('ADJUSTED');
+      expect(await stockOf('A')).toBe(15);
+      expect(await store.adjust('A', -4)).toBe('ADJUSTED');
+      expect(await stockOf('A')).toBe(11);
+    });
+
+    it('can take the number down to exactly 0, never below', async () => {
+      await setStock({ A: 5 });
+
+      expect(await store.adjust('A', -5)).toBe('ADJUSTED');
+      expect(await stockOf('A')).toBe(0);
+      expect(await store.adjust('A', -1)).toBe('WOULD_GO_NEGATIVE');
+      expect(await stockOf('A')).toBe(0);
+    });
+
+    it('changes nothing when the number would go below 0', async () => {
+      await setStock({ A: 3 });
+
+      expect(await store.adjust('A', -4)).toBe('WOULD_GO_NEGATIVE');
+      expect(await stockOf('A')).toBe(3);
+    });
+
+    it('does not create a number Redis has not got', async () => {
+      expect(await store.adjust('A', 5)).toBe('ABSENT');
+      expect(await stockOf('A')).toBeNull();
+    });
+
+    it('keeps the units an order holds: the number already has them taken off', async () => {
+      await setStock({ A: 10 });
+      await store.hold('O1', 'fp', [{ skuId: 'A', qty: 8 }]); // number is now 2
+
+      // on hand goes 10 -> 5: delta -5 would leave 2 - 5 < 0, i.e. less stock than is held
+      expect(await store.adjust('A', -5)).toBe('WOULD_GO_NEGATIVE');
+      // on hand goes 10 -> 20: delta +10, the 8 held units stay taken off
+      expect(await store.adjust('A', 10)).toBe('ADJUSTED');
+      expect(await stockOf('A')).toBe(12);
+    });
+
+    it('never goes below 0 when 50 adjustments race', async () => {
+      await setStock({ A: 20 });
+
+      const results = await Promise.all(
+        Array.from({ length: 50 }, () => store.adjust('A', -1)),
+      );
+
+      expect(results.filter((r) => r === 'ADJUSTED')).toHaveLength(20);
+      expect(results.filter((r) => r === 'WOULD_GO_NEGATIVE')).toHaveLength(30);
+      expect(await stockOf('A')).toBe(0);
+    });
+  });
+
   describe('Redis cannot be reached (AC-22)', () => {
     let brokenClient: Redis;
     let broken: RedisAvailabilityStore;
@@ -387,6 +442,7 @@ describe('RedisAvailabilityStore (Integration)', () => {
       ['giveBack', () => broken.giveBack([{ skuId: 'A', qty: 1 }])],
       ['setIfAbsent', () => broken.setIfAbsent('A', 1)],
       ['delete', () => broken.delete(['A'])],
+      ['adjust', () => broken.adjust('A', 1)],
     ])('%s fails with INV-007 instead of guessing', async (_, call) => {
       await expect(call()).rejects.toMatchObject({
         code: InventoryErrorCodes.STOCK_UNAVAILABLE.code,

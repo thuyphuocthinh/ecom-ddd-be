@@ -64,6 +64,18 @@ describe('PrismaUserRepository status (Integration)', () => {
     expect(await repository.findStatus('u-status')).toBe('ACTIVE');
   });
 
+  it('changes only the role, and answers false for a user that does not exist', async () => {
+    expect(await repository.setRole('u-status', 'ADMIN')).toBe(true);
+
+    const promoted = await repository.findById('u-status');
+    expect(promoted!.role).toBe('ADMIN');
+    expect(promoted!.displayName).toBe('Keep Me');
+    expect(promoted!.credentials[0].secret).toBe('hash');
+
+    expect(await repository.setRole('u-status', 'CUSTOMER')).toBe(true);
+    expect(await repository.setRole('nobody', 'ADMIN')).toBe(false);
+  });
+
   it('saving a user read before the suspension does not lift it', async () => {
     const stale = await repository.findById('u-status');
     await repository.setStatus('u-status', 'SUSPENDED');

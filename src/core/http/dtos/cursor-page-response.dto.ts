@@ -1,7 +1,8 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { PaginatedResult } from '../../domain/types/pagination.js';
+import { CursorPage } from '../../domain/types/cursor-page.js';
 
-export class PaginatedMetaDto {
+/** The `meta` of a cursor page: is there a next page, and the cursor to read it with. */
+export class CursorPageMetaDto {
   @ApiProperty()
   hasMore: boolean;
 
@@ -9,19 +10,19 @@ export class PaginatedMetaDto {
   nextCursor: string | null;
 }
 
-export class PaginatedResponseDto<T> {
+export class CursorPageResponseDto<T> {
   // @ApiProperty for data is usually defined dynamically per controller using @ApiExtraModels
   // or a custom decorator. We'll leave the basic structure here.
   data: T[];
 
   @ApiProperty()
-  meta: PaginatedMetaDto;
+  meta: CursorPageMetaDto;
 
   static map<T, U>(
-    result: PaginatedResult<T>,
+    result: CursorPage<T>,
     mapperFn: (item: T) => U,
-  ): PaginatedResponseDto<U> {
-    const response = new PaginatedResponseDto<U>();
+  ): CursorPageResponseDto<U> {
+    const response = new CursorPageResponseDto<U>();
     response.data = result.data.map(mapperFn);
     response.meta = result.meta;
     return response;

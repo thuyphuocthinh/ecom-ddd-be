@@ -8,11 +8,11 @@ import {
 } from '../../../domain/index.js';
 import {
   PrismaService,
-  PaginatedResult,
-  PagedResult,
-  PageMeta,
+  CursorPage,
+  NumberedPage,
+  NumberedPageMeta,
   toCursorPage,
-  toPage,
+  toNumberedPage,
   CatalogErrorCodes,
   RedisService,
   CACHE,
@@ -20,6 +20,7 @@ import {
 } from '@/core/index.js';
 import {
   FindProductsParams,
+  ProductStatusCounts,
   SkuLookupItem,
 } from '../../../domain/repositories/catalog.repository.js';
 import {
@@ -148,6 +149,25 @@ export class PrismaProductRepository implements IProductRepository {
     );
 
     return cached ? CatalogMapper.toProductDomain(cached) : null;
+  }
+
+  async countByStatus(): Promise<ProductStatusCounts> {
+    const grouped = await this.prisma.product.groupBy({
+      by: ['status'],
+      _count: { id: true },
+    });
+
+    const counts: ProductStatusCounts = {
+      ALL: 0,
+      DRAFT: 0,
+      PUBLISHED: 0,
+      ARCHIVED: 0,
+    };
+    for (const group of grouped) {
+      counts[group.status] = group._count.id;
+      counts.ALL += group._count.id;
+    }
+    return counts;
   }
 
   async findSitemapData(): Promise<Array<{ slug: string; updatedAt: Date }>> {
@@ -298,9 +318,7 @@ export class PrismaProductRepository implements IProductRepository {
     }));
   }
 
-  async findList(
-    params: FindProductsParams,
-  ): Promise<PaginatedResult<Product>> {
+  async findList(params: FindProductsParams): Promise<CursorPage<Product>> {
     const { limit, cursor, categoryPath, search, status, minPrice, maxPrice } =
       params;
     this.logger.debug(
@@ -367,7 +385,7 @@ export class PrismaProductRepository implements IProductRepository {
 
   async searchByCursor(
     params: SearchProductsByCursorParams,
-  ): Promise<PaginatedResult<Product>> {
+  ): Promise<CursorPage<Product>> {
     const { limit, cursor } = params;
     const conditions = searchConditions(params);
 
@@ -402,7 +420,7 @@ export class PrismaProductRepository implements IProductRepository {
 
   async searchByPage(
     params: SearchProductsByPageParams,
-  ): Promise<PagedResult<Product>> {
+  ): Promise<NumberedPage<Product>> {
     const { limit, page, sort, search } = params;
     if (page * limit > MAX_RESULT_WINDOW) {
       // The caller checks this too; the repository does not rely on it, because this bound is
@@ -428,7 +446,7 @@ export class PrismaProductRepository implements IProductRepository {
 
     const cached = await this.redis.get<{
       rows: any[];
-      meta: PageMeta;
+      meta: NumberedPageMeta;
     }>(cacheKey);
 
     if (cached) {
@@ -468,7 +486,7 @@ export class PrismaProductRepository implements IProductRepository {
         .filter((row): row is NonNullable<typeof row> => row !== undefined);
     }
 
-    const pagedResult = toPage(
+    const pagedResult = toNumberedPage(
       rawProducts.map((row) => CatalogMapper.toProductDomain(row)),
       {
         page,

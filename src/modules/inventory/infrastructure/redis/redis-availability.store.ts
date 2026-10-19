@@ -2,12 +2,14 @@ import { Injectable, Logger } from '@nestjs/common';
 import { CACHE, InventoryErrorCodes, RedisService } from '@/core/index.js';
 import {
   InventoryDomainException,
+  type AdjustResult,
   type HoldResult,
   type IAvailabilityStore,
   type Shortage,
   type StockItem,
 } from '../../domain/index.js';
 import {
+  ADJUST_SCRIPT,
   GIVE_BACK_SCRIPT,
   HOLD_SCRIPT,
   UNDO_HOLD_SCRIPT,
@@ -20,6 +22,10 @@ const HELD = 0;
 const MISSING = 1;
 const SHORT = 2;
 const IN_PROGRESS = 3;
+
+// Codes the ADJUST script answers with
+const ADJUST_ABSENT = 0;
+const ADJUST_DONE = 1;
 
 /**
  * The stock numbers in Redis, through the Lua scripts. Fails closed: any Redis error becomes
@@ -164,6 +170,16 @@ export class RedisAvailabilityStore implements IAvailabilityStore {
         ...items.map((item) => item.qty),
       ),
     );
+  }
+
+  async adjust(skuId: string, delta: number): Promise<AdjustResult> {
+    const code = Number(
+      await this.run((client) =>
+        client.eval(ADJUST_SCRIPT, 1, KEYS.AVAILABLE(skuId), delta),
+      ),
+    );
+    if (code === ADJUST_ABSENT) return 'ABSENT';
+    return code === ADJUST_DONE ? 'ADJUSTED' : 'WOULD_GO_NEGATIVE';
   }
 
   async setIfAbsent(skuId: string, available: number): Promise<boolean> {

@@ -1,36 +1,52 @@
 import { Injectable } from '@nestjs/common';
-import {
-  Prisma,
-  UserRole,
-  CredentialProvider,
-  OrderStatus,
-} from '@prisma/client';
+import { Prisma, CredentialProvider, OrderStatus } from '@prisma/client';
 import {
   PrismaService,
-  toAdminPage,
+  toNumberedPageWithTotalPages,
   parseNumberedPagination,
   UserErrorCodes,
-  AuthErrorCodes,
-  type PagedResult,
+  type NumberedPage,
 } from '@/core/index.js';
-import { AuthDomainException } from '../../domain/index.js';
 import { UserDomainException } from '../../../users/domain/index.js';
-import {
-  AdminListUsersQueryDto,
-  AdminUserAddressDto,
-  AdminUserDetailDto,
-  AdminUserRecentOrderDto,
-  AdminUserSessionDto,
-  AdminUserSummaryDto,
-} from '../../presentation/dtos/admin-user.dto.js';
+import type {
+  AdminUserAddress,
+  AdminUserDetail,
+  AdminUserFilter,
+  AdminUserRecentOrder,
+  AdminUserSession,
+  AdminUserSummary,
+} from '../admin-user.types.js';
+
+/** Shown when the user has no display name and no email to show instead */
+const DEFAULT_USER_NAME = 'Người dùng';
+
+/** The email and phone a user registered with. */
+const CREDENTIAL_IDENTIFIERS = {
+  select: {
+    provider: true,
+    identifier: true,
+  },
+} satisfies { select: Prisma.UserCredentialSelect };
+
+type CredentialIdentifier = {
+  provider: CredentialProvider;
+  identifier: string;
+};
+
+/** Only orders that went through count as money spent. */
+const SPENT_ORDER_STATUSES: OrderStatus[] = [
+  OrderStatus.CONFIRMED,
+  OrderStatus.SHIPPING,
+  OrderStatus.DELIVERED,
+];
 
 @Injectable()
 export class AdminUserService {
   constructor(private readonly prisma: PrismaService) {}
 
   async listUsers(
-    query: AdminListUsersQueryDto,
-  ): Promise<PagedResult<AdminUserSummaryDto>> {
+    query: AdminUserFilter,
+  ): Promise<NumberedPage<AdminUserSummary>> {
     const { page, limit, skip } = parseNumberedPagination(query);
 
     const where: Prisma.UserWhereInput = {};
@@ -63,12 +79,7 @@ export class AdminUserService {
         take: limit,
         orderBy: { createdAt: 'desc' },
         include: {
-          credentials: {
-            select: {
-              provider: true,
-              identifier: true,
-            },
-          },
+          credentials: CREDENTIAL_IDENTIFIERS,
           _count: {
             select: {
               orders: true,
@@ -79,20 +90,15 @@ export class AdminUserService {
       this.prisma.user.count({ where }),
     ]);
 
-    const data: AdminUserSummaryDto[] = users.map((u) => {
-      const emailCred = u.credentials.find(
-        (c) => c.provider === CredentialProvider.EMAIL,
-      );
-      const phoneCred = u.credentials.find(
-        (c) => c.provider === CredentialProvider.PHONE,
-      );
+    const data: AdminUserSummary[] = users.map((u) => {
+      const { email, phone } = this.contactOf(u.credentials);
 
       return {
         id: u.id,
-        name: u.displayName || emailCred?.identifier || 'Người dùng',
+        name: this.nameOf(u.displayName, email),
         displayName: u.displayName,
-        email: emailCred?.identifier || '',
-        phone: phoneCred?.identifier || '',
+        email,
+        phone,
         role: u.role,
         status: u.status,
         orderCount: u._count.orders,
@@ -101,51 +107,54 @@ export class AdminUserService {
       };
     });
 
-    return toAdminPage(data, {
+    return toNumberedPageWithTotalPages(data, {
       page,
       limit,
       total,
     });
   }
 
-  async getUserDetail(id: string): Promise<AdminUserDetailDto> {
-    const user = await this.prisma.user.findUnique({
-      where: { id },
-      include: {
-        credentials: {
-          select: {
-            provider: true,
-            identifier: true,
+  async getUserDetail(id: string): Promise<AdminUserDetail> {
+    const [user, totalSpentResult] = await Promise.all([
+      this.prisma.user.findUnique({
+        where: { id },
+        include: {
+          credentials: CREDENTIAL_IDENTIFIERS,
+          addresses: {
+            orderBy: { isDefault: 'desc' },
+          },
+          orders: {
+            take: 5,
+            orderBy: { createdAt: 'desc' },
+            select: {
+              id: true,
+              total: true,
+              status: true,
+              createdAt: true,
+            },
+          },
+          sessions: {
+            where: {
+              revokedAt: null,
+              expiresAt: { gt: new Date() },
+            },
+            orderBy: { createdAt: 'desc' },
+            take: 5,
+          },
+          _count: {
+            select: {
+              orders: true,
+            },
           },
         },
-        addresses: {
-          orderBy: { isDefault: 'desc' },
+      }),
+      this.prisma.order.aggregate({
+        where: { userId: id, status: { in: SPENT_ORDER_STATUSES } },
+        _sum: {
+          total: true,
         },
-        orders: {
-          take: 5,
-          orderBy: { createdAt: 'desc' },
-          select: {
-            id: true,
-            total: true,
-            status: true,
-            createdAt: true,
-          },
-        },
-        sessions: {
-          where: {
-            revokedAt: null,
-            expiresAt: { gt: new Date() },
-          },
-          orderBy: { createdAt: 'desc' },
-          take: 5,
-        },
-        _count: {
-          select: {
-            orders: true,
-          },
-        },
-      },
-    });
+      }),
+    ]);
 
     if (!user) {
       throw new UserDomainException(
@@ -154,53 +163,27 @@ export class AdminUserService {
       );
     }
 
-    const emailCred = user.credentials.find(
-      (c) => c.provider === CredentialProvider.EMAIL,
-    );
-    const phoneCred = user.credentials.find(
-      (c) => c.provider === CredentialProvider.PHONE,
-    );
+    const { email, phone } = this.contactOf(user.credentials);
 
-    const totalSpentResult = await this.prisma.order.aggregate({
-      where: {
-        userId: id,
-        status: {
-          in: [
-            OrderStatus.CONFIRMED,
-            OrderStatus.SHIPPING,
-            OrderStatus.DELIVERED,
-          ],
-        },
-      },
-      _sum: {
-        total: true,
-      },
-    });
-    const totalSpent = Number(totalSpentResult._sum.total || 0);
+    const addresses: AdminUserAddress[] = user.addresses.map((a) => ({
+      id: a.id,
+      recipientName: a.recipientName,
+      phone: a.phone,
+      street: a.street,
+      wardName: a.wardName,
+      provinceName: a.provinceName,
+      isDefault: a.isDefault,
+    }));
 
-    const addresses: AdminUserAddressDto[] = (user.addresses || []).map(
-      (a) => ({
-        id: a.id,
-        recipientName: a.recipientName,
-        phone: a.phone,
-        street: a.street,
-        wardName: a.wardName,
-        provinceName: a.provinceName,
-        isDefault: a.isDefault,
-      }),
-    );
+    const recentOrders: AdminUserRecentOrder[] = user.orders.map((o) => ({
+      id: o.id,
+      shortCode: o.id.slice(0, 8),
+      total: Number(o.total),
+      status: o.status,
+      createdAt: o.createdAt.toISOString(),
+    }));
 
-    const recentOrders: AdminUserRecentOrderDto[] = (user.orders || []).map(
-      (o) => ({
-        id: o.id,
-        shortCode: o.id.slice(0, 8),
-        total: Number(o.total),
-        status: o.status,
-        createdAt: o.createdAt.toISOString(),
-      }),
-    );
-
-    const sessions: AdminUserSessionDto[] = (user.sessions || []).map((s) => ({
+    const sessions: AdminUserSession[] = user.sessions.map((s) => ({
       id: s.id,
       userAgent: s.deviceName,
       ipAddress: s.ipAddress,
@@ -210,15 +193,15 @@ export class AdminUserService {
 
     return {
       id: user.id,
-      name: user.displayName || emailCred?.identifier || 'Người dùng',
+      name: this.nameOf(user.displayName, email),
       displayName: user.displayName,
       avatarUrl: user.avatarUrl,
-      email: emailCred?.identifier || '',
-      phone: phoneCred?.identifier || '',
+      email,
+      phone,
       role: user.role,
       status: user.status,
       orderCount: user._count.orders,
-      totalSpent,
+      totalSpent: Number(totalSpentResult._sum.total || 0),
       addresses,
       recentOrders,
       sessions,
@@ -227,33 +210,20 @@ export class AdminUserService {
     };
   }
 
-  async updateUserRole(
-    id: string,
-    newRole: UserRole,
-    currentAdminId: string,
-  ): Promise<AdminUserDetailDto> {
-    if (id === currentAdminId && newRole !== UserRole.ADMIN) {
-      throw new AuthDomainException(
-        AuthErrorCodes.CANNOT_DEMOTE_SELF,
-        'You cannot demote yourself from the ADMIN role',
-      );
-    }
+  private contactOf(credentials: CredentialIdentifier[]): {
+    email: string;
+    phone: string;
+  } {
+    const identifierOf = (provider: CredentialProvider): string =>
+      credentials.find((c) => c.provider === provider)?.identifier || '';
 
-    const existing = await this.prisma.user.findUnique({
-      where: { id },
-    });
-    if (!existing) {
-      throw new UserDomainException(
-        UserErrorCodes.USER_NOT_FOUND,
-        `User ${id} not found`,
-      );
-    }
+    return {
+      email: identifierOf(CredentialProvider.EMAIL),
+      phone: identifierOf(CredentialProvider.PHONE),
+    };
+  }
 
-    await this.prisma.user.update({
-      where: { id },
-      data: { role: newRole },
-    });
-
-    return this.getUserDetail(id);
+  private nameOf(displayName: string | null, email: string): string {
+    return displayName || email || DEFAULT_USER_NAME;
   }
 }

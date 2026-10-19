@@ -69,7 +69,7 @@ describe('AdminDashboardController', () => {
       ];
       adminDashboardService.getTopProducts.mockResolvedValue(mockTop);
 
-      const res = await controller.getTopProducts(5);
+      const res = await controller.getTopProducts({ limit: 5 });
 
       expect(adminDashboardService.getTopProducts).toHaveBeenCalledWith(5);
       expect(res).toBe(mockTop);

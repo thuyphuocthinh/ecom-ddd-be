@@ -13,6 +13,8 @@ export * from './queries/search-products.query.js';
 export * from './queries/search-products.handler.js';
 export * from './queries/get-product-facets.query.js';
 export * from './queries/get-product-facets.handler.js';
+export * from './queries/get-product-counts.query.js';
+export * from './queries/get-product-counts.handler.js';
 export * from './queries/get-categories.query.js';
 export * from './queries/get-categories.handler.js';
 

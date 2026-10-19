@@ -1,9 +1,9 @@
 import { IQueryHandler, QueryHandler } from '@nestjs/cqrs';
 import { Inject } from '@nestjs/common';
 import {
-  MAX_PAGE_SIZE,
+  CURSOR_MAX_PAGE_SIZE,
   OrderErrorCodes,
-  type PaginatedResult,
+  type CursorPage,
 } from '@/core/index.js';
 import {
   ALL_ORDER_STATUSES,
@@ -74,7 +74,7 @@ export class GetOrderHandler implements IQueryHandler<GetOrderQuery, Order> {
 @QueryHandler(ListOrdersQuery)
 export class ListOrdersHandler implements IQueryHandler<
   ListOrdersQuery,
-  PaginatedResult<Order>
+  CursorPage<Order>
 > {
   constructor(
     @Inject('IOrderRepository') private readonly orders: IOrderRepository,
@@ -85,10 +85,10 @@ export class ListOrdersHandler implements IQueryHandler<
     limit,
     cursor,
     filters,
-  }: ListOrdersQuery): Promise<PaginatedResult<Order>> {
-    if (!Number.isInteger(limit) || limit < 1 || limit > MAX_PAGE_SIZE) {
+  }: ListOrdersQuery): Promise<CursorPage<Order>> {
+    if (!Number.isInteger(limit) || limit < 1 || limit > CURSOR_MAX_PAGE_SIZE) {
       throw new OrderDomainException(OrderErrorCodes.DOMAIN_EXCEPTION, {
-        reason: `limit must be a whole number from 1 to ${MAX_PAGE_SIZE}`,
+        reason: `limit must be a whole number from 1 to ${CURSOR_MAX_PAGE_SIZE}`,
       });
     }
     checkFilters(filters);

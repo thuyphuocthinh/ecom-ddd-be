@@ -2,9 +2,9 @@ import { IQueryHandler, QueryHandler } from '@nestjs/cqrs';
 import { Inject } from '@nestjs/common';
 import {
   CatalogErrorCodes,
-  toPage,
-  type PageMeta,
-  type PaginatedMeta,
+  toNumberedPage,
+  type NumberedPageMeta,
+  type CursorPageMeta,
 } from '@/core/index.js';
 import {
   CatalogDomainException,
@@ -21,7 +21,7 @@ import { SearchProductsQuery } from './search-products.query.js';
 export interface ProductSearchResult {
   data: Product[];
   /** `hasMore` and `nextCursor` when read by cursor; the position and the total when read by page. */
-  meta: PaginatedMeta | PageMeta;
+  meta: CursorPageMeta | NumberedPageMeta;
   /** The SKUs of `data` that are in stock now (read from the database, never from a cache). */
   inStockSkuIds: Set<string>;
 }
@@ -75,7 +75,12 @@ export class SearchProductsHandler implements IQueryHandler<
           data: [],
           meta:
             page !== undefined
-              ? toPage([], { page, limit, total: 0, totalCapped: false }).meta
+              ? toNumberedPage([], {
+                  page,
+                  limit,
+                  total: 0,
+                  totalCapped: false,
+                }).meta
               : { hasMore: false, nextCursor: null },
           inStockSkuIds: new Set(),
         };

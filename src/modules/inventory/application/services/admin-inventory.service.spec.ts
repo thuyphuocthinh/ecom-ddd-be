@@ -1,26 +1,33 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Prisma } from '@prisma/client';
-import { PrismaService, InventoryErrorCodes } from '@/core/index.js';
+import {
+  PrismaService,
+  LockService,
+  InventoryErrorCodes,
+} from '@/core/index.js';
 import { AdminInventoryService } from './admin-inventory.service.js';
-import { InventoryStockFilter } from '../../presentation/dtos/admin-inventory.dto.js';
+import { stockLockName } from './stock-lock.js';
 import {
   InventoryDomainException,
   type IAvailabilityStore,
+  type IStockRepository,
+  type StockChange,
 } from '../../domain/index.js';
 
+/**
+ * The orchestration and the mapping. What the SQL does (the LOW / OUT filter, the stats, the
+ * search, the row lock) is checked against a real database in admin-inventory.integration-spec.ts.
+ */
 describe('AdminInventoryService', () => {
   let service: AdminInventoryService;
   let prisma: {
-    sku: {
-      findMany: ReturnType<typeof vi.fn>;
-      findUnique: ReturnType<typeof vi.fn>;
-      count: ReturnType<typeof vi.fn>;
-    };
-    skuStock: {
-      upsert: ReturnType<typeof vi.fn>;
-    };
+    $queryRaw: ReturnType<typeof vi.fn>;
+    sku: { findMany: ReturnType<typeof vi.fn> };
   };
+  let locks: { run: ReturnType<typeof vi.fn> };
+  let stockRepo: { setOnHand: ReturnType<typeof vi.fn> };
   let availabilityStore: {
+    adjust: ReturnType<typeof vi.fn>;
     delete: ReturnType<typeof vi.fn>;
   };
 
@@ -29,56 +36,72 @@ describe('AdminInventoryService', () => {
     skuCode: 'OXF-M',
     productId: 'prod_1',
     price: new Prisma.Decimal('350000.00'),
-    product: {
-      id: 'prod_1',
-      name: 'Áo sơ mi Oxford',
-    },
-    stock: {
-      skuId: 'sku_1',
-      onHand: 35,
-    },
+    product: { id: 'prod_1', name: 'Áo sơ mi Oxford' },
+    stock: { skuId: 'sku_1', onHand: 35 },
     reservations: [{ qty: 5 }],
   };
 
+  const change = (over: Partial<StockChange> = {}): StockChange => ({
+    previousOnHand: 35,
+    onHand: 40,
+    reserved: 5,
+    delta: 5,
+    ...over,
+  });
+
+  /** setOnHand that lets the callback run, like the real one does before it commits. */
+  const setOnHandRunning = (stockChange: StockChange) =>
+    stockRepo.setOnHand.mockImplementation(
+      async (
+        _sku: string,
+        _onHand: number,
+        before?: (c: StockChange) => any,
+      ) => {
+        await before?.(stockChange);
+        return stockChange;
+      },
+    );
+
   beforeEach(() => {
     prisma = {
-      sku: {
-        findMany: vi.fn(),
-        findUnique: vi.fn(),
-        count: vi.fn(),
-      },
-      skuStock: {
-        upsert: vi.fn(),
-      },
+      $queryRaw: vi.fn(),
+      sku: { findMany: vi.fn().mockResolvedValue([fakeSkuRow]) },
     };
+    locks = { run: vi.fn((_name: string, work: () => unknown) => work()) };
+    stockRepo = { setOnHand: vi.fn() };
     availabilityStore = {
-      delete: vi.fn(),
+      adjust: vi.fn().mockResolvedValue('ADJUSTED'),
+      delete: vi.fn().mockResolvedValue(undefined),
     };
 
     service = new AdminInventoryService(
       prisma as unknown as PrismaService,
+      locks as unknown as LockService,
+      stockRepo as unknown as IStockRepository,
       availabilityStore as unknown as IAvailabilityStore,
     );
   });
 
   describe('listInventory', () => {
-    it('returns numbered paginated inventory with available stock and numerical prices', async () => {
-      prisma.sku.findMany.mockResolvedValue([fakeSkuRow]);
-      prisma.sku.count.mockResolvedValue(1);
+    it('returns the page the database chose, with available stock and numerical prices', async () => {
+      prisma.$queryRaw
+        .mockResolvedValueOnce([{ id: 'sku_1' }])
+        .mockResolvedValueOnce([{ total: 1 }]);
 
       const result = await service.listInventory({ page: 1, limit: 10 });
 
       expect(result.data).toHaveLength(1);
       const item = result.data[0];
-      expect(item.id).toBe('sku_1');
-      expect(item.skuCode).toBe('OXF-M');
-      expect(item.productName).toBe('Áo sơ mi Oxford');
-      expect(item.totalStock).toBe(35);
-      expect(item.reserved).toBe(5);
-      expect(item.available).toBe(30);
-      expect(item.price).toBe(350000);
-      expect(typeof item.price).toBe('number');
-
+      expect(item).toEqual({
+        id: 'sku_1',
+        skuCode: 'OXF-M',
+        productId: 'prod_1',
+        productName: 'Áo sơ mi Oxford',
+        totalStock: 35,
+        reserved: 5,
+        available: 30,
+        price: 350000,
+      });
       expect(result.meta).toEqual({
         page: 1,
         limit: 10,
@@ -89,128 +112,159 @@ describe('AdminInventoryService', () => {
       });
     });
 
-    it('filters properly by LOW and OUT status', async () => {
-      const lowStockSku = {
-        ...fakeSkuRow,
-        id: 'sku_low',
-        stock: { onHand: 8 },
-        reservations: [{ qty: 2 }], // available = 6 (LOW)
-      };
-      const outOfStockSku = {
-        ...fakeSkuRow,
-        id: 'sku_out',
-        stock: { onHand: 2 },
-        reservations: [{ qty: 2 }], // available = 0 (OUT)
-      };
-      const normalSku = {
-        ...fakeSkuRow,
-        id: 'sku_normal',
-        stock: { onHand: 50 },
-        reservations: [], // available = 50
-      };
-
+    it('keeps the order the database sorted the page in', async () => {
+      prisma.$queryRaw
+        .mockResolvedValueOnce([{ id: 'sku_b' }, { id: 'sku_a' }])
+        .mockResolvedValueOnce([{ total: 2 }]);
       prisma.sku.findMany.mockResolvedValue([
-        lowStockSku,
-        outOfStockSku,
-        normalSku,
+        { ...fakeSkuRow, id: 'sku_a' },
+        { ...fakeSkuRow, id: 'sku_b' },
       ]);
 
-      const lowResult = await service.listInventory({
-        page: 1,
-        limit: 10,
-        status: InventoryStockFilter.LOW,
-      });
-      expect(lowResult.data).toHaveLength(1);
-      expect(lowResult.data[0].id).toBe('sku_low');
+      const result = await service.listInventory({});
 
-      const outResult = await service.listInventory({
-        page: 1,
-        limit: 10,
-        status: InventoryStockFilter.OUT,
-      });
-      expect(outResult.data).toHaveLength(1);
-      expect(outResult.data[0].id).toBe('sku_out');
+      expect(result.data.map((item) => item.id)).toEqual(['sku_b', 'sku_a']);
+    });
+
+    it('reads no SKU rows for an empty page', async () => {
+      prisma.$queryRaw
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([{ total: 0 }]);
+
+      const result = await service.listInventory({ page: 4, limit: 10 });
+
+      expect(result.data).toEqual([]);
+      expect(result.meta.totalPages).toBe(1);
+      expect(prisma.sku.findMany).not.toHaveBeenCalled();
     });
   });
 
   describe('getInventoryStats', () => {
-    it('aggregates totalSkus, totalStock, lowStockCount, and outOfStockCount', async () => {
-      prisma.sku.findMany.mockResolvedValue([
-        {
-          id: 'sku_1',
-          stock: { onHand: 20 },
-          reservations: [], // available = 20
-        },
-        {
-          id: 'sku_2',
-          stock: { onHand: 5 },
-          reservations: [], // available = 5 (LOW)
-        },
-        {
-          id: 'sku_3',
-          stock: { onHand: 3 },
-          reservations: [{ qty: 3 }], // available = 0 (OUT)
-        },
-      ]);
+    it('returns the counts the database worked out', async () => {
+      const stats = {
+        totalSkus: 3,
+        totalStock: 28,
+        lowStockCount: 1,
+        outOfStockCount: 1,
+      };
+      prisma.$queryRaw.mockResolvedValue([stats]);
 
-      const stats = await service.getInventoryStats();
-
-      expect(stats.totalSkus).toBe(3);
-      expect(stats.totalStock).toBe(28); // 20 + 5 + 3
-      expect(stats.lowStockCount).toBe(1);
-      expect(stats.outOfStockCount).toBe(1);
+      expect(await service.getInventoryStats()).toEqual(stats);
     });
   });
 
   describe('adjustStock', () => {
-    it('updates stock and invalidates Redis availability store when valid', async () => {
-      prisma.sku.findUnique.mockResolvedValue(fakeSkuRow);
-      prisma.skuStock.upsert.mockResolvedValue({
-        skuId: 'sku_1',
-        onHand: 40,
-      });
+    it('works under the SKU lock, moves Redis by the difference, and returns the fresh item', async () => {
+      setOnHandRunning(change());
+      prisma.sku.findMany.mockResolvedValue([
+        { ...fakeSkuRow, stock: { skuId: 'sku_1', onHand: 40 } },
+      ]);
 
       const updated = await service.adjustStock('sku_1', { totalStock: 40 });
 
-      expect(prisma.skuStock.upsert).toHaveBeenCalledWith({
-        where: { skuId: 'sku_1' },
-        update: { onHand: 40 },
-        create: { skuId: 'sku_1', onHand: 40 },
-      });
-      expect(availabilityStore.delete).toHaveBeenCalledWith(['sku_1']);
+      expect(locks.run).toHaveBeenCalledWith(
+        stockLockName('sku_1'),
+        expect.any(Function),
+      );
+      expect(stockRepo.setOnHand).toHaveBeenCalledWith(
+        'sku_1',
+        40,
+        expect.any(Function),
+      );
+      expect(availabilityStore.adjust).toHaveBeenCalledWith('sku_1', 5);
+      expect(availabilityStore.delete).not.toHaveBeenCalled();
       expect(updated.totalStock).toBe(40);
-      expect(updated.available).toBe(35); // 40 - 5
+      expect(updated.available).toBe(35);
     });
 
-    it('throws InventoryDomainException when totalStock is less than current reserved', async () => {
-      prisma.sku.findUnique.mockResolvedValue(fakeSkuRow); // reserved = 5
+    it('does not touch Redis when the stock did not change', async () => {
+      setOnHandRunning(change({ onHand: 35, delta: 0 }));
+
+      await service.adjustStock('sku_1', { totalStock: 35 });
+
+      expect(availabilityStore.adjust).not.toHaveBeenCalled();
+    });
+
+    it('refuses, and writes nothing, when Redis says the new stock is below what is held (orders being placed right now)', async () => {
+      availabilityStore.adjust.mockResolvedValue('WOULD_GO_NEGATIVE');
+      setOnHandRunning(change({ onHand: 6, delta: -29 }));
 
       await expect(
-        service.adjustStock('sku_1', { totalStock: 4 }),
+        service.adjustStock('sku_1', { totalStock: 6 }),
       ).rejects.toMatchObject({
         code: InventoryErrorCodes.INVALID_STOCK_ADJUSTMENT.code,
       });
+      // Redis was not moved, so there is nothing to forget
+      expect(availabilityStore.delete).not.toHaveBeenCalled();
     });
 
-    it('throws InventoryDomainException when SKU does not exist', async () => {
-      prisma.sku.findUnique.mockResolvedValue(null);
+    it('accepts a SKU whose number Redis does not have: Postgres alone decided, the rebuild reads it later', async () => {
+      availabilityStore.adjust.mockResolvedValue('ABSENT');
+      setOnHandRunning(change());
+
+      await expect(
+        service.adjustStock('sku_1', { totalStock: 40 }),
+      ).resolves.toBeDefined();
+      expect(availabilityStore.delete).not.toHaveBeenCalled();
+    });
+
+    it('forgets the Redis number when Redis was moved but Postgres did not keep the change', async () => {
+      stockRepo.setOnHand.mockImplementation(
+        async (
+          _sku: string,
+          _onHand: number,
+          before?: (c: StockChange) => any,
+        ) => {
+          await before?.(change());
+          throw new Error('commit failed');
+        },
+      );
+
+      await expect(
+        service.adjustStock('sku_1', { totalStock: 40 }),
+      ).rejects.toThrow('commit failed');
+      expect(availabilityStore.delete).toHaveBeenCalledWith(['sku_1']);
+    });
+
+    it('changes nothing when Redis cannot be reached (the error goes up, the transaction is undone)', async () => {
+      const unavailable = new InventoryDomainException(
+        InventoryErrorCodes.STOCK_UNAVAILABLE,
+      );
+      availabilityStore.adjust.mockRejectedValue(unavailable);
+      stockRepo.setOnHand.mockImplementation(
+        async (
+          _sku: string,
+          _onHand: number,
+          before?: (c: StockChange) => any,
+        ) => {
+          await before?.(change());
+        },
+      );
+
+      await expect(
+        service.adjustStock('sku_1', { totalStock: 40 }),
+      ).rejects.toBe(unavailable);
+      expect(availabilityStore.delete).not.toHaveBeenCalled();
+    });
+
+    it('passes on the repository errors: SKU not found, stock below the held units', async () => {
+      stockRepo.setOnHand.mockRejectedValue(
+        new InventoryDomainException(InventoryErrorCodes.SKU_NOT_FOUND),
+      );
 
       await expect(
         service.adjustStock('sku_unknown', { totalStock: 20 }),
-      ).rejects.toMatchObject({
-        code: InventoryErrorCodes.SKU_NOT_FOUND.code,
-      });
+      ).rejects.toMatchObject({ code: InventoryErrorCodes.SKU_NOT_FOUND.code });
     });
   });
 
   describe('exportInventoryCsv', () => {
     it('generates CSV with UTF-8 BOM, headers, and formatted inventory items', async () => {
-      prisma.sku.findMany.mockResolvedValue([fakeSkuRow]);
+      prisma.$queryRaw.mockResolvedValue([{ id: 'sku_1' }]);
 
       const csv = await service.exportInventoryCsv({ q: 'OXF' });
 
-      expect(prisma.sku.findMany).toHaveBeenCalled();
-      expect(csv.startsWith('\uFEFF')).toBe(true);
+      expect(csv.startsWith('﻿')).toBe(true);
       expect(csv).toContain('"Mã SKU","Tên sản phẩm","Tồn thực tế"');
       expect(csv).toContain('"OXF-M"');
       expect(csv).toContain('"Áo sơ mi Oxford"');
@@ -220,27 +274,23 @@ describe('AdminInventoryService', () => {
       expect(csv).toContain('"350000"'); // price
     });
 
-    it('filters out items based on status: OUT', async () => {
-      prisma.sku.findMany.mockResolvedValue([fakeSkuRow]); // available = 30 > 0
-
-      const csv = await service.exportInventoryCsv({
-        status: InventoryStockFilter.OUT,
-      });
-
-      expect(csv.startsWith('\uFEFF')).toBe(true);
-      const lines = csv.slice(1).trim().split('\r\n');
-      expect(lines).toHaveLength(1); // header only
-    });
-
     it('generates header only when no SKUs match', async () => {
-      prisma.sku.findMany.mockResolvedValue([]);
+      prisma.$queryRaw.mockResolvedValue([]);
 
       const csv = await service.exportInventoryCsv({});
 
-      expect(csv.startsWith('\uFEFF')).toBe(true);
       const lines = csv.slice(1).trim().split('\r\n');
       expect(lines).toHaveLength(1);
       expect(lines[0]).toContain('"Mã SKU"');
+    });
+
+    it('turns a product name that looks like a formula into plain text', async () => {
+      prisma.$queryRaw.mockResolvedValue([{ id: 'sku_1' }]);
+      prisma.sku.findMany.mockResolvedValue([
+        { ...fakeSkuRow, product: { id: 'prod_1', name: '=1+1' } },
+      ]);
+
+      expect(await service.exportInventoryCsv({})).toContain(`"'=1+1"`);
     });
   });
 });

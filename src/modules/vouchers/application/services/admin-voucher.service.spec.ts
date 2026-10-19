@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Prisma, VoucherType } from '@prisma/client';
 import { PrismaService, VoucherErrorCodes } from '@/core/index.js';
-import { VoucherStatus, VoucherDomainException } from '../../domain/index.js';
+import { VoucherStatus } from '../../domain/index.js';
 import { AdminVoucherService } from './admin-voucher.service.js';
 
 describe('AdminVoucherService', () => {
@@ -172,7 +172,109 @@ describe('AdminVoucherService', () => {
     });
   });
 
+  describe('createVoucher with settings the database would refuse', () => {
+    const base = {
+      code: 'BAD',
+      name: 'Bad',
+      type: VoucherType.FIXED_AMOUNT,
+      value: 50000,
+      totalLimit: 50,
+      startsAt: '2026-10-01T00:00:00Z',
+      endsAt: '2026-10-31T23:59:59Z',
+    };
+
+    it.each([
+      ['a percentage above 100', { type: VoucherType.PERCENTAGE, value: 150 }],
+      ['a cap on a fixed-amount voucher', { maxDiscount: 1000 }],
+      ['a per-user limit above the total', { perUserLimit: 51 }],
+      ['an end before the start', { endsAt: '2026-09-01T00:00:00Z' }],
+      ['an end that is not a date', { endsAt: 'abc' }],
+    ])('answers 400 (not a database error) for %s', async (_name, change) => {
+      await expect(
+        service.createVoucher({ ...base, ...change }),
+      ).rejects.toMatchObject({ code: VoucherErrorCodes.INVALID_RULES.code });
+      expect(prisma.voucher.create).not.toHaveBeenCalled();
+    });
+
+    it('answers "code already exists" when the unique index stops a concurrent twin', async () => {
+      prisma.voucher.findUnique.mockResolvedValue(null);
+      prisma.voucher.create.mockRejectedValue(
+        new Prisma.PrismaClientKnownRequestError('duplicate', {
+          code: 'P2002',
+          clientVersion: 'test',
+        }),
+      );
+
+      await expect(service.createVoucher(base)).rejects.toMatchObject({
+        code: VoucherErrorCodes.CODE_ALREADY_EXISTS.code,
+      });
+    });
+  });
+
+  describe('updateVoucher', () => {
+    it('checks the voucher as it will be after the change', async () => {
+      // Stored: FIXED_AMOUNT. Changing only the type to PERCENTAGE leaves value 20000 (above 100).
+      prisma.voucher.findUnique.mockResolvedValue(fakeVoucherRow);
+
+      await expect(
+        service.updateVoucher('vouch_123', { type: VoucherType.PERCENTAGE }),
+      ).rejects.toMatchObject({ code: VoucherErrorCodes.INVALID_RULES.code });
+      expect(prisma.voucher.update).not.toHaveBeenCalled();
+    });
+
+    it('refuses a start that moves past the stored end', async () => {
+      prisma.voucher.findUnique.mockResolvedValue(fakeVoucherRow);
+
+      await expect(
+        service.updateVoucher('vouch_123', {
+          startsAt: new Date(now.getTime() + 10 * 86400000).toISOString(),
+        }),
+      ).rejects.toMatchObject({ code: VoucherErrorCodes.INVALID_RULES.code });
+    });
+
+    it('saves a valid change and removes the cap when maxDiscount is null', async () => {
+      prisma.voucher.findUnique.mockResolvedValue({
+        ...fakeVoucherRow,
+        type: VoucherType.PERCENTAGE,
+        value: new Prisma.Decimal('10'),
+        maxDiscount: new Prisma.Decimal('50000'),
+      });
+      prisma.voucher.update.mockResolvedValue(fakeVoucherRow);
+
+      await service.updateVoucher('vouch_123', { maxDiscount: null });
+
+      expect(prisma.voucher.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ maxDiscount: null }),
+        }),
+      );
+    });
+
+    it('throws not found for an unknown voucher', async () => {
+      prisma.voucher.findUnique.mockResolvedValue(null);
+
+      await expect(
+        service.updateVoucher('unknown', { name: 'x' }),
+      ).rejects.toMatchObject({ code: VoucherErrorCodes.NOT_FOUND.code });
+    });
+  });
+
   describe('deleteVoucher', () => {
+    it('answers "has orders" when an order takes the voucher during the delete', async () => {
+      prisma.voucher.findUnique.mockResolvedValue(fakeVoucherRow);
+      prisma.order.count.mockResolvedValue(0);
+      prisma.voucher.delete.mockRejectedValue(
+        new Prisma.PrismaClientKnownRequestError('fk', {
+          code: 'P2003',
+          clientVersion: 'test',
+        }),
+      );
+
+      await expect(service.deleteVoucher('vouch_123')).rejects.toMatchObject({
+        code: VoucherErrorCodes.HAS_ORDERS.code,
+      });
+    });
+
     it('deletes voucher if never used in orders', async () => {
       prisma.voucher.findUnique.mockResolvedValue(fakeVoucherRow);
       prisma.order.count.mockResolvedValue(0);

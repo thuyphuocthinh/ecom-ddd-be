@@ -30,7 +30,7 @@ import {
   RateLimit,
   buildTTL,
   type ICurrentUser,
-  type PaginatedResult,
+  type CursorPage,
 } from '@/core/index.js';
 import {
   CancelOrderCommand,
@@ -159,10 +159,10 @@ export class OrderController {
   async list(
     @CurrentUser() user: ICurrentUser,
     @Query() query: ListOrdersQueryDto,
-  ): Promise<PaginatedResult<OrderSummaryResponseDto>> {
+  ): Promise<CursorPage<OrderSummaryResponseDto>> {
     const page = await this.queryBus.execute<
       ListOrdersQuery,
-      PaginatedResult<Order>
+      CursorPage<Order>
     >(
       new ListOrdersQuery(
         user.id,

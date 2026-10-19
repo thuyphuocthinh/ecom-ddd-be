@@ -6,19 +6,25 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
-  Max,
   MaxLength,
   Min,
 } from 'class-validator';
 
 import { NumberedPaginationQueryDto } from '@/core/index.js';
+import {
+  InventoryStockFilter,
+  type AdminInventoryFilter,
+  type AdminInventoryItem,
+  type AdminInventoryStats,
+  type AdminStockAdjustment,
+} from '../../application/admin-inventory.types.js';
 
-export enum InventoryStockFilter {
-  LOW = 'LOW',
-  OUT = 'OUT',
-}
+export { InventoryStockFilter };
 
-export class AdminListInventoryQueryDto extends NumberedPaginationQueryDto {
+export class AdminListInventoryQueryDto
+  extends NumberedPaginationQueryDto
+  implements AdminInventoryFilter
+{
   @ApiPropertyOptional({
     description: 'Filter by inventory status (LOW for <=10, OUT for 0)',
     enum: InventoryStockFilter,
@@ -37,7 +43,7 @@ export class AdminListInventoryQueryDto extends NumberedPaginationQueryDto {
   q?: string;
 }
 
-export class AdminAdjustStockDto {
+export class AdminAdjustStockDto implements AdminStockAdjustment {
   @ApiProperty({
     description:
       'New total physical stock on hand (must be >= currently reserved)',
@@ -51,7 +57,7 @@ export class AdminAdjustStockDto {
   totalStock: number;
 }
 
-export class AdminInventoryItemDto {
+export class AdminInventoryItemDto implements AdminInventoryItem {
   @ApiProperty({ description: 'SKU ID' })
   id: string;
 
@@ -79,7 +85,7 @@ export class AdminInventoryItemDto {
   price: number;
 }
 
-export class AdminInventoryStatsDto {
+export class AdminInventoryStatsDto implements AdminInventoryStats {
   @ApiProperty({ description: 'Total number of SKUs' })
   totalSkus: number;
 

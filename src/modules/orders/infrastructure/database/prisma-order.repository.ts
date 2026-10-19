@@ -1,11 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'crypto';
-import {
-  PrismaService,
-  toCursorPage,
-  type PaginatedResult,
-} from '@/core/index.js';
+import { PrismaService, toCursorPage, type CursorPage } from '@/core/index.js';
 import {
   ALL_ORDER_STATUSES,
   Order,
@@ -59,7 +55,7 @@ export class PrismaOrderRepository implements IOrderRepository {
     limit: number,
     cursor?: string,
     filters: OrderListFilters = {},
-  ): Promise<PaginatedResult<Order> | null> {
+  ): Promise<CursorPage<Order> | null> {
     if (cursor !== undefined) {
       // A cursor that is not an order of this user is refused, so it can never be used to probe
       const own = await this.prisma.order.findFirst({

@@ -2,6 +2,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
   IsBoolean,
+  IsDateString,
   IsEnum,
   IsInt,
   IsNotEmpty,
@@ -9,15 +10,24 @@ import {
   IsOptional,
   IsString,
   Matches,
-  Max,
   MaxLength,
   Min,
 } from 'class-validator';
 import { NumberedPaginationQueryDto } from '@/core/index.js';
 import { VoucherType } from '@prisma/client';
 import { VoucherStatus } from '../../domain/index.js';
+import type {
+  AdminVoucherChanges,
+  AdminVoucherFilter,
+  AdminVoucherInput,
+  AdminVoucherKpis,
+  AdminVoucherView,
+} from '../../application/admin-voucher.types.js';
 
-export class AdminListVouchersQueryDto extends NumberedPaginationQueryDto {
+export class AdminListVouchersQueryDto
+  extends NumberedPaginationQueryDto
+  implements AdminVoucherFilter
+{
   @ApiPropertyOptional({
     enum: VoucherStatus,
     description:
@@ -45,7 +55,7 @@ export class AdminListVouchersQueryDto extends NumberedPaginationQueryDto {
   q?: string;
 }
 
-export class AdminCreateVoucherDto {
+export class AdminCreateVoucherDto implements AdminVoucherInput {
   @ApiProperty({
     description: 'Voucher uppercase code (3-20 uppercase alphanumeric)',
     example: 'SUMMER2026',
@@ -136,7 +146,7 @@ export class AdminCreateVoucherDto {
     example: '2026-10-01T00:00:00Z',
   })
   @IsNotEmpty()
-  @IsString()
+  @IsDateString()
   startsAt: string;
 
   @ApiProperty({
@@ -144,7 +154,7 @@ export class AdminCreateVoucherDto {
     example: '2026-10-31T23:59:59Z',
   })
   @IsNotEmpty()
-  @IsString()
+  @IsDateString()
   endsAt: string;
 
   @ApiPropertyOptional({
@@ -156,7 +166,7 @@ export class AdminCreateVoucherDto {
   active?: boolean;
 }
 
-export class AdminUpdateVoucherDto {
+export class AdminUpdateVoucherDto implements AdminVoucherChanges {
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
@@ -175,12 +185,16 @@ export class AdminUpdateVoucherDto {
   @Min(1)
   value?: number;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({
+    type: Number,
+    nullable: true,
+    description: 'Send null to remove the cap',
+  })
   @IsOptional()
   @Type(() => Number)
   @IsNumber()
   @Min(1)
-  maxDiscount?: number;
+  maxDiscount?: number | null;
 
   @ApiPropertyOptional()
   @IsOptional()
@@ -203,14 +217,14 @@ export class AdminUpdateVoucherDto {
   @Min(1)
   perUserLimit?: number;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({ description: 'Start date time (ISO 8601 string)' })
   @IsOptional()
-  @IsString()
+  @IsDateString()
   startsAt?: string;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({ description: 'End date time (ISO 8601 string)' })
   @IsOptional()
-  @IsString()
+  @IsDateString()
   endsAt?: string;
 
   @ApiPropertyOptional()
@@ -226,7 +240,7 @@ export class AdminUpdateVoucherStatusDto {
   active: boolean;
 }
 
-export class AdminVoucherResponseDto {
+export class AdminVoucherResponseDto implements AdminVoucherView {
   @ApiProperty()
   id: string;
 
@@ -273,7 +287,7 @@ export class AdminVoucherResponseDto {
   createdAt: string;
 }
 
-export class AdminVoucherKpisDto {
+export class AdminVoucherKpisDto implements AdminVoucherKpis {
   @ApiProperty({ description: 'Number of currently active vouchers' })
   activeCount: number;
 

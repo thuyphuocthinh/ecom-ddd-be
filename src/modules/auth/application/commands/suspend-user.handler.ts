@@ -46,7 +46,8 @@ export class SuspendUserHandler implements ICommandHandler<SuspendUserCommand> {
   async execute(command: SuspendUserCommand): Promise<void> {
     const target = await this.userRepo.findById(command.userId);
     if (!target) throw new UserDomainException(UserErrorCodes.USER_NOT_FOUND);
-    // An administrator can lock out neither another one nor themselves: lower the role first
+    // An administrator can lock out neither another one nor themselves (to suspend one, lower the
+    // role in the database first: the API does not lower an administrator's role)
     if (target.role === UserRole.ADMIN) {
       throw new AuthDomainException(AuthErrorCodes.ADMIN_CANNOT_BE_SUSPENDED);
     }
