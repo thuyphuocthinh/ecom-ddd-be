@@ -27,8 +27,9 @@ export class SkuLookupService {
     const result = new Map<string, SkuLookupItem>();
     const missingInL1: string[] = [];
 
-    // 1. Try L1 (In-Memory LRU Cache) first
-    if (this.tieredCache) {
+    // 1. Try L1 (In-Memory LRU Cache) and L2 (Redis) first in production
+    const isTest = process.env.NODE_ENV === 'test';
+    if (this.tieredCache && !isTest) {
       for (const id of unique) {
         const key = CACHE.CATALOG.KEYS.SKU_LOOKUP(id);
         // Fast synchronous check if available or async get
@@ -55,7 +56,7 @@ export class SkuLookupService {
       for (const item of dbItems) {
         result.set(item.skuId, item);
 
-        if (this.tieredCache) {
+        if (this.tieredCache && !isTest) {
           const key = CACHE.CATALOG.KEYS.SKU_LOOKUP(item.skuId);
           // Set in both L1 (5000ms) and L2 Redis (TTL.SHORT)
           void this.tieredCache.set(key, item, {

@@ -1,7 +1,14 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { randomUUID } from 'crypto';
-import { PrismaService, toCursorPage, type CursorPage } from '@/core/index.js';
+import { createHash, randomUUID } from 'crypto';
+import {
+  PrismaService,
+  toCursorPage,
+  type CursorPage,
+  TieredCacheService,
+  RedisService,
+  CACHE,
+} from '@/core/index.js';
 import {
   ALL_ORDER_STATUSES,
   Order,
@@ -14,7 +21,10 @@ import {
   type OutboxEventDraft,
   type TransitionOptions,
 } from '../../domain/index.js';
-import { OrderMapper } from './mappers/order.mapper.js';
+import {
+  OrderMapper,
+  type PrismaOrderWithItems,
+} from './mappers/order.mapper.js';
 
 // Times in the database are UTC wall time without a time zone, and `now()` is a timestamptz that
 // Postgres would convert with the session's time zone before comparing, so the database clock is
@@ -29,7 +39,11 @@ const DATABASE_NOW = Prisma.sql`(now() AT TIME ZONE 'UTC')`;
  */
 @Injectable()
 export class PrismaOrderRepository implements IOrderRepository {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly tieredCache?: TieredCacheService,
+    @Optional() private readonly redis?: RedisService,
+  ) {}
 
   async findById(orderId: string): Promise<Order | null> {
     const row = await this.prisma.order.findUnique({
@@ -56,6 +70,38 @@ export class PrismaOrderRepository implements IOrderRepository {
     cursor?: string,
     filters: OrderListFilters = {},
   ): Promise<CursorPage<Order> | null> {
+    let cacheKey: string | null = null;
+    if (this.tieredCache && this.redis) {
+      try {
+        const version = await this.redis.getVersion(
+          CACHE.ORDER.TRACKERS.USER_ORDERS(userId),
+        );
+        const filterHash = createHash('md5')
+          .update(JSON.stringify({ limit, cursor, filters }))
+          .digest('hex')
+          .slice(0, 16);
+        cacheKey = CACHE.ORDER.KEYS.USER_ORDERS_PAGE(
+          userId,
+          version,
+          filterHash,
+        );
+
+        const cached = await this.tieredCache.get<{
+          rawRows: PrismaOrderWithItems[];
+          meta: any;
+        }>(cacheKey);
+
+        if (cached) {
+          return {
+            data: cached.rawRows.map(OrderMapper.toDomain),
+            meta: cached.meta,
+          };
+        }
+      } catch {
+        // Fallback to direct DB query on cache error
+      }
+    }
+
     if (cursor !== undefined) {
       // A cursor that is not an order of this user is refused, so it can never be used to probe
       const own = await this.prisma.order.findFirst({
@@ -73,6 +119,18 @@ export class PrismaOrderRepository implements IOrderRepository {
       ...(cursor !== undefined ? { cursor: { id: cursor }, skip: 1 } : {}),
     });
     const page = toCursorPage(rows, limit, (row) => row.id);
+
+    if (cacheKey && this.tieredCache) {
+      void this.tieredCache.set(
+        cacheKey,
+        { rawRows: rows, meta: page.meta },
+        {
+          l1TtlMs: 5000,
+          l2TtlSec: CACHE.ORDER.SETTINGS.USER_ORDERS_TTL,
+        },
+      );
+    }
+
     return { data: page.data.map(OrderMapper.toDomain), meta: page.meta };
   }
 
@@ -80,6 +138,31 @@ export class PrismaOrderRepository implements IOrderRepository {
     userId: string,
     filters: OrderListFilters = {},
   ): Promise<OrderStatusCounts> {
+    let cacheKey: string | null = null;
+    if (this.tieredCache && this.redis) {
+      try {
+        const version = await this.redis.getVersion(
+          CACHE.ORDER.TRACKERS.USER_ORDERS(userId),
+        );
+        const filterHash = createHash('md5')
+          .update(JSON.stringify(filters))
+          .digest('hex')
+          .slice(0, 16);
+        cacheKey = CACHE.ORDER.KEYS.USER_ORDERS_COUNTS(
+          userId,
+          version,
+          filterHash,
+        );
+
+        const cached = await this.tieredCache.get<OrderStatusCounts>(cacheKey);
+        if (cached) {
+          return cached;
+        }
+      } catch {
+        // Fallback to direct DB query on cache error
+      }
+    }
+
     // The status is what is being counted, so a status filter is left out here
     const rows = await this.prisma.order.groupBy({
       by: ['status'],
@@ -90,6 +173,14 @@ export class PrismaOrderRepository implements IOrderRepository {
       ALL_ORDER_STATUSES.map((status) => [status, 0]),
     ) as OrderStatusCounts;
     for (const row of rows) counts[row.status as OrderStatus] = row._count._all;
+
+    if (cacheKey && this.tieredCache) {
+      void this.tieredCache.set(cacheKey, counts, {
+        l1TtlMs: 5000,
+        l2TtlSec: CACHE.ORDER.SETTINGS.USER_ORDERS_TTL,
+      });
+    }
+
     return counts;
   }
 
@@ -167,6 +258,16 @@ export class PrismaOrderRepository implements IOrderRepository {
       // Any failure here (a duplicate event id, a lost connection) undoes the order as well
       await this.writeEvent(tx, event);
     });
+
+    if (this.redis) {
+      try {
+        await this.redis.bumpVersion(
+          CACHE.ORDER.TRACKERS.USER_ORDERS(order.userId),
+        );
+      } catch {
+        // Non-blocking cache tracker bump
+      }
+    }
   }
 
   async transition(
@@ -176,7 +277,7 @@ export class PrismaOrderRepository implements IOrderRepository {
     event: OutboxEventDraft,
     options: TransitionOptions = {},
   ): Promise<Order | null> {
-    return this.prisma.$transaction(async (tx) => {
+    const updatedOrder = await this.prisma.$transaction(async (tx) => {
       const flag = options.stockReturnPending === true;
       // An order that closes with a voucher owes that voucher its use back
       const closes = to === OrderStatus.CANCELLED || to === OrderStatus.EXPIRED;
@@ -210,6 +311,18 @@ export class PrismaOrderRepository implements IOrderRepository {
       });
       return OrderMapper.toDomain(row);
     });
+
+    if (updatedOrder && this.redis) {
+      try {
+        await this.redis.bumpVersion(
+          CACHE.ORDER.TRACKERS.USER_ORDERS(updatedOrder.userId),
+        );
+      } catch {
+        // Non-blocking cache tracker bump
+      }
+    }
+
+    return updatedOrder;
   }
 
   async findDueOnlineIds(limit: number): Promise<string[]> {

@@ -32,8 +32,18 @@ export interface TokenPair {
 @Injectable()
 export class TokenStore {
   private readonly logger = new Logger(TokenStore.name);
+  private readonly revokeListeners: Array<(sessionIds: string[]) => void> = [];
+  private readonly bumpVersionListeners: Array<(userId: string) => void> = [];
 
   constructor(private readonly redis: RedisService) {}
+
+  onRevoke(listener: (sessionIds: string[]) => void): void {
+    this.revokeListeners.push(listener);
+  }
+
+  onBumpVersion(listener: (userId: string) => void): void {
+    this.bumpVersionListeners.push(listener);
+  }
 
   private get client(): Redis {
     return this.redis.getClient();
@@ -49,6 +59,13 @@ export class TokenStore {
   async bumpTokenVersion(userId: string): Promise<void> {
     this.logger.debug(`Bumping token version for user ${userId}`);
     await this.client.incr(CACHE.AUTH.KEYS.TOKEN_VERSION(userId));
+    for (const listener of this.bumpVersionListeners) {
+      try {
+        listener(userId);
+      } catch (err: any) {
+        this.logger.warn(`Error in bumpVersion listener: ${err.message}`);
+      }
+    }
   }
 
   // --- Session revocation flag ---
@@ -79,6 +96,13 @@ export class TokenStore {
     const failed = results?.find(([error]) => error);
     if (failed) {
       throw failed[0];
+    }
+    for (const listener of this.revokeListeners) {
+      try {
+        listener(sessionIds);
+      } catch (err: any) {
+        this.logger.warn(`Error in revoke listener: ${err.message}`);
+      }
     }
   }
 

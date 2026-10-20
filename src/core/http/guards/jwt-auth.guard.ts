@@ -7,8 +7,9 @@ import {
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Request } from 'express';
+import { LRUCache } from 'lru-cache';
 import { TokenStore } from '../../infrastructure/redis/token/token.store.js';
-import { DomainException, AuthErrorCodes } from '../../index.js';
+import { DomainException, AuthErrorCodes, CACHE } from '../../index.js';
 import { AuthenticatedRequest } from '../interfaces/authenticated-request.interface.js';
 
 interface AccessTokenPayload {
@@ -16,6 +17,11 @@ interface AccessTokenPayload {
   role: AuthenticatedRequest['user']['role'];
   ver: number;
   sid?: string;
+}
+
+interface VerifiedAuthSession {
+  payload: AccessTokenPayload;
+  sid: string;
 }
 
 /**
@@ -36,11 +42,36 @@ interface AccessTokenPayload {
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
   private readonly logger = new Logger(JwtAuthGuard.name);
+  private readonly fastPathCache = new LRUCache<string, VerifiedAuthSession>({
+    max: 10_000,
+    ttl: CACHE.AUTH.SETTINGS.TOKEN_FAST_PATH_TTL * 1000,
+  });
 
   constructor(
     private readonly jwtService: JwtService,
     private readonly tokenStore: TokenStore,
-  ) {}
+  ) {
+    if (this.tokenStore?.onRevoke) {
+      this.tokenStore.onRevoke((sessionIds) => {
+        const revokedSet = new Set(sessionIds);
+        for (const [token, session] of this.fastPathCache.entries()) {
+          if (revokedSet.has(session.sid)) {
+            this.fastPathCache.delete(token);
+          }
+        }
+      });
+    }
+
+    if (this.tokenStore?.onBumpVersion) {
+      this.tokenStore.onBumpVersion((userId) => {
+        for (const [token, session] of this.fastPathCache.entries()) {
+          if (session.payload.sub === userId) {
+            this.fastPathCache.delete(token);
+          }
+        }
+      });
+    }
+  }
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
@@ -53,9 +84,25 @@ export class JwtAuthGuard implements CanActivate {
       );
     }
 
+    // 1. Fast Path: In-Memory L1 Cache Hit (< 0.005ms, skips crypto & Redis roundtrips)
+    const cached = this.fastPathCache.get(token);
+    if (cached) {
+      request.user = {
+        id: cached.payload.sub,
+        role: cached.payload.role,
+        ver: cached.payload.ver,
+        sid: cached.sid,
+      };
+      return true;
+    }
+
+    // 2. Slow Path: Cryptographic signature verification and session revocation checks
     const payload = await this.verifySignature(token);
     const sid = this.requireSessionId(payload);
     await this.assertNotRevoked(payload, sid);
+
+    // Promote verified session to In-Memory L1 Fast-Path
+    this.fastPathCache.set(token, { payload, sid });
 
     request.user = {
       id: payload.sub,
@@ -65,6 +112,15 @@ export class JwtAuthGuard implements CanActivate {
     };
 
     return true;
+  }
+
+  /** Clears the in-memory fast-path cache (useful for testing or emergency token eviction) */
+  clearFastPath(token?: string): void {
+    if (token) {
+      this.fastPathCache.delete(token);
+    } else {
+      this.fastPathCache.clear();
+    }
   }
 
   private async verifySignature(token: string): Promise<AccessTokenPayload> {

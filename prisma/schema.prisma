@@ -369,6 +369,7 @@ model Order {
 
   @@unique([userId, idempotencyKey])
   @@index([userId, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([userId, status])
   @@index([status, expiresAt])
 }
 

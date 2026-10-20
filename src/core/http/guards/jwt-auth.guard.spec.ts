@@ -159,4 +159,37 @@ describe('JwtAuthGuard', () => {
       expect(req.user).toBeUndefined();
     });
   });
+
+  describe('AC-1: Fast-Path In-Memory Cache (Event-Loop Offloading)', () => {
+    it('skips jwtService.verifyAsync and Redis calls on repeated requests with same token', async () => {
+      const ctx1 = makeContext(bearer);
+      const ok1 = await guard.canActivate(ctx1);
+      expect(ok1).toBe(true);
+      expect(jwtService.verifyAsync).toHaveBeenCalledTimes(1);
+      expect(tokenStore.isSessionRevoked).toHaveBeenCalledTimes(1);
+      expect(tokenStore.getTokenVersion).toHaveBeenCalledTimes(1);
+
+      // 2nd request with exact same token: must hit L1 Fast Path in memory!
+      const ctx2 = makeContext(bearer);
+      const ok2 = await guard.canActivate(ctx2);
+      expect(ok2).toBe(true);
+
+      // Verify counts DID NOT INCREASE (0 crypto calls, 0 Redis calls!)
+      expect(jwtService.verifyAsync).toHaveBeenCalledTimes(1);
+      expect(tokenStore.isSessionRevoked).toHaveBeenCalledTimes(1);
+      expect(tokenStore.getTokenVersion).toHaveBeenCalledTimes(1);
+    });
+
+    it('clearFastPath clears cached session and forces full verification on next request', async () => {
+      await guard.canActivate(makeContext(bearer));
+      expect(jwtService.verifyAsync).toHaveBeenCalledTimes(1);
+
+      // Clear cache
+      guard.clearFastPath();
+
+      // Next request must re-verify
+      await guard.canActivate(makeContext(bearer));
+      expect(jwtService.verifyAsync).toHaveBeenCalledTimes(2);
+    });
+  });
 });

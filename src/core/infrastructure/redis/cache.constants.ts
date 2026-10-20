@@ -85,8 +85,11 @@ export const CACHE = {
 
       OTP_SENDS_WINDOW: buildTTL('HOUR', 1),
       PENDING_SIGNUP_TTL: buildTTL('MINUTE', 30), // how long a not-yet-verified registration is kept
+      TOKEN_FAST_PATH_TTL: buildTTL('SECOND', 10), // In-memory fast path verification window
     },
     KEYS: {
+      TOKEN_FAST_PATH: (tokenHash: string) =>
+        `${GLOBAL_PREFIX}:${GLOBAL_VER}:auth:${CACHE.AUTH._VER}:fast_path:${tokenHash}`,
       // Flag set when a session is revoked so its still-valid access tokens are refused at once
       SESSION_REVOKED: (sessionId: string) =>
         `${GLOBAL_PREFIX}:${GLOBAL_VER}:auth:${CACHE.AUTH._VER}:session_revoked:${sessionId}`,
@@ -185,10 +188,33 @@ export const CACHE = {
     _VER: 'v1',
     SETTINGS: {
       PLACED_TTL: buildTTL('DAY', 7),
+      USER_ORDERS_TTL: buildTTL('SECOND', 10), // Short TTL for user's order lists & status counts
+    },
+    TRACKERS: {
+      USER_ORDERS: (userId: string) =>
+        `${GLOBAL_PREFIX}:${GLOBAL_VER}:order:${CACHE.ORDER._VER}:tracker:user:${userId}`,
     },
     KEYS: {
       PLACED: (orderId: string) =>
         `${GLOBAL_PREFIX}:${GLOBAL_VER}:order:v1:placed:${orderId}`,
+      USER_ORDERS_PAGE: (userId: string, version: number, filterHash: string) =>
+        `${GLOBAL_PREFIX}:${GLOBAL_VER}:order:${CACHE.ORDER._VER}:user:${userId}:v${version}:page:${filterHash}`,
+      USER_ORDERS_COUNTS: (
+        userId: string,
+        version: number,
+        filterHash: string,
+      ) =>
+        `${GLOBAL_PREFIX}:${GLOBAL_VER}:order:${CACHE.ORDER._VER}:user:${userId}:v${version}:counts:${filterHash}`,
+    },
+  },
+  USER: {
+    _VER: 'v1',
+    SETTINGS: {
+      PROFILE_TTL: buildTTL('SECOND', 30), // Short TTL for user profile /me
+    },
+    KEYS: {
+      PROFILE: (userId: string) =>
+        `${GLOBAL_PREFIX}:${GLOBAL_VER}:user:${CACHE.USER._VER}:profile:${userId}`,
     },
   },
 } as const;
