@@ -13,6 +13,19 @@ export type ProductSort = (typeof PRODUCT_SORTS)[number];
  */
 export const MAX_RESULT_WINDOW = 1000;
 
+/**
+ * Whether the page after `page` can be read: there are rows past this page AND that next page still
+ * ends inside the window (`page * limit` may not pass `MAX_RESULT_WINDOW`). Saying `hasMore` for a
+ * next page the search then refuses (400) sends a client into an error it could not have avoided.
+ */
+export function hasReadableNextPage(
+  page: number,
+  limit: number,
+  total: number,
+): boolean {
+  return page * limit < total && (page + 1) * limit <= MAX_RESULT_WINDOW;
+}
+
 /** The count of a search stops one row past the window, so it never counts a huge set in full. */
 export const COUNT_CEILING = MAX_RESULT_WINDOW + 1;
 

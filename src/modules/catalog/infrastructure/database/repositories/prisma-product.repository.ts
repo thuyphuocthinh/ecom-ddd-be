@@ -26,6 +26,7 @@ import {
 import {
   COUNT_CEILING,
   MAX_RESULT_WINDOW,
+  hasReadableNextPage,
   type CategoryProductCount,
   type ProductSearchFilters,
   type ProductSort,
@@ -494,6 +495,11 @@ export class PrismaProductRepository implements IProductRepository {
         total: Math.min(n, MAX_RESULT_WINDOW),
         totalCapped: n > MAX_RESULT_WINDOW,
       },
+    );
+    pagedResult.meta.hasMore = hasReadableNextPage(
+      page,
+      limit,
+      pagedResult.meta.total,
     );
 
     // 3. Cache the raw rows and pagination metadata
