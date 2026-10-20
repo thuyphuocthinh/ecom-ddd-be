@@ -17,8 +17,8 @@ const database = process.env.LOAD_DB ?? "ecom_load";
 const count = Number(process.env.USERS ?? 300);
 const container = process.env.PG_CONTAINER ?? "ecom_postgres";
 
-if (database === "ecom_db" || !/^[a-z0-9_]+$/.test(database)) {
-  console.error(`Refusing to write load users into "${database}". Use a copy: LOAD_DB=ecom_load`);
+if (!process.env.FORCE && (database === "ecom_db" || !/^[a-z0-9_]+$/.test(database))) {
+  console.error(`Refusing to write load users into "${database}". Use a copy: LOAD_DB=ecom_load (or FORCE=1)`);
   process.exit(1);
 }
 

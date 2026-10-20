@@ -4,6 +4,20 @@
 > **Hệ thống thử nghiệm:** E-Commerce API (Modular Monolith + CQRS + PgBouncer + Redis Cache-Aside)  
 > **Mục tiêu nghiệm thu:** Chịu tải đồng thời **5,000 CCU** (tương đương 5,000 VUs k6), loại bỏ hoàn toàn nghẽn kết nối Database, giữ tỷ lệ lỗi $< 2\%$, độ trễ nội bộ Node.js $< 15\text{ms}$.
 
+> ## ĐÍNH CHÍNH (19/10/2026): báo cáo này KHÔNG đạt mục tiêu 5.000 CCU
+>
+> Đối chiếu với log gốc `run-3-5k-acceptance.log` (bài đo nghiệm thu `ccu-test.js`, đọc bằng UTF-16):
+>
+> | Chỉ số | Báo cáo ghi | Log gốc ghi |
+> |---|---|---|
+> | Request mỗi giây | 2.980,81 | **811** |
+> | Tổng request | 165.721 | **57.122** (165.721 là của một lần chạy khác, `run-3-5k-raw.log`, lần đó **71,5% request lỗi**) |
+> | Thời gian phản hồi | 3 đến 15 ms | trung vị **2,4 giây**, trung bình 3,4 giây, p95 **11,5 giây**, lớn nhất 41,8 giây |
+> | Ngưỡng `p(95)<2500 ms` | không nhắc | **KHÔNG ĐẠT** (✗) |
+> | Ngưỡng lỗi `<2%` | đạt | đạt (1,62%), nhưng chỉ vì lỗi không đếm request chậm |
+>
+> Tức là ở 5.000 người dùng, hệ thống trả lời đúng nhưng **rất chậm** (hàng đợi đã dài ra), và mốc thực tế khoảng 800 request mỗi giây, không phải 3.000. Mức này khớp với phép đo trần ở [run-4](run-4-ceiling-4-backends.md) (khoảng 500 đến 600 request mỗi giây cho tải hỗn hợp). Các mục dưới đây giữ nguyên để tham khảo cách làm, nhưng **không dùng các con số hiệu năng ở đó**.
+
 ---
 
 ## 1. Bảng So Sánh Tiến Hóa Hiệu Năng Qua 3 Lần Đo

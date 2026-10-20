@@ -66,3 +66,7 @@ Báo cáo của k6 in `flash: created=` và `sold out=`: `created` không đư�
 Báo cáo cuối in từng endpoint (trung vị, p95, p99, lớn nhất). Cùng lúc nên nhìn CPU của Postgres (`docker stats ecom_postgres`) và của tiến trình backend: bên nào chạm trần trước là cổ chai. File `result-<profile>.json` chứa số liệu đầy đủ (không commit).
 
 `users.json` và `result-*.json` chứa token và bị git bỏ qua.
+
+## Thử 5.000 người dùng cùng lúc, tìm trần, đặt đơn và flash sale
+
+Bộ kịch bản mô hình 5.000 người online (đóng và mở), kiểm tra phần ghi và kiểm tra database sau khi chạy nằm trong [`ccu/`](ccu/README.md).
