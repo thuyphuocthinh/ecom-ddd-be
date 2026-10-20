@@ -21,6 +21,14 @@ export const paymentsConfig = registerAs('payments', () => ({
   ),
   // The key that signs the webhooks of the fake gateway.
   fakeWebhookSecret: process.env.PAYMENT_FAKE_WEBHOOK_SECRET ?? '',
+  // PayOS settings (used when gateway === 'payos')
+  payosClientId: process.env.PAYOS_CLIENT_ID ?? '',
+  payosApiKey: process.env.PAYOS_API_KEY ?? '',
+  payosChecksumKey: process.env.PAYOS_CHECKSUM_KEY ?? '',
+  payosReturnUrl:
+    process.env.PAYOS_RETURN_URL ?? 'http://localhost:3000/checkout/success',
+  payosCancelUrl:
+    process.env.PAYOS_CANCEL_URL ?? 'http://localhost:3000/checkout/cancel',
 }));
 
 export type PaymentsConfig = ConfigType<typeof paymentsConfig>;

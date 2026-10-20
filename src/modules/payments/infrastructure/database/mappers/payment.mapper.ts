@@ -13,6 +13,7 @@ export class PaymentMapper {
       amount: Number(row.amount),
       paidAmount: row.paidAmount === null ? null : Number(row.paidAmount),
       providerRef: row.providerRef,
+      qrCode: row.qrCode,
       payUrl: row.payUrl,
       expiresAt: row.expiresAt,
       createdAt: row.createdAt,

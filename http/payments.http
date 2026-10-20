@@ -7,7 +7,7 @@
 #
 # Luồng:
 #   1. Bắt đầu trả (request 2): đơn sang PAYMENT_PROCESSING, hàng được giữ thêm PAYMENT_WINDOW_MINUTES (15 phút),
-#      server trả `payUrl` dạng /dev/fake-gateway/charges/<mã>. Cùng Idempotency-Key gửi lại thì KHÔNG tạo
+#      server trả `qrCode` (chuỗi để FE vẽ QR) và `payUrl` dạng /dev/fake-gateway/charges/<mã>. Cùng Idempotency-Key gửi lại thì KHÔNG tạo
 #      giao dịch mới: 200 + Idempotency-Replayed: true, đúng payment cũ (đổi key = một lần thử mới).
 #   2. Đóng vai cổng: request 4 ("khách đã trả") → đơn CONFIRMED; hoặc request 5 ("trả lỗi") → payment FAILED,
 #      đơn về PENDING để thử lại (tối đa 3 lần thử mỗi đơn, mỗi lần dùng một Idempotency-Key mới).
@@ -26,7 +26,7 @@
 # trả được lúc này (không còn PENDING), PAY-004 quá 3 lần thử, PAY-005 hết thời hạn hoặc hàng giữ đã mất,
 # PAY-006 cổng không dùng được (503, thử lại được), ORD-002 không thấy đơn (đơn người khác cũng trả y vậy).
 # Giới hạn: bắt đầu trả 10 lần/phút/user; xem 60 lần/phút/user; webhook 300 lần/phút/IP.
-# Phản hồi không bao giờ có mã giao dịch của cổng (providerRef) hay Idempotency-Key; `payUrl` chỉ có khi
+# Phản hồi không bao giờ có mã giao dịch của cổng (providerRef) hay Idempotency-Key; `qrCode` và `payUrl` chỉ có khi
 # payment còn INITIATED.
 # ─────────────────────────────────────────────────────────────────────────────
 
@@ -56,7 +56,7 @@ Content-Type: application/json
 }
 
 
-### 2. Bắt đầu trả tiền cho đơn ONLINE → 201, payment INITIATED, có payUrl; đơn PAYMENT_PROCESSING
+### 2. Bắt đầu trả tiền cho đơn ONLINE → 201, payment INITIATED, có qrCode và payUrl; đơn PAYMENT_PROCESSING
 # @name startPayment
 POST {{baseUrl}}/orders/{{orderId}}/payments
 Authorization: Bearer {{accessToken}}

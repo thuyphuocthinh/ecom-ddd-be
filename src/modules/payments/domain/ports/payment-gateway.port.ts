@@ -16,10 +16,12 @@ export interface IPaymentGateway {
   readonly name: string;
 
   /**
-   * Asks the gateway to create a charge the customer can pay. SAFE TO REPEAT: the same `paymentId`
-   * always gives the same charge (a second call does not create a second one). Rejects with
-   * `GatewayUnavailable` when the gateway cannot be reached (the caller may try again) and with
-   * `GatewayRejected` when it refuses the request itself.
+   * Asks the gateway to create a charge the customer can pay. Rejects with `GatewayUnavailable`
+   * when the gateway cannot be reached (the caller may try again) and with `GatewayRejected` when
+   * it refuses the request itself. Whether a repeat with the same `paymentId` gives the same charge
+   * depends on the gateway (`GatewayHarness.repeatGivesSameCharge` in the contract test). When it
+   * does not, the caller is what stops a second call (`StartPaymentHandler` never asks again once
+   * the payment has its charge) and the charge that was lost expires by itself at `expiresAt`.
    */
   createCharge(input: CreateChargeInput): Promise<ChargeResult>;
 
@@ -50,13 +52,17 @@ export interface CreateChargeInput {
   paymentId: string;
   orderId: string;
   amount: number;
+  /** When the time to pay runs out: a gateway that can, stops taking money for the charge then. */
+  expiresAt: Date;
 }
 
 export interface ChargeResult {
   /** The gateway's own id for the charge. */
   providerRef: string;
-  /** Where the customer goes to pay. */
-  payUrl: string;
+  /** The text the customer's banking app scans (VietQR). The frontend draws it as a QR code. */
+  qrCode: string;
+  /** A page of the gateway where the customer can pay instead, when the gateway has one. */
+  payUrl: string | null;
 }
 
 export type ChargeStatus = 'PENDING' | 'PAID' | 'FAILED';

@@ -241,6 +241,8 @@ export class FakePaymentGateway implements IPaymentGateway {
   private resultOf(charge: FakeCharge): ChargeResult {
     return {
       providerRef: charge.providerRef,
+      // Not a real VietQR: nothing scans it, the dev endpoints below `payUrl` stand in for the bank
+      qrCode: `FAKE-QR|${charge.providerRef}`,
       payUrl: `/dev/fake-gateway/charges/${charge.providerRef}`,
     };
   }

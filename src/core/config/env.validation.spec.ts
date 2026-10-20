@@ -496,6 +496,66 @@ describe('validateEnv', () => {
         }),
       ).toThrow(/PAYMENT_GATEWAY=fake/);
     });
+
+    it('accepts payos gateway with valid credentials, even in production', () => {
+      expect(() =>
+        validateEnv({
+          ...VALID,
+          NODE_ENV: 'production',
+          RABBITMQ_URL: 'amqp://u:p@broker:5672',
+          EMAIL_PROVIDER: 'smtp',
+          SMTP_HOST: 'smtp.example.com',
+          EMAIL_FROM: 'Ecom <no-reply@example.com>',
+          PAYMENT_GATEWAY: 'payos',
+          PAYOS_CLIENT_ID: 'client-id-123',
+          PAYOS_API_KEY: 'api-key-123',
+          PAYOS_CHECKSUM_KEY: 'checksum-key-123',
+          PAYOS_RETURN_URL: 'https://shop.example.com/checkout/success',
+          PAYOS_CANCEL_URL: 'https://shop.example.com/checkout/cancel',
+        }),
+      ).not.toThrow();
+    });
+
+    it('needs the return and cancel pages of PayOS in production, where localhost is no answer', () => {
+      const production = {
+        ...VALID,
+        NODE_ENV: 'production',
+        RABBITMQ_URL: 'amqp://u:p@broker:5672',
+        EMAIL_PROVIDER: 'smtp',
+        SMTP_HOST: 'smtp.example.com',
+        EMAIL_FROM: 'Ecom <no-reply@example.com>',
+        PAYMENT_GATEWAY: 'payos',
+        PAYOS_CLIENT_ID: 'client-id-123',
+        PAYOS_API_KEY: 'api-key-123',
+        PAYOS_CHECKSUM_KEY: 'checksum-key-123',
+      };
+      expect(() => validateEnv(production)).toThrow(/PAYOS_RETURN_URL/);
+      expect(() =>
+        validateEnv({
+          ...production,
+          PAYOS_RETURN_URL: 'https://shop.example.com/checkout/success',
+        }),
+      ).toThrow(/PAYOS_CANCEL_URL/);
+    });
+
+    it('needs PAYOS_CLIENT_ID, PAYOS_API_KEY, and PAYOS_CHECKSUM_KEY when PAYMENT_GATEWAY=payos', () => {
+      const basePayos = {
+        ...VALID,
+        PAYMENT_GATEWAY: 'payos',
+        PAYOS_CLIENT_ID: 'client-123',
+        PAYOS_API_KEY: 'key-123',
+        PAYOS_CHECKSUM_KEY: 'checksum-123',
+      };
+      expect(() =>
+        validateEnv({ ...basePayos, PAYOS_CLIENT_ID: undefined }),
+      ).toThrow(/PAYOS_CLIENT_ID/);
+      expect(() => validateEnv({ ...basePayos, PAYOS_API_KEY: '   ' })).toThrow(
+        /PAYOS_API_KEY/,
+      );
+      expect(() =>
+        validateEnv({ ...basePayos, PAYOS_CHECKSUM_KEY: '' }),
+      ).toThrow(/PAYOS_CHECKSUM_KEY/);
+    });
   });
 
   describe('Cloudinary (profile pictures)', () => {

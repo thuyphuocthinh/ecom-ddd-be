@@ -6,10 +6,12 @@ import {
   CACHE,
   DatabaseModule,
   JobQueueModule,
+  JwtAuthGuard,
   LockModule,
   PrismaService,
   RedisModule,
   RedisService,
+  RolesGuard,
 } from '@/core/index.js';
 import { CatalogMapper } from '../catalog/infrastructure/database/mappers/catalog.mapper.js';
 import { PrismaProductRepository } from '../catalog/infrastructure/database/repositories/prisma-product.repository.js';
@@ -135,7 +137,12 @@ describe('Starting a payment (Integration)', () => {
         },
         StartPaymentHandler,
       ],
-    }).compile();
+    })
+      .overrideGuard(JwtAuthGuard)
+      .useValue({ canActivate: () => true })
+      .overrideGuard(RolesGuard)
+      .useValue({ canActivate: () => true })
+      .compile();
     await module.init();
     prisma = module.get(PrismaService);
     redis = module.get(RedisService).getClient();
@@ -306,6 +313,7 @@ describe('Starting a payment (Integration)', () => {
         version: 1,
       });
       expect(payment.providerRef).toMatch(/^fake_/);
+      expect(payment.qrCode).toBe(`FAKE-QR|${payment.providerRef}`);
       expect(payment.payUrl).toBe(
         `/dev/fake-gateway/charges/${payment.providerRef}`,
       );
@@ -341,6 +349,7 @@ describe('Starting a payment (Integration)', () => {
         paymentId: payment.id,
         orderId: order.id,
         amount: 150000,
+        expiresAt: payment.expiresAt,
       });
     });
   });

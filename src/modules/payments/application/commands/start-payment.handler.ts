@@ -224,6 +224,7 @@ export class StartPaymentHandler implements ICommandHandler<
         paymentId: payment.id,
         orderId: payment.orderId,
         amount: payment.amount,
+        expiresAt: payment.expiresAt,
       });
     } catch (error) {
       if (
@@ -236,11 +237,7 @@ export class StartPaymentHandler implements ICommandHandler<
       throw error;
     }
 
-    await this.payments.attachCharge(
-      payment.id,
-      charge.providerRef,
-      charge.payUrl,
-    );
+    await this.payments.attachCharge(payment.id, charge);
     return (await this.payments.findById(payment.id)) ?? payment;
   }
 

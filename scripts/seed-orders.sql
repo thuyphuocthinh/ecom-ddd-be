@@ -160,7 +160,7 @@ FROM _lines l;
 
 -- Payments of the ONLINE orders. Order 5 had a failed try before the one that worked.
 INSERT INTO "Payment" ("id", "orderId", "idempotencyKey", "provider", "providerRef", "status", "amount", "paidAmount",
-                       "payUrl", "expiresAt", "version", "createdAt", "updatedAt")
+                       "qrCode", "payUrl", "expiresAt", "version", "createdAt", "updatedAt")
 SELECT md5('seed_pay_' || t.id || '_' || x.try)::uuid::text,
        t.id,
        'seed-pay-' || lpad(t.n::text, 2, '0') || '-' || x.try,
@@ -169,6 +169,7 @@ SELECT md5('seed_pay_' || t.id || '_' || x.try)::uuid::text,
        x.status::"PaymentStatus",
        tt.total,
        CASE WHEN x.status IN ('SUCCEEDED','REFUNDED') THEN tt.total END,
+       CASE WHEN x.status = 'INITIATED' THEN 'FAKE-QR|seed_ch_' || lpad(t.n::text, 2, '0') || '_' || x.try END,
        CASE WHEN x.status = 'INITIATED' THEN '/dev/fake-gateway/charges/seed_ch_' || lpad(t.n::text, 2, '0') || '_' || x.try END,
        t.created_at + interval '30 seconds' + interval '15 minutes',
        CASE WHEN x.status = 'INITIATED' THEN 1 ELSE 2 END,

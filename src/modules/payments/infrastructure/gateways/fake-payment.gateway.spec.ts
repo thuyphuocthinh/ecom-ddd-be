@@ -51,6 +51,7 @@ describe('FakePaymentGateway', () => {
     paymentId: randomUUID(),
     orderId: 'order-1',
     amount,
+    expiresAt: new Date(Date.now() + 15 * 60_000),
   });
 
   beforeEach(() => {
@@ -187,9 +188,11 @@ describe('FakePaymentGateway', () => {
       expect(() => gateway.noticeFor('nope', 'PAID')).toThrow(GatewayRejected);
     });
 
-    it('gives a payment link that the dev endpoints know', async () => {
-      const { providerRef, payUrl } = await gateway.createCharge(input());
+    it('gives a QR code, and a payment link that the dev endpoints know', async () => {
+      const { providerRef, qrCode, payUrl } =
+        await gateway.createCharge(input());
 
+      expect(qrCode).toBe(`FAKE-QR|${providerRef}`);
       expect(payUrl).toBe(`/dev/fake-gateway/charges/${providerRef}`);
     });
   });
@@ -295,6 +298,11 @@ describe('createPaymentGateway', () => {
     maintenanceIntervalSeconds: 60,
     webhookToleranceSeconds: 300,
     fakeWebhookSecret: SECRET,
+    payosClientId: '',
+    payosApiKey: '',
+    payosChecksumKey: '',
+    payosReturnUrl: 'http://localhost:3000/checkout/success',
+    payosCancelUrl: 'http://localhost:3000/checkout/cancel',
     ...overrides,
   });
 

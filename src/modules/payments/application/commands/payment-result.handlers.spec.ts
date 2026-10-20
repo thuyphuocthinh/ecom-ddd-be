@@ -70,6 +70,7 @@ const paymentOf = (overrides: Record<string, unknown> = {}) =>
     amount: 150000,
     paidAmount: 150000,
     providerRef: 'ref-1',
+    qrCode: 'qr-text',
     payUrl: 'https://pay',
     expiresAt: new Date(Date.now() + 60_000),
     createdAt: new Date('2026-10-12T10:00:00.000Z'),

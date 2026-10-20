@@ -19,7 +19,7 @@ const JOB_QUEUES = ['rabbitmq', 'inline'];
 // Which payment gateway is used. `fake` is a stand-in that runs inside the application; it never
 // moves real money, so it is for development and tests only. A real gateway is added here when
 // its adapter exists.
-const PAYMENT_GATEWAYS = ['fake'];
+const PAYMENT_GATEWAYS = ['fake', 'payos'];
 const DEV_ONLY_PAYMENT_GATEWAYS = ['fake'];
 const PAYMENT_SECRET_MIN_LENGTH = 16;
 // Where the built-in local RabbitMQ address may be used
@@ -301,6 +301,22 @@ function validatePayment(
       errors.push(
         `PAYMENT_FAKE_WEBHOOK_SECRET must be set to a string of at least ${PAYMENT_SECRET_MIN_LENGTH} characters when PAYMENT_GATEWAY=fake`,
       );
+    }
+  }
+
+  if (gateway === 'payos') {
+    const present = (name: string) =>
+      typeof config[name] === 'string' &&
+      (config[name] as string).trim() !== '';
+    const needed = ['PAYOS_CLIENT_ID', 'PAYOS_API_KEY', 'PAYOS_CHECKSUM_KEY'];
+    // The two pages the customer comes back to default to localhost, which is only right in development
+    if (config.NODE_ENV === 'production') {
+      needed.push('PAYOS_RETURN_URL', 'PAYOS_CANCEL_URL');
+    }
+    for (const name of needed) {
+      if (!present(name)) {
+        errors.push(`${name} must be set when PAYMENT_GATEWAY=payos`);
+      }
     }
   }
 }

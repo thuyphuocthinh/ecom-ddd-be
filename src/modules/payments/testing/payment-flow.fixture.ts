@@ -6,10 +6,12 @@ import {
   DatabaseModule,
   EVENT_BUS,
   JobQueueModule,
+  JwtAuthGuard,
   LockModule,
   PrismaService,
   RedisModule,
   RedisService,
+  RolesGuard,
 } from '@/core/index.js';
 import { CatalogMapper } from '../../catalog/infrastructure/database/mappers/catalog.mapper.js';
 import { PrismaProductRepository } from '../../catalog/infrastructure/database/repositories/prisma-product.repository.js';
@@ -158,7 +160,12 @@ export async function buildPaymentFlow(
       PaymentMaintenance,
       OrderStatusChangedListener,
     ],
-  }).compile();
+  })
+    .overrideGuard(JwtAuthGuard)
+    .useValue({ canActivate: () => true })
+    .overrideGuard(RolesGuard)
+    .useValue({ canActivate: () => true })
+    .compile();
   await module.init();
 
   const prisma = module.get(PrismaService);

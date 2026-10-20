@@ -38,7 +38,9 @@ export class Payment {
     public readonly paidAmount: number | null,
     /** The gateway's own id for the charge; null until the gateway has answered. */
     public readonly providerRef: string | null,
-    /** Where the customer pays; null until the gateway has answered. */
+    /** What the customer scans to pay (VietQR text); null until the gateway has answered. */
+    public readonly qrCode: string | null,
+    /** A page of the gateway to pay on instead of scanning; null when there is none. */
     public readonly payUrl: string | null,
     /** When the time to pay runs out. */
     public readonly expiresAt: Date,
@@ -100,6 +102,7 @@ export class Payment {
       null,
       null,
       null,
+      null,
       params.expiresAt,
       now,
       now,
@@ -117,6 +120,7 @@ export class Payment {
     amount: number;
     paidAmount: number | null;
     providerRef: string | null;
+    qrCode: string | null;
     payUrl: string | null;
     expiresAt: Date;
     createdAt: Date;
@@ -132,6 +136,7 @@ export class Payment {
       data.amount,
       data.paidAmount,
       data.providerRef,
+      data.qrCode,
       data.payUrl,
       data.expiresAt,
       data.createdAt,

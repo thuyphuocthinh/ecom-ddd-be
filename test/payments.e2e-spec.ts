@@ -260,6 +260,7 @@ describe('Payments (e2e)', () => {
         orderId,
         status: 'INITIATED',
         amount: 3990000,
+        qrCode: expect.stringMatching(/^FAKE-QR\|.+/),
         payUrl: expect.stringMatching(/^\/dev\/fake-gateway\/charges\/.+/),
       });
       expect(new Date(res.body.data.expiresAt).getTime()).toBeGreaterThan(
@@ -299,6 +300,7 @@ describe('Payments (e2e)', () => {
           'id',
           'orderId',
           'payUrl',
+          'qrCode',
           'status',
           'updatedAt',
         ].sort(),
@@ -596,6 +598,7 @@ describe('Payments (e2e)', () => {
       const listed = await listPayments(user, orderId).expect(200);
       expect(listed.body.data[0]).toMatchObject({
         status: 'SUCCEEDED',
+        qrCode: null,
         payUrl: null,
       });
     });
@@ -680,6 +683,7 @@ describe('Payments (e2e)', () => {
       const listed = await listPayments(user, orderId).expect(200);
       expect(listed.body.data[0]).toMatchObject({
         status: 'REFUNDED',
+        qrCode: null,
         payUrl: null,
       });
     });

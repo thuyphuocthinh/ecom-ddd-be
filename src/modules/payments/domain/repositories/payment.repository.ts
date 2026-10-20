@@ -1,6 +1,7 @@
 import type { OutboxEventDraft } from '../../../orders/domain/index.js';
 import type { Payment } from '../entities/payment.entity.js';
 import type { PaymentStatus } from '../payment-status.js';
+import type { ChargeResult } from '../ports/payment-gateway.port.js';
 
 /** Thrown by `create` when a payment with this id (or this order and key) already exists. */
 export class PaymentAlreadyExistsError extends Error {
@@ -62,11 +63,7 @@ export interface IPaymentRepository {
    * Records what the gateway answered to `createCharge`. Only while the payment is INITIATED and
    * has no charge yet; returns whether it did. Safe to repeat.
    */
-  attachCharge(
-    paymentId: string,
-    providerRef: string,
-    payUrl: string,
-  ): Promise<boolean>;
+  attachCharge(paymentId: string, charge: ChargeResult): Promise<boolean>;
 
   /**
    * Moves the payment to `to` and writes the event, in one transaction, only if it is still in one

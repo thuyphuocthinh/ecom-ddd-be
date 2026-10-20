@@ -30,6 +30,7 @@ import {
   PaymentInProgressError,
   PaymentStatus,
   derivePaymentId,
+  type ChargeResult,
   type IPaymentRepository,
 } from '../../domain/index.js';
 import { FakePaymentGateway } from '../../infrastructure/gateways/fake-payment.gateway.js';
@@ -86,6 +87,7 @@ const paymentOf = (overrides: Record<string, unknown> = {}) =>
     amount: 150000,
     paidAmount: null,
     providerRef: null,
+    qrCode: null,
     payUrl: null,
     expiresAt: HOLD_UNTIL,
     createdAt: new Date(),
@@ -121,7 +123,7 @@ const setup = (
       created.set(p.id, p);
     }),
     attachCharge: vi.fn(
-      async (id: string, providerRef: string, payUrl: string) => {
+      async (id: string, { providerRef, qrCode, payUrl }: ChargeResult) => {
         calls.push('payments.attachCharge');
         const p = created.get(id);
         if (p)
@@ -130,6 +132,7 @@ const setup = (
             paymentOf({
               ...p,
               providerRef,
+              qrCode,
               payUrl,
               id: p.id,
               amount: p.amount,
@@ -222,6 +225,7 @@ describe('StartPaymentHandler', () => {
       provider: 'fake',
     });
     expect(result.payment.providerRef).toMatch(/^fake_/);
+    expect(result.payment.qrCode).toMatch(/^FAKE-QR\|fake_/);
     expect(result.payment.payUrl).toContain('/dev/fake-gateway/charges/');
   });
 
@@ -239,6 +243,7 @@ describe('StartPaymentHandler', () => {
       paymentId: payment.id,
       orderId: ORDER_ID,
       amount: 199000.5,
+      expiresAt: HOLD_UNTIL,
     });
     const extend = s.commandBus.execute.mock.calls
       .map(([c]) => c)
@@ -390,6 +395,7 @@ describe('StartPaymentHandler', () => {
     it('gives back the payment that has its charge, and touches nothing else', async () => {
       const existing = paymentOf({
         providerRef: 'ref-1',
+        qrCode: 'qr-1',
         payUrl: 'https://pay/1',
       });
       const s = setup({ existing });
@@ -405,6 +411,7 @@ describe('StartPaymentHandler', () => {
     it('answers from the payment even when the order is not PENDING any more (it is being paid)', async () => {
       const existing = paymentOf({
         providerRef: 'ref-1',
+        qrCode: 'qr-1',
         payUrl: 'https://pay/1',
       });
       const s = setup({
@@ -454,6 +461,7 @@ describe('StartPaymentHandler', () => {
       const s = setup();
       const saved = paymentOf({
         providerRef: 'ref-1',
+        qrCode: 'qr-1',
         payUrl: 'https://pay/1',
       });
       s.payments.findById

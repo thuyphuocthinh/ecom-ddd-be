@@ -30,6 +30,18 @@ export interface GatewayHarness {
   replayWindow: boolean;
   /** Whether a charge can be paid for another amount than asked (a test of a wrong amount). */
   canPayOtherAmount: boolean;
+  /**
+   * Whether asking again for the same payment gives the same charge. False for a gateway that makes
+   * a new charge every time: then the caller must not ask twice (`StartPaymentHandler` does not)
+   * and the contract skips the test of a repeat. Leave it out for true.
+   */
+  repeatGivesSameCharge?: boolean;
+  /**
+   * Whether the gateway can send money back at all. False for a gateway with no refund (PayOS):
+   * every refund must then be refused with `GatewayRejected`, so the payment stays REFUND_PENDING
+   * for a person to pay back by hand. Leave it out for true.
+   */
+  canRefund?: boolean;
   /** Called after each test. */
   cleanup?(): Promise<void> | void;
 }
@@ -38,6 +50,7 @@ const charge = (amount = 3990000) => ({
   paymentId: randomUUID(),
   orderId: `order-${randomUUID()}`,
   amount,
+  expiresAt: new Date(Date.now() + 15 * 60_000),
 });
 
 /**
@@ -84,18 +97,29 @@ export function paymentGatewayContract(
     });
 
     describe('createCharge', () => {
-      it('gives the gateway reference and where the customer pays', async () => {
+      it('gives the gateway reference and the QR code the customer scans', async () => {
         const result = await gateway.createCharge(charge());
 
         expect(typeof result.providerRef).toBe('string');
         expect(result.providerRef.length).toBeGreaterThan(0);
         expect(result.providerRef.length).toBeLessThanOrEqual(100);
-        expect(typeof result.payUrl).toBe('string');
-        expect(result.payUrl.length).toBeGreaterThan(0);
-        expect(result.payUrl.length).toBeLessThanOrEqual(2000);
+        expect(typeof result.qrCode).toBe('string');
+        expect(result.qrCode.length).toBeGreaterThan(0);
+        expect(result.qrCode.length).toBeLessThanOrEqual(2000);
       });
 
-      it('is safe to repeat: the same payment is the same charge, with the same reference and link', async () => {
+      it('gives a page to pay on, or none (the link is only a way out)', async () => {
+        const { payUrl } = await gateway.createCharge(charge());
+
+        if (payUrl !== null) {
+          expect(typeof payUrl).toBe('string');
+          expect(payUrl.length).toBeGreaterThan(0);
+          expect(payUrl.length).toBeLessThanOrEqual(2000);
+        }
+      });
+
+      it('is safe to repeat: the same payment is the same charge, with the same reference and QR code', async (context) => {
+        if (harness.repeatGivesSameCharge === false) return context.skip();
         const input = charge();
 
         const first = await gateway.createCharge(input);
@@ -173,7 +197,8 @@ export function paymentGatewayContract(
     });
 
     describe('refund', () => {
-      it('gives a reference for the refund of a paid charge', async () => {
+      it('gives a reference for the refund of a paid charge', async (context) => {
+        if (harness.canRefund === false) return context.skip();
         const input = charge(150000);
         const { providerRef } = await gateway.createCharge(input);
         await harness.payCharge(providerRef);
@@ -188,7 +213,8 @@ export function paymentGatewayContract(
         expect(result.refundRef.length).toBeGreaterThan(0);
       });
 
-      it('is safe to repeat: the same payment is refunded once, whatever is asked after', async () => {
+      it('is safe to repeat: the same payment is refunded once, whatever is asked after', async (context) => {
+        if (harness.canRefund === false) return context.skip();
         const input = charge(150000);
         const { providerRef } = await gateway.createCharge(input);
         await harness.payCharge(providerRef);
@@ -205,6 +231,21 @@ export function paymentGatewayContract(
 
         expect(again).toEqual(first);
         expect(together).toEqual([first, first, first]);
+      });
+
+      it('a gateway that cannot refund refuses even a paid charge, with GatewayRejected', async (context) => {
+        if (harness.canRefund !== false) return context.skip();
+        const input = charge(150000);
+        const { providerRef } = await gateway.createCharge(input);
+        await harness.payCharge(providerRef);
+
+        await expect(
+          gateway.refund({
+            paymentId: input.paymentId,
+            providerRef,
+            amount: 150000,
+          }),
+        ).rejects.toBeInstanceOf(GatewayRejected);
       });
 
       it('refuses to refund a charge that was not paid, with GatewayRejected', async () => {

@@ -469,6 +469,7 @@ model Payment {
   status         PaymentStatus @default(INITIATED)
   amount         Decimal       @db.Decimal(12, 2)
   paidAmount     Decimal?      @db.Decimal(12, 2)
+  qrCode         String?       @db.VarChar(2000)
   payUrl         String?       @db.VarChar(2000)
   expiresAt      DateTime
   version        Int           @default(1)

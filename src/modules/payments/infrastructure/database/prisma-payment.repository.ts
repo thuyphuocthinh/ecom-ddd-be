@@ -6,6 +6,7 @@ import {
   Payment,
   PaymentAlreadyExistsError,
   PaymentInProgressError,
+  type ChargeResult,
   type IInboxStore,
   type InitiatedPayment,
   type IPaymentRepository,
@@ -74,6 +75,7 @@ export class PrismaPaymentRepository implements IPaymentRepository {
           version: payment.version,
           amount: payment.amount,
           paidAmount: payment.paidAmount,
+          qrCode: payment.qrCode,
           payUrl: payment.payUrl,
           expiresAt: payment.expiresAt,
           createdAt: payment.createdAt,
@@ -98,12 +100,12 @@ export class PrismaPaymentRepository implements IPaymentRepository {
 
   async attachCharge(
     paymentId: string,
-    providerRef: string,
-    payUrl: string,
+    { providerRef, qrCode, payUrl }: ChargeResult,
   ): Promise<boolean> {
     const changed = await this.prisma.$executeRaw`
       UPDATE "Payment"
-      SET "providerRef" = ${providerRef}, "payUrl" = ${payUrl}, "updatedAt" = ${DATABASE_NOW}
+      SET "providerRef" = ${providerRef}, "qrCode" = ${qrCode}, "payUrl" = ${payUrl},
+          "updatedAt" = ${DATABASE_NOW}
       WHERE "id" = ${paymentId} AND "status" = 'INITIATED' AND "providerRef" IS NULL`;
     return changed === 1;
   }

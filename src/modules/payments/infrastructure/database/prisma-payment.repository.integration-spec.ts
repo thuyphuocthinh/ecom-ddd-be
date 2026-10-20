@@ -231,20 +231,23 @@ describe('PrismaPaymentRepository (Integration)', () => {
   });
 
   describe('attachCharge', () => {
+    const charge = (n: number) => ({
+      providerRef: `ref-${n}`,
+      qrCode: `qr-${n}`,
+      payUrl: `https://pay/${n}`,
+    });
+
     it('stores what the gateway answered, once, while the payment is waiting and has no charge', async () => {
       const orderId = await makeOrder();
       const payment = await place(orderId);
 
-      expect(
-        await repo.attachCharge(payment.id, 'ref-1', 'https://pay/1'),
-      ).toBe(true);
-      expect(
-        await repo.attachCharge(payment.id, 'ref-2', 'https://pay/2'),
-      ).toBe(false);
+      expect(await repo.attachCharge(payment.id, charge(1))).toBe(true);
+      expect(await repo.attachCharge(payment.id, charge(2))).toBe(false);
 
       const read = await repo.findById(payment.id);
       expect(read).toMatchObject({
         providerRef: 'ref-1',
+        qrCode: 'qr-1',
         payUrl: 'https://pay/1',
       });
       expect(read?.hasCharge).toBe(true);
@@ -258,12 +261,8 @@ describe('PrismaPaymentRepository (Integration)', () => {
       const payment = await place(orderId);
       await repo.transition(payment.id, [INITIATED], FAILED, null);
 
-      expect(await repo.attachCharge(payment.id, 'ref-1', 'https://pay')).toBe(
-        false,
-      );
-      expect(
-        await repo.attachCharge(randomUUID(), 'ref-2', 'https://pay'),
-      ).toBe(false);
+      expect(await repo.attachCharge(payment.id, charge(1))).toBe(false);
+      expect(await repo.attachCharge(randomUUID(), charge(2))).toBe(false);
       expect((await repo.findById(payment.id))?.providerRef).toBeNull();
     });
 
@@ -273,7 +272,7 @@ describe('PrismaPaymentRepository (Integration)', () => {
 
       const results = await Promise.all(
         Array.from({ length: 5 }, (_, i) =>
-          repo.attachCharge(payment.id, `ref-${i}`, `https://pay/${i}`),
+          repo.attachCharge(payment.id, charge(i)),
         ),
       );
 

@@ -20,7 +20,15 @@ export class PaymentResponseDto {
     nullable: true,
     type: String,
     description:
-      'Where to pay. Only while the payment is INITIATED; null in every other state.',
+      'The VietQR text to draw as a QR code, which the customer scans with a banking app. Only while the payment is INITIATED; null in every other state.',
+  })
+  qrCode: string | null;
+
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    description:
+      'A page of the gateway to pay on instead of scanning, when it has one. Only while the payment is INITIATED; null in every other state.',
   })
   payUrl: string | null;
 

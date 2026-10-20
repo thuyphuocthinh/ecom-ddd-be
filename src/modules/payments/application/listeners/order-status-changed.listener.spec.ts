@@ -24,6 +24,7 @@ const paymentOf = (id: string, status: PaymentStatus) =>
     amount: 150000,
     paidAmount: status === PaymentStatus.SUCCEEDED ? 150000 : null,
     providerRef: `ref-${id}`,
+    qrCode: 'qr-text',
     payUrl: 'https://pay',
     expiresAt: new Date(Date.now() + 60_000),
     createdAt: new Date('2026-10-12T10:00:00.000Z'),

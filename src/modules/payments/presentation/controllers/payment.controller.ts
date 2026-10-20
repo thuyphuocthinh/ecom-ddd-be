@@ -62,7 +62,7 @@ export class PaymentController {
   @ApiOperation({
     summary: 'Start paying one of my online orders',
     description:
-      'The same Idempotency-Key for the same order always gives the same payment: sending the request again returns that payment with 200 and `Idempotency-Replayed: true`, and the customer is never charged twice. Send the customer to `payUrl`.',
+      'The same Idempotency-Key for the same order always gives the same payment: sending the request again returns that payment with 200 and `Idempotency-Replayed: true`, and the customer is never charged twice. Draw `qrCode` as a QR code for the customer to scan; `payUrl`, when there is one, is a page to pay on instead.',
   })
   @ApiParam({ name: 'orderId' })
   @ApiHeader({
