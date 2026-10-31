@@ -11,17 +11,20 @@ export class RedisService implements OnModuleDestroy {
   private readonly NULLABLE_SENTINEL = '__NULL_CACHE_SENTINEL__';
 
   constructor() {
-    this.redisClient = new Redis({
-      host: process.env.REDIS_HOST || 'localhost',
-      port: Number(process.env.REDIS_PORT) || 6379,
-      db: Number(process.env.REDIS_DB) || 0,
+    const redisOptions = {
       connectTimeout: 5000,
-      // Without this, a command on an already-open-but-unresponsive
-      // connection (Redis wedged, network black hole, ...) hangs forever
-      // instead of rejecting — every caller here awaits these commands
-      // directly, so that would hang the HTTP request itself.
       commandTimeout: 5000,
-    });
+    };
+    if (process.env.REDIS_URL) {
+      this.redisClient = new Redis(process.env.REDIS_URL, redisOptions);
+    } else {
+      this.redisClient = new Redis({
+        host: process.env.REDIS_HOST || '127.0.0.1',
+        port: Number(process.env.REDIS_PORT) || 6379,
+        db: Number(process.env.REDIS_DB) || 0,
+        ...redisOptions,
+      });
+    }
   }
 
   getClient(): Redis {
