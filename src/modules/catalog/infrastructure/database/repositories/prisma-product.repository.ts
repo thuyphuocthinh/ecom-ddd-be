@@ -5,6 +5,7 @@ import {
   IProductRepository,
   Product,
   CatalogDomainException,
+  productUpdatedEvent,
 } from '../../../domain/index.js';
 import {
   PrismaService,
@@ -128,6 +129,18 @@ export class PrismaProductRepository implements IProductRepository {
     // The cache stores the raw Prisma row (JSON-safe), never the domain
     // entity itself, so every read — cache hit or miss — maps it fresh.
     return cached ? CatalogMapper.toProductDomain(cached) : null;
+  }
+
+  async findByIds(ids: string[]): Promise<Product[]> {
+    if (ids.length === 0) return [];
+    const rows = await this.prisma.product.findMany({
+      where: { id: { in: ids } },
+      include: { skus: true },
+    });
+    const map = new Map(
+      rows.map((row) => [row.id, CatalogMapper.toProductDomain(row)]),
+    );
+    return ids.map((id) => map.get(id)).filter((p): p is Product => Boolean(p));
   }
 
   async findByIdOrSlug(identifier: string): Promise<Product | null> {
@@ -281,8 +294,16 @@ export class PrismaProductRepository implements IProductRepository {
         });
       }
 
-      // Lưu Outbox Pattern Event nếu có (VD: ProductCreatedEvent)
-      // Sẽ implement Outbox entity sau.
+      // Lưu Outbox Pattern Event để đồng bộ sang Elasticsearch qua RabbitMQ
+      const eventDraft = productUpdatedEvent(product.id);
+      await tx.outboxEvent.create({
+        data: {
+          id: eventDraft.id,
+          type: eventDraft.type,
+          aggregateId: eventDraft.aggregateId,
+          payload: eventDraft.payload as Prisma.InputJsonValue,
+        },
+      });
     });
 
     await this.redis.invalidateDetail(

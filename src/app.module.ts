@@ -24,6 +24,7 @@ import { JobQueueModule } from './core/infrastructure/messaging/jobs/job-queue.m
 import { EventBusModule } from './core/infrastructure/messaging/events/event-bus.module.js';
 import { EmailModule } from './core/infrastructure/email/email.module.js';
 import { ImageStorageModule } from './core/infrastructure/storage/image-storage.module.js';
+import { ElasticsearchModule } from './core/infrastructure/elasticsearch/elasticsearch.module.js';
 
 @Module({
   imports: [
@@ -46,6 +47,7 @@ import { ImageStorageModule } from './core/infrastructure/storage/image-storage.
     EventBusModule,
     EmailModule,
     ImageStorageModule,
+    ElasticsearchModule,
     UsersModule,
     AuthModule,
     CatalogModule,

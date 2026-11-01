@@ -7,3 +7,5 @@ export * from './exceptions/catalog.exception.js';
 export * from './events/product-created.event.js';
 export * from './repositories/catalog.repository.js';
 export * from './product-search.js';
+export * from './events/product-events.js';
+export * from './types/product-index.types.js';

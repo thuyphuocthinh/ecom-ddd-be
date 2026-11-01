@@ -1,5 +1,5 @@
 import { IQueryHandler, QueryHandler } from '@nestjs/cqrs';
-import { Inject } from '@nestjs/common';
+import { Inject, Logger, Optional } from '@nestjs/common';
 import {
   CatalogErrorCodes,
   toNumberedPage,
@@ -10,12 +10,14 @@ import {
   CatalogDomainException,
   MAX_RESULT_WINDOW,
   PRODUCT_SORTS,
+  hasReadableNextPage,
   type ICategoryRepository,
   type IProductRepository,
   type Product,
   type ProductSearchFilters,
 } from '../../domain/index.js';
 import { SearchProductsQuery } from './search-products.query.js';
+import { ElasticsearchCatalogService } from '../../infrastructure/elasticsearch/elasticsearch-catalog.service.js';
 
 /** One page of the public list, and which of its SKUs are in stock. */
 export interface ProductSearchResult {
@@ -38,11 +40,15 @@ export class SearchProductsHandler implements IQueryHandler<
   SearchProductsQuery,
   ProductSearchResult
 > {
+  private readonly logger = new Logger(SearchProductsHandler.name);
+
   constructor(
     @Inject('IProductRepository')
     private readonly productRepo: IProductRepository,
     @Inject('ICategoryRepository')
     private readonly categoryRepo: ICategoryRepository,
+    @Optional()
+    private readonly esCatalogService?: ElasticsearchCatalogService,
   ) {}
 
   async execute({
@@ -96,10 +102,92 @@ export class SearchProductsHandler implements IQueryHandler<
       inStock: options.inStock,
       onSale: options.onSale,
     };
-    const found =
-      page !== undefined
-        ? await this.productRepo.searchByPage({ ...filters, limit, page, sort })
-        : await this.productRepo.searchByCursor({ ...filters, limit, cursor });
+
+    let found: {
+      data: Product[];
+      meta: CursorPageMeta | NumberedPageMeta;
+    };
+
+    if (page !== undefined) {
+      if (this.esCatalogService) {
+        try {
+          const esResult = await this.esCatalogService.searchByPage({
+            ...filters,
+            limit,
+            page,
+            sort,
+          });
+          const products = await this.productRepo.findByIds([
+            ...esResult.productIds,
+          ]);
+          const total = Math.min(esResult.total, MAX_RESULT_WINDOW);
+          found = {
+            data: products,
+            meta: {
+              page,
+              limit,
+              total,
+              totalCapped: esResult.total > MAX_RESULT_WINDOW,
+              hasMore: hasReadableNextPage(page, limit, esResult.total),
+            },
+          };
+        } catch (error) {
+          if (error instanceof CatalogDomainException) throw error;
+          this.logger.warn(
+            `Elasticsearch searchByPage failed, falling back to PostgreSQL: ${(error as Error).message}`,
+          );
+          found = await this.productRepo.searchByPage({
+            ...filters,
+            limit,
+            page,
+            sort,
+          });
+        }
+      } else {
+        found = await this.productRepo.searchByPage({
+          ...filters,
+          limit,
+          page,
+          sort,
+        });
+      }
+    } else {
+      if (this.esCatalogService) {
+        try {
+          const esResult = await this.esCatalogService.searchByCursor({
+            ...filters,
+            limit,
+            cursor,
+          });
+          const products = await this.productRepo.findByIds([
+            ...esResult.productIds,
+          ]);
+          found = {
+            data: products,
+            meta: {
+              hasMore: esResult.hasMore,
+              nextCursor: esResult.nextCursor,
+            },
+          };
+        } catch (error) {
+          if (error instanceof CatalogDomainException) throw error;
+          this.logger.warn(
+            `Elasticsearch searchByCursor failed, falling back to PostgreSQL: ${(error as Error).message}`,
+          );
+          found = await this.productRepo.searchByCursor({
+            ...filters,
+            limit,
+            cursor,
+          });
+        }
+      } else {
+        found = await this.productRepo.searchByCursor({
+          ...filters,
+          limit,
+          cursor,
+        });
+      }
+    }
 
     const inStockSkuIds = await this.productRepo.findInStockSkuIds(
       found.data.flatMap((product) => product.skus.map((sku) => sku.id)),

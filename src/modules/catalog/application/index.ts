@@ -40,4 +40,7 @@ export * from './queries/get-category-by-id.query.js';
 export * from './queries/get-category-by-id.handler.js';
 export * from './queries/get-catalog-sitemap.query.js';
 export * from './queries/get-catalog-sitemap.handler.js';
+export * from './queries/suggest-products.query.js';
+export * from './queries/suggest-products.handler.js';
+export * from './listeners/product-search-sync.listener.js';
 export * from './services/sku-lookup.service.js';

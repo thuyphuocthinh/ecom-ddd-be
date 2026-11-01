@@ -33,12 +33,15 @@ import {
   RemoveSkuHandler,
   UpdateSkuPriceHandler,
   SkuLookupService,
+  SuggestProductsHandler,
+  ProductSearchSyncListener,
 } from './application/index.js';
 
-// Repositories
+// Repositories & Services
 import {
   PrismaProductRepository,
   PrismaCategoryRepository,
+  ElasticsearchCatalogService,
 } from './infrastructure/index.js';
 
 const CommandHandlers = [
@@ -64,6 +67,7 @@ const QueryHandlers = [
   GetCategoriesHandler,
   GetCategoryByIdHandler,
   GetCatalogSitemapHandler,
+  SuggestProductsHandler,
 ];
 
 @Module({
@@ -85,11 +89,14 @@ const QueryHandlers = [
       provide: 'ICategoryRepository',
       useClass: PrismaCategoryRepository,
     },
+    // Services
+    ElasticsearchCatalogService,
+    ProductSearchSyncListener,
+    SkuLookupService,
     // Handlers
     ...CommandHandlers,
     ...QueryHandlers,
-    SkuLookupService,
   ],
-  exports: [SkuLookupService], // the cart reads many SKUs at once with it
+  exports: [SkuLookupService, ElasticsearchCatalogService], // the cart reads many SKUs at once with it
 })
 export class CatalogModule {}

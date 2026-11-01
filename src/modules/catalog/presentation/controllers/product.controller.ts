@@ -22,17 +22,27 @@ import {
   PageMetaResponseDto,
   ProductResponseDto,
 } from '../dtos/product-response.dto.js';
+import {
+  ProductSuggestQueryDto,
+  ProductSuggestResponseDto,
+  CategorySuggestItemDto,
+  ProductSuggestPreviewDto,
+} from '../dtos/product-suggest-response.dto.js';
 import { ProductMapper } from '../mappers/product.mapper.js';
 import {
   GetProductFacetsQuery,
   GetPublishedProductByIdQuery,
   SearchProductsQuery,
   GetCatalogSitemapQuery,
+  SuggestProductsQuery,
   type ProductSearchResult,
   type PublishedProductView,
   type SitemapEntry,
 } from '../../application/index.js';
-import type { CategoryProductCount } from '../../domain/index.js';
+import type {
+  CategoryProductCount,
+  ProductSuggestResult,
+} from '../../domain/index.js';
 import { CursorPageResponseDto } from '@/core/index.js';
 
 /**
@@ -47,6 +57,9 @@ import { CursorPageResponseDto } from '@/core/index.js';
   PageMetaResponseDto,
   ProductResponseDto,
   CategoryProductCountResponseDto,
+  ProductSuggestResponseDto,
+  CategorySuggestItemDto,
+  ProductSuggestPreviewDto,
 )
 export class ProductController {
   constructor(private readonly queryBus: QueryBus) {}
@@ -147,6 +160,44 @@ export class ProductController {
     return this.queryBus.execute<GetCatalogSitemapQuery, SitemapEntry[]>(
       new GetCatalogSitemapQuery(),
     );
+  }
+
+  // Declared BEFORE `:identifier`, or "suggest" would be taken for a product identifier
+  @Get('suggest')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Shopee-style autocomplete search suggestions',
+    description:
+      'Returns matching category facets and instant product previews as the user types.',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Search suggestions retrieved successfully',
+    type: ProductSuggestResponseDto,
+  })
+  async suggest(
+    @Query() dto: ProductSuggestQueryDto,
+  ): Promise<ProductSuggestResponseDto> {
+    const result = await this.queryBus.execute<
+      SuggestProductsQuery,
+      ProductSuggestResult
+    >(new SuggestProductsQuery(dto.q ?? '', dto.limit ?? 4));
+
+    return {
+      query: result.query,
+      categories: result.categories.map((c) => ({
+        id: c.id,
+        name: c.name,
+        count: c.count,
+      })),
+      products: result.products.map((p) => ({
+        id: p.id,
+        name: p.name,
+        slug: p.slug,
+        thumbnail: p.thumbnail,
+        minPrice: p.minPrice,
+      })),
+    };
   }
 
   @Get(':identifier')

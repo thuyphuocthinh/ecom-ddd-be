@@ -12,3 +12,4 @@ export * from './product-response.dto.js';
 export * from './update-category.dto.js';
 export * from './update-product.dto.js';
 export * from './update-sku-price.dto.js';
+export * from './product-suggest-response.dto.js';

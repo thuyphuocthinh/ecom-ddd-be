@@ -1,0 +1,410 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { ElasticsearchService } from '@/core/infrastructure/elasticsearch/elasticsearch.service.js';
+import { CatalogErrorCodes } from '@/core/index.js';
+import type { estypes } from '@elastic/elasticsearch';
+import { CatalogDomainException } from '../../domain/index.js';
+import { ProductStatus } from '../../domain/entities/product.entity.js';
+import type {
+  ProductSearchFilters,
+  ProductSort,
+  SearchProductsByCursorParams,
+  SearchProductsByPageParams,
+} from '../../domain/product-search.js';
+import type {
+  ProductIndexDocument,
+  EsCursorSearchResult,
+  EsPageSearchResult,
+  ProductSuggestResult,
+  ProductSuggestionItem,
+  CategorySuggestionItem,
+} from '../../domain/types/product-index.types.js';
+
+export const PRODUCT_INDEX_MAPPING: {
+  settings: estypes.IndicesIndexSettings;
+  mappings: estypes.MappingTypeMapping;
+} = {
+  settings: {
+    number_of_shards: 1,
+    number_of_replicas: 0,
+    analysis: {
+      filter: {
+        edge_ngram_filter: {
+          type: 'edge_ngram',
+          min_gram: 2,
+          max_gram: 15,
+        },
+      },
+      analyzer: {
+        vietnamese_search_analyzer: {
+          type: 'custom',
+          tokenizer: 'standard',
+          filter: ['lowercase', 'asciifolding'],
+        },
+        autocomplete_index_analyzer: {
+          type: 'custom',
+          tokenizer: 'standard',
+          filter: ['lowercase', 'asciifolding', 'edge_ngram_filter'],
+        },
+      },
+    },
+  },
+  mappings: {
+    properties: {
+      id: { type: 'keyword' },
+      name: {
+        type: 'text',
+        analyzer: 'vietnamese_search_analyzer',
+        fields: {
+          edge_ngram: {
+            type: 'text',
+            analyzer: 'autocomplete_index_analyzer',
+            search_analyzer: 'vietnamese_search_analyzer',
+          },
+          raw: { type: 'keyword' },
+        },
+      },
+      description: {
+        type: 'text',
+        analyzer: 'vietnamese_search_analyzer',
+      },
+      slug: { type: 'keyword' },
+      thumbnail: { type: 'keyword', index: false },
+      status: { type: 'keyword' },
+      categoryId: { type: 'keyword' },
+      categoryPath: { type: 'keyword' },
+      categoryName: {
+        type: 'text',
+        analyzer: 'vietnamese_search_analyzer',
+        fields: { keyword: { type: 'keyword' } },
+      },
+      minPrice: { type: 'double' },
+      inStock: { type: 'boolean' },
+      onSale: { type: 'boolean' },
+      createdAt: { type: 'date' },
+      updatedAt: { type: 'date' },
+    },
+  },
+};
+
+@Injectable()
+export class ElasticsearchCatalogService {
+  private readonly logger = new Logger(ElasticsearchCatalogService.name);
+  private readonly indexName: string;
+
+  constructor(
+    private readonly esService: ElasticsearchService,
+    private readonly configService: ConfigService,
+  ) {
+    this.indexName =
+      this.configService.get<string>('ELASTICSEARCH_PRODUCT_INDEX') ||
+      'products';
+  }
+
+  getIndexName(): string {
+    return this.indexName;
+  }
+
+  /**
+   * Khởi tạo Index và Mapping nếu chưa tồn tại
+   */
+  async ensureIndexExists(): Promise<void> {
+    try {
+      const exists = await this.esService.client.indices.exists({
+        index: this.indexName,
+      });
+      if (!exists) {
+        this.logger.log(`Creating Elasticsearch index '${this.indexName}'...`);
+        await this.esService.client.indices.create({
+          index: this.indexName,
+          settings: PRODUCT_INDEX_MAPPING.settings,
+          mappings: PRODUCT_INDEX_MAPPING.mappings,
+        });
+        this.logger.log(
+          `Elasticsearch index '${this.indexName}' created successfully.`,
+        );
+      }
+    } catch (error) {
+      this.logger.error(
+        `Failed to ensure index '${this.indexName}': ${(error as Error).message}`,
+      );
+      throw error;
+    }
+  }
+
+  /**
+   * 1. PHÂN TRANG THEO CURSOR BẰNG `search_after` (Cho Storefront Infinite Scroll)
+   * Giữ trọn vẹn $O(1)$ efficiency và khớp 100% logic Keyset: createdAt DESC, id DESC
+   */
+  async searchByCursor(
+    params: SearchProductsByCursorParams,
+  ): Promise<EsCursorSearchResult> {
+    const { limit, cursor } = params;
+    const query = this.buildBoolQuery(params);
+
+    let searchAfterValues: [number, string] | undefined;
+    if (cursor !== undefined) {
+      try {
+        const anchor = await this.esService.client.get<ProductIndexDocument>({
+          index: this.indexName,
+          id: cursor,
+          _source_includes: ['id', 'createdAt'],
+        });
+
+        if (!anchor.found || !anchor._source) {
+          throw new CatalogDomainException(
+            CatalogErrorCodes.INVALID_SEARCH_REQUEST,
+            'cursor is not a product',
+          );
+        }
+
+        const anchorTimeMillis = new Date(anchor._source.createdAt).getTime();
+        searchAfterValues = [anchorTimeMillis, anchor._source.id];
+      } catch (error) {
+        if (error instanceof CatalogDomainException) throw error;
+        throw new CatalogDomainException(
+          CatalogErrorCodes.INVALID_SEARCH_REQUEST,
+          'cursor is not a product',
+        );
+      }
+    }
+
+    const sortClause: estypes.Sort = [
+      { createdAt: { order: 'desc' } },
+      { id: { order: 'desc' } },
+    ];
+
+    const response = await this.esService.client.search<ProductIndexDocument>({
+      index: this.indexName,
+      query,
+      sort: sortClause,
+      size: limit + 1,
+      search_after: searchAfterValues,
+      _source: false,
+    });
+
+    const hits = response.hits.hits ?? [];
+    const hasMore = hits.length > limit;
+    const keptHits = hits.slice(0, limit);
+    const productIds: string[] = keptHits
+      .map((h) => h._id)
+      .filter((id): id is string => typeof id === 'string');
+    const nextCursor =
+      hasMore && productIds.length > 0
+        ? (productIds[productIds.length - 1] ?? null)
+        : null;
+
+    return {
+      productIds,
+      hasMore,
+      nextCursor,
+    };
+  }
+
+  /**
+   * 2. PHÂN TRANG THEO SỐ TRANG (Numbered Page Pagination)
+   */
+  async searchByPage(
+    params: SearchProductsByPageParams,
+  ): Promise<EsPageSearchResult> {
+    const { page, limit, sort } = params;
+    const query = this.buildBoolQuery(params);
+    const sortClause = this.buildSortClause(sort);
+
+    const response = await this.esService.client.search<ProductIndexDocument>({
+      index: this.indexName,
+      query,
+      sort: sortClause,
+      from: (page - 1) * limit,
+      size: limit,
+      _source: false,
+    });
+
+    const total =
+      typeof response.hits.total === 'number'
+        ? response.hits.total
+        : (response.hits.total?.value ?? 0);
+
+    const productIds: string[] = (response.hits.hits ?? [])
+      .map((h) => h._id)
+      .filter((id): id is string => typeof id === 'string');
+
+    return { productIds, total };
+  }
+
+  /**
+   * 3. GỢI Ý CHUẨN SHOPEE (Autocomplete qua Edge N-Gram và Category Facets)
+   */
+  async suggest(query: string, limit = 4): Promise<ProductSuggestResult> {
+    const text = query.trim();
+    if (!text) {
+      return { query: '', categories: [], products: [] };
+    }
+
+    const response = await this.esService.client.search<ProductIndexDocument>({
+      index: this.indexName,
+      query: {
+        bool: {
+          must: [
+            {
+              match: {
+                'name.edge_ngram': {
+                  query: text,
+                  operator: 'and',
+                },
+              },
+            },
+          ],
+          filter: [{ term: { status: ProductStatus.PUBLISHED } }],
+        },
+      },
+      aggs: {
+        suggestedCategories: {
+          terms: {
+            field: 'categoryId',
+            size: 3,
+          },
+          aggs: {
+            categoryName: {
+              terms: {
+                field: 'categoryName.keyword',
+                size: 1,
+              },
+            },
+          },
+        },
+      },
+      size: limit,
+      _source: ['id', 'name', 'slug', 'thumbnail', 'minPrice'],
+    });
+
+    const products: ProductSuggestionItem[] = (response.hits.hits ?? [])
+      .map((h) => h._source)
+      .filter((doc): doc is ProductIndexDocument => Boolean(doc))
+      .map((p) => ({
+        id: p.id,
+        name: p.name,
+        slug: p.slug,
+        thumbnail: p.thumbnail,
+        minPrice: p.minPrice,
+      }));
+
+    const rawBuckets =
+      (
+        response.aggregations
+          ?.suggestedCategories as estypes.AggregationsStringTermsAggregate
+      )?.buckets ?? [];
+
+    const categories: CategorySuggestionItem[] = Array.isArray(rawBuckets)
+      ? rawBuckets.map((b) => {
+          const subAgg = (b as Record<string, unknown>).categoryName as
+            estypes.AggregationsStringTermsAggregate | undefined;
+          const subBuckets = subAgg?.buckets;
+          const categoryName =
+            Array.isArray(subBuckets) && subBuckets.length > 0
+              ? String(subBuckets[0].key)
+              : String(b.key);
+          return {
+            id: String(b.key),
+            name: categoryName,
+            count: Number(b.doc_count),
+          };
+        })
+      : [];
+
+    return { query: text, categories, products };
+  }
+
+  /**
+   * 4. ĐỒNG BỘ DOCUMENT VÀO ELASTICSEARCH
+   */
+  async upsertProduct(doc: ProductIndexDocument): Promise<void> {
+    await this.esService.client.index({
+      index: this.indexName,
+      id: doc.id,
+      document: doc,
+    });
+  }
+
+  async removeProduct(id: string): Promise<void> {
+    await this.esService.client.delete(
+      {
+        index: this.indexName,
+        id,
+      },
+      { ignore: [404] },
+    );
+  }
+
+  // === Private Query Builders ===
+
+  private buildBoolQuery(
+    filters: ProductSearchFilters,
+  ): estypes.QueryDslQueryContainer {
+    const { search, categoryPath, minPrice, maxPrice, inStock, onSale } =
+      filters;
+
+    const filterClauses: estypes.QueryDslQueryContainer[] = [
+      { term: { status: ProductStatus.PUBLISHED } },
+    ];
+
+    if (categoryPath) {
+      filterClauses.push({ prefix: { categoryPath } });
+    }
+    if (inStock) {
+      filterClauses.push({ term: { inStock: true } });
+    }
+    if (onSale) {
+      filterClauses.push({ term: { onSale: true } });
+    }
+    if (minPrice !== undefined || maxPrice !== undefined) {
+      const range: estypes.QueryDslNumberRangeQuery = {};
+      if (minPrice !== undefined) range.gte = minPrice;
+      if (maxPrice !== undefined) range.lte = maxPrice;
+      filterClauses.push({ range: { minPrice: range } });
+    }
+
+    const mustClause: estypes.QueryDslQueryContainer = search?.trim()
+      ? {
+          multi_match: {
+            query: search.trim(),
+            fields: [
+              'name^5',
+              'name.edge_ngram^3',
+              'categoryName^2',
+              'description^1',
+            ],
+            fuzziness: 'AUTO',
+            operator: 'or',
+          },
+        }
+      : { match_all: {} };
+
+    return {
+      bool: {
+        must: [mustClause],
+        filter: filterClauses,
+      },
+    };
+  }
+
+  private buildSortClause(sort: ProductSort): estypes.Sort {
+    switch (sort) {
+      case 'price_asc':
+        return [
+          { minPrice: { order: 'asc', missing: '_last' } },
+          { id: { order: 'asc' } },
+        ];
+      case 'price_desc':
+        return [
+          { minPrice: { order: 'desc', missing: '_last' } },
+          { id: { order: 'asc' } },
+        ];
+      case 'newest':
+        return [{ createdAt: { order: 'desc' } }, { id: { order: 'desc' } }];
+      case 'relevance':
+      default:
+        return [{ _score: { order: 'desc' } }, { id: { order: 'desc' } }];
+    }
+  }
+}

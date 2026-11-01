@@ -1,0 +1,275 @@
+### ====================================================================
+### ELASTICSEARCH THỰC HÀNH TỪ CƠ BẢN ĐẾN NÂNG CAO
+### (Chạy trực tiếp bằng VS Code REST Client / JetBrains HTTP Client)
+### Elasticsearch đang chạy tại: http://localhost:9200
+### ====================================================================
+
+@baseUrl = http://localhost:9200
+@indexName = learn_products
+
+### --------------------------------------------------------------------
+### 1. KIỂM TRA SỨC KHỎE CLUSTER & THÔNG TIN NODE
+### --------------------------------------------------------------------
+
+### 1.1 Ping kiểm tra server
+GET {{baseUrl}}
+
+### 1.2 Trạng thái Cluster (green: tốt, yellow: thiếu replica, red: mất primary shard)
+GET {{baseUrl}}/_cluster/health?pretty
+
+### 1.3 Xem danh sách tất cả các Index hiện có
+GET {{baseUrl}}/_cat/indices?v
+
+
+### --------------------------------------------------------------------
+### 2. THỬ NGHIỆM TRỰC QUAN: TOKENIZER & ANALYZER (_analyze API)
+### Thấy tận mắt cách chuỗi bị bẻ thành các Token trong Inverted Index!
+### --------------------------------------------------------------------
+
+### 2.1 Standard Tokenizer (Tách từ theo khoảng trắng + bỏ dấu câu)
+POST {{baseUrl}}/_analyze
+Content-Type: application/json
+
+{
+  "tokenizer": "standard",
+  "text": "Áo thun nam, màu Đen-Trắng size-XL!"
+}
+
+### 2.2 Whitespace Tokenizer (Chỉ tách theo khoảng trắng, GIỮ NGUYÊN dấu câu)
+POST {{baseUrl}}/_analyze
+Content-Type: application/json
+
+{
+  "tokenizer": "whitespace",
+  "text": "Áo thun nam, màu Đen-Trắng size-XL!"
+}
+
+### 2.3 Keyword Tokenizer (Giữ nguyên toàn bộ chuỗi làm 1 token duy nhất)
+POST {{baseUrl}}/_analyze
+Content-Type: application/json
+
+{
+  "tokenizer": "keyword",
+  "text": "IPHONE-15-PRO-MAX-256GB"
+}
+
+### 2.4 Thử nghiệm Edge N-gram Tokenizer (Tách từ rìa trái để làm Autocomplete)
+POST {{baseUrl}}/_analyze
+Content-Type: application/json
+
+{
+  "tokenizer": {
+    "type": "edge_ngram",
+    "min_gram": 2,
+    "max_gram": 6
+  },
+  "text": "iphone"
+}
+
+
+### --------------------------------------------------------------------
+### 3. TẠO INDEX VỚI MAPPING CHUẨN (KẾT HỢP TEXT, KEYWORD & EDGE N-GRAM)
+### --------------------------------------------------------------------
+
+### 3.1 Xóa index cũ (nếu có để làm lại từ đầu)
+DELETE {{baseUrl}}/{{indexName}}
+
+### 3.2 Tạo Index mới kèm Custom Analyzer (Edge N-gram cho Autocomplete)
+PUT {{baseUrl}}/{{indexName}}
+Content-Type: application/json
+
+{
+  "settings": {
+    "number_of_shards": 1,
+    "number_of_replicas": 0,
+    "analysis": {
+      "filter": {
+        "edge_ngram_filter": {
+          "type": "edge_ngram",
+          "min_gram": 2,
+          "max_gram": 10
+        }
+      },
+      "analyzer": {
+        "autocomplete_analyzer": {
+          "type": "custom",
+          "tokenizer": "standard",
+          "filter": ["lowercase", "edge_ngram_filter"]
+        }
+      }
+    }
+  },
+  "mappings": {
+    "properties": {
+      "id": { "type": "keyword" },
+      "name": {
+        "type": "text",
+        "fields": {
+          "keyword": { "type": "keyword" },
+          "autocomplete": {
+            "type": "text",
+            "analyzer": "autocomplete_analyzer",
+            "search_analyzer": "standard"
+          }
+        }
+      },
+      "category": { "type": "keyword" },
+      "brand": { "type": "keyword" },
+      "price": { "type": "integer" },
+      "inStock": { "type": "boolean" },
+      "description": { "type": "text" }
+    }
+  }
+}
+
+### 3.3 Xem lại cấu hình Mapping vừa tạo
+GET {{baseUrl}}/{{indexName}}/_mapping
+
+
+### --------------------------------------------------------------------
+### 4. THÊM DỮ LIỆU MẪU (INDEXING / BULK)
+### --------------------------------------------------------------------
+
+### 4.1 Thêm từng Document lẻ có ID cố định (PUT)
+PUT {{baseUrl}}/{{indexName}}/_doc/1
+Content-Type: application/json
+
+{
+  "id": "1",
+  "name": "Điện thoại Apple iPhone 15 Pro Max 256GB",
+  "category": "Điện thoại",
+  "brand": "Apple",
+  "price": 29990000,
+  "inStock": true,
+  "description": "Titan tự nhiên, chip A17 Pro cực mạnh mẽ, camera tiềm vọng zoom 5x."
+}
+
+### 4.2 Nạp nhanh hàng loạt dữ liệu mẫu (Bulk API)
+POST {{baseUrl}}/{{indexName}}/_bulk
+Content-Type: application/x-ndjson
+
+{ "index": { "_id": "2" } }
+{ "id": "2", "name": "Điện thoại Samsung Galaxy S24 Ultra", "category": "Điện thoại", "brand": "Samsung", "price": 27990000, "inStock": true, "description": "Bút S-Pen thông minh, tích hợp Galaxy AI cao cấp, khung viền titan bền bỉ." }
+{ "index": { "_id": "3" } }
+{ "id": "3", "name": "Điện thoại Xiaomi 14 Ultra", "category": "Điện thoại", "brand": "Xiaomi", "price": 24990000, "inStock": false, "description": "Ống kính Leica chuyên nghiệp hàng đầu, chip Snapdragon 8 Gen 3." }
+{ "index": { "_id": "4" } }
+{ "id": "4", "name": "Laptop Apple MacBook Air M3 15 inch", "category": "Laptop", "brand": "Apple", "price": 32990000, "inStock": true, "description": "Thiết kế siêu mỏng nhẹ, màn hình Liquid Retina tuyệt đẹp, pin 18 giờ." }
+{ "index": { "_id": "5" } }
+{ "id": "5", "name": "Tai nghe không dây Apple AirPods Pro 2", "category": "Phụ kiện", "brand": "Apple", "price": 5490000, "inStock": true, "description": "Chống ồn chủ động xuất sắc, cổng sạc Type-C tiện lợi." }
+{ "index": { "_id": "6" } }
+{ "id": "6", "name": "Củ sạc nhanh Samsung 45W Type-C", "category": "Phụ kiện", "brand": "Samsung", "price": 890000, "inStock": true, "description": "Sạc siêu nhanh Super Fast Charging 2.0 an toàn tuyệt đối." }
+
+
+### --------------------------------------------------------------------
+### 5. CÁC PHƯƠNG THỨC TRUY VẤN (QUERY DSL)
+### --------------------------------------------------------------------
+
+### 5.1 Match Query (Tìm kiếm toàn văn full-text search)
+POST {{baseUrl}}/{{indexName}}/_search
+Content-Type: application/json
+
+{
+  "query": {
+    "match": {
+      "name": "điện thoại titan"
+    }
+  }
+}
+
+### 5.2 Term Query (Khớp chính xác tuyệt đối trên trường KEYWORD)
+POST {{baseUrl}}/{{indexName}}/_search
+Content-Type: application/json
+
+{
+  "query": {
+    "term": {
+      "brand": "Apple"
+    }
+  }
+}
+
+### 5.3 Fuzzy Query (Tìm kiếm mờ - gõ sai chính tả 'samsng' vẫn ra 'Samsung'!)
+POST {{baseUrl}}/{{indexName}}/_search
+Content-Type: application/json
+
+{
+  "query": {
+    "fuzzy": {
+      "name": {
+        "value": "samsng",
+        "fuzziness": "AUTO"
+      }
+    }
+  }
+}
+
+### 5.4 Autocomplete với Edge N-gram (Gõ dở từ 'iph' hoặc 'macb' đã gợi ý ngay!)
+POST {{baseUrl}}/{{indexName}}/_search
+Content-Type: application/json
+
+{
+  "query": {
+    "match": {
+      "name.autocomplete": "iph"
+    }
+  }
+}
+
+### 5.5 Bool Query tổng hợp chuẩn E-commerce:
+# - must: Tìm chữ "điện thoại" (tính _score)
+# - filter: Giá từ 20 triệu đến 30 triệu, và PHẢI còn hàng inStock = true (có cache, siêu nhanh)
+# - should: Nếu là thương hiệu "Apple" thì ưu tiên đẩy lên đầu (cộng điểm _score)
+POST {{baseUrl}}/{{indexName}}/_search
+Content-Type: application/json
+
+{
+  "query": {
+    "bool": {
+      "must": [
+        { "match": { "name": "điện thoại" } }
+      ],
+      "filter": [
+        { "range": { "price": { "gte": 20000000, "lte": 30000000 } } },
+        { "term": { "inStock": true } }
+      ],
+      "should": [
+        { "term": { "brand": "Apple" } }
+      ]
+    }
+  }
+}
+
+
+### --------------------------------------------------------------------
+### 6. AGGREGATIONS (THỐNG KÊ & PHÂN TÍCH - TƯƠNG ĐƯƠNG GROUP BY)
+### --------------------------------------------------------------------
+
+### 6.1 Đếm số sản phẩm theo từng Danh mục (Bucket Aggregation)
+POST {{baseUrl}}/{{indexName}}/_search
+Content-Type: application/json
+
+{
+  "size": 0,
+  "aggs": {
+    "count_by_category": {
+      "terms": {
+        "field": "category"
+      }
+    }
+  }
+}
+
+### 6.2 Thống kê Giá sản phẩm: Min, Max, Trung bình (Metrics Aggregation)
+POST {{baseUrl}}/{{indexName}}/_search
+Content-Type: application/json
+
+{
+  "size": 0,
+  "aggs": {
+    "price_stats": {
+      "stats": {
+        "field": "price"
+      }
+    }
+  }
+}

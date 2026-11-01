@@ -28,6 +28,7 @@ const OPTIONAL_POSITIVE_INT_VARS = [
   'JWT_ACCESS_TTL_SECONDS',
   'REFRESH_TOKEN_TTL_SECONDS',
   'SESSION_ABSOLUTE_TTL_SECONDS',
+  'ELASTICSEARCH_REQUEST_TIMEOUT_MS',
 ];
 // Payment, database pool, inventory and order settings are whole numbers too. A sweep or publisher interval may be 0: that
 // switches it off (tests run it by hand). The hold time is at most 7 days because the "give the
@@ -352,5 +353,12 @@ function validateCloudinary(
     errors.push(
       'CLOUDINARY_FOLDER must look like ecom/avatars: letters, digits, _ and -, separated by single slashes',
     );
+  }
+
+  if (config.ELASTICSEARCH_NODE !== undefined) {
+    const node = String(config.ELASTICSEARCH_NODE).trim();
+    if (!/^https?:\/\/.+/.test(node)) {
+      errors.push('ELASTICSEARCH_NODE must be a valid http:// or https:// URL');
+    }
   }
 }

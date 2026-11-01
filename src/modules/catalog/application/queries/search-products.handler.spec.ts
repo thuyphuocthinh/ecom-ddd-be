@@ -217,6 +217,125 @@ describe('SearchProductsHandler', () => {
   it('an unused Sku import keeps the domain barrel honest', () => {
     expect(Sku).toBeDefined();
   });
+
+  describe('Elasticsearch Integration & Fallback', () => {
+    it('uses Elasticsearch for cursor search and resolves full products via findByIds', async () => {
+      const prod = product();
+      const esServiceMock: any = {
+        searchByCursor: vi.fn().mockResolvedValue({
+          productIds: ['p1'],
+          hasMore: true,
+          nextCursor: 'p1',
+        }),
+      };
+      productRepo.findByIds = vi.fn().mockResolvedValue([prod]);
+
+      const esHandler = new SearchProductsHandler(
+        productRepo,
+        categoryRepo,
+        esServiceMock,
+      );
+
+      const result = await esHandler.execute(
+        new SearchProductsQuery({ limit: 10, sort: 'newest' }),
+      );
+
+      expect(esServiceMock.searchByCursor).toHaveBeenCalled();
+      expect(productRepo.findByIds).toHaveBeenCalledWith(['p1']);
+      expect(result.data).toEqual([prod]);
+      expect(result.meta).toEqual({ hasMore: true, nextCursor: 'p1' });
+    });
+
+    it('falls back to PostgreSQL when Elasticsearch cursor search throws network error', async () => {
+      const prod = product();
+      productRepo.searchByCursor.mockResolvedValue({
+        data: [prod],
+        meta: { hasMore: false, nextCursor: null },
+      });
+      const esServiceMock: any = {
+        searchByCursor: vi
+          .fn()
+          .mockRejectedValue(new Error('ES connection timeout')),
+      };
+
+      const esHandler = new SearchProductsHandler(
+        productRepo,
+        categoryRepo,
+        esServiceMock,
+      );
+
+      const result = await esHandler.execute(
+        new SearchProductsQuery({ limit: 10, sort: 'newest' }),
+      );
+
+      expect(esServiceMock.searchByCursor).toHaveBeenCalled();
+      expect(productRepo.searchByCursor).toHaveBeenCalled();
+      expect(result.data).toEqual([prod]);
+    });
+
+    it('uses Elasticsearch for page search and resolves full products via findByIds', async () => {
+      const prod = product();
+      const esServiceMock: any = {
+        searchByPage: vi.fn().mockResolvedValue({
+          productIds: ['p1'],
+          total: 50,
+        }),
+      };
+      productRepo.findByIds = vi.fn().mockResolvedValue([prod]);
+
+      const esHandler = new SearchProductsHandler(
+        productRepo,
+        categoryRepo,
+        esServiceMock,
+      );
+
+      const result = await esHandler.execute(
+        new SearchProductsQuery({ limit: 10, page: 2, sort: 'price_asc' }),
+      );
+
+      expect(esServiceMock.searchByPage).toHaveBeenCalled();
+      expect(productRepo.findByIds).toHaveBeenCalledWith(['p1']);
+      expect(result.data).toEqual([prod]);
+      expect(result.meta).toEqual({
+        page: 2,
+        limit: 10,
+        total: 50,
+        totalCapped: false,
+        hasMore: true,
+      });
+    });
+
+    it('falls back to PostgreSQL when Elasticsearch page search throws network error', async () => {
+      const prod = product();
+      productRepo.searchByPage.mockResolvedValue({
+        data: [prod],
+        meta: {
+          page: 1,
+          limit: 10,
+          total: 1,
+          totalCapped: false,
+          hasMore: false,
+        },
+      });
+      const esServiceMock: any = {
+        searchByPage: vi.fn().mockRejectedValue(new Error('ES cluster down')),
+      };
+
+      const esHandler = new SearchProductsHandler(
+        productRepo,
+        categoryRepo,
+        esServiceMock,
+      );
+
+      const result = await esHandler.execute(
+        new SearchProductsQuery({ limit: 10, page: 1, sort: 'newest' }),
+      );
+
+      expect(esServiceMock.searchByPage).toHaveBeenCalled();
+      expect(productRepo.searchByPage).toHaveBeenCalled();
+      expect(result.data).toEqual([prod]);
+    });
+  });
 });
 
 describe('GetProductFacetsHandler', () => {
