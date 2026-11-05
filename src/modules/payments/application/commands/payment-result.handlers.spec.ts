@@ -23,7 +23,10 @@ import {
   type IPaymentRepository,
 } from '../../domain/index.js';
 import { ApplyPaymentResultCommand } from './apply-payment-result.command.js';
-import { ApplyPaymentResultHandler } from './apply-payment-result.handler.js';
+import {
+  ApplyPaymentResultHandler,
+  ApplyResult,
+} from './apply-payment-result.handler.js';
 import { FinishPaidPaymentCommand } from './finish-paid-payment.command.js';
 import { FinishPaidPaymentHandler } from './finish-paid-payment.handler.js';
 import { RefundPaymentCommand } from './refund-payment.command.js';
@@ -146,7 +149,7 @@ describe('ApplyPaymentResultHandler', () => {
   it('notes the message FIRST, then moves the payment, then finishes it', async () => {
     const result = await apply('PAID');
 
-    expect(result).toBe('APPLIED');
+    expect(result).toBe(ApplyResult.APPLIED);
     expect(calls).toEqual([
       'inbox.record',
       'transition:SUCCEEDED',
@@ -178,7 +181,7 @@ describe('ApplyPaymentResultHandler', () => {
   it('moves only an INITIATED payment to FAILED, and opens the order again', async () => {
     const result = await apply('FAILED');
 
-    expect(result).toBe('APPLIED');
+    expect(result).toBe(ApplyResult.APPLIED);
     expect(payments.transition).toHaveBeenCalledWith(
       'pay-1',
       [PaymentStatus.INITIATED],
@@ -193,21 +196,22 @@ describe('ApplyPaymentResultHandler', () => {
   it('a message with an id that was noted before is a DUPLICATE: nothing else happens', async () => {
     inbox.record.mockResolvedValue(false);
 
-    expect(await apply()).toBe('DUPLICATE');
+    expect(await apply()).toBe(ApplyResult.DUPLICATE);
     expect(payments.findByProviderRef).not.toHaveBeenCalled();
     expect(payments.transition).not.toHaveBeenCalled();
   });
 
   it('a report with no message id (from a sweep) does not touch the inbox', async () => {
-    expect(await apply('PAID', 150000, null)).toBe('APPLIED');
+    expect(await apply('PAID', 150000, null)).toBe(ApplyResult.APPLIED);
     expect(inbox.record).not.toHaveBeenCalled();
     expect(inbox.forget).not.toHaveBeenCalled();
   });
 
-  it('a charge that is not ours is UNKNOWN_PAYMENT: nothing is changed', async () => {
+  it('a charge that is not ours is UNKNOWN_PAYMENT: nothing is changed and the event is forgotten from inbox', async () => {
     payments.findByProviderRef.mockResolvedValue(null);
 
-    expect(await apply()).toBe('UNKNOWN_PAYMENT');
+    expect(await apply()).toBe(ApplyResult.UNKNOWN_PAYMENT);
+    expect(inbox.forget).toHaveBeenCalledWith('webhook:fake', 'evt-1');
     expect(payments.transition).not.toHaveBeenCalled();
     expect(bus.execute).not.toHaveBeenCalled();
   });
@@ -215,7 +219,7 @@ describe('ApplyPaymentResultHandler', () => {
   it.each([0, -5, Number.NaN])(
     'a PAID report for an amount of %s is IGNORED',
     async (amount) => {
-      expect(await apply('PAID', amount)).toBe('IGNORED');
+      expect(await apply('PAID', amount)).toBe(ApplyResult.IGNORED);
       expect(payments.transition).not.toHaveBeenCalled();
     },
   );
@@ -223,22 +227,22 @@ describe('ApplyPaymentResultHandler', () => {
   it('when the payment is past this (the update found nothing to change) it is IGNORED and goes no further', async () => {
     payments.transition.mockResolvedValue(null);
 
-    expect(await apply('PAID')).toBe('IGNORED');
-    expect(await apply('FAILED')).toBe('IGNORED');
+    expect(await apply('PAID')).toBe(ApplyResult.IGNORED);
+    expect(await apply('FAILED')).toBe(ApplyResult.IGNORED);
     expect(bus.execute).not.toHaveBeenCalled();
   });
 
   it('when finishing a paid payment fails, the payment stays recorded as paid and the report is still answered as handled', async () => {
     bus.execute.mockRejectedValueOnce(new Error('Postgres down'));
 
-    expect(await apply('PAID')).toBe('APPLIED');
+    expect(await apply('PAID')).toBe(ApplyResult.APPLIED);
     expect(inbox.forget).not.toHaveBeenCalled();
   });
 
   it('when opening the order again fails after a failure, the report is still handled', async () => {
     bus.execute.mockRejectedValueOnce(notAllowed());
 
-    expect(await apply('FAILED')).toBe('APPLIED');
+    expect(await apply('FAILED')).toBe(ApplyResult.APPLIED);
   });
 
   it('when the payment cannot be recorded, the note is taken back out of the inbox and the error goes on (the gateway will send it again)', async () => {

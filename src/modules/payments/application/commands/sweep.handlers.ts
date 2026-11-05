@@ -24,7 +24,7 @@ import {
   type IPaymentRepository,
 } from '../../domain/index.js';
 import { ApplyPaymentResultCommand } from './apply-payment-result.command.js';
-import type { ApplyResult } from './apply-payment-result.handler.js';
+import { ApplyResult } from './apply-payment-result.handler.js';
 import { FinishPaidPaymentCommand } from './finish-paid-payment.command.js';
 import type { FinishPaidResult } from './finish-paid-payment.handler.js';
 import { RefundPaymentCommand } from './refund-payment.command.js';
@@ -110,7 +110,7 @@ export class ReconcilePendingPaymentsHandler implements ICommandHandler<
           report.amount,
         ),
       );
-      return applied === 'APPLIED';
+      return applied === ApplyResult.APPLIED;
     }
     return over ? this.expire(payment) : false;
   }

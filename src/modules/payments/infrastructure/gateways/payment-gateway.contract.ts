@@ -3,6 +3,7 @@ import { randomUUID } from 'crypto';
 import {
   GatewayRejected,
   InvalidWebhookSignature,
+  WebhookReplyKind,
   type IPaymentGateway,
   type WebhookNotice,
   type WebhookRequest,
@@ -341,26 +342,26 @@ export function paymentGatewayContract(
 
     describe('webhookReply', () => {
       it('answers RECEIVED with a success, so the gateway stops sending that message', () => {
-        const reply = gateway.webhookReply('RECEIVED');
+        const reply = gateway.webhookReply(WebhookReplyKind.RECEIVED);
 
         expect(reply.httpStatus).toBeGreaterThanOrEqual(200);
         expect(reply.httpStatus).toBeLessThan(300);
         expect(reply.body).toBeDefined();
       });
 
-      it.each(['INVALID_SIGNATURE', 'BAD_REQUEST'] as const)(
-        'answers %s with a client error',
-        (kind) => {
-          const reply = gateway.webhookReply(kind);
+      it.each([
+        WebhookReplyKind.INVALID_SIGNATURE,
+        WebhookReplyKind.BAD_REQUEST,
+      ] as const)('answers %s with a client error', (kind) => {
+        const reply = gateway.webhookReply(kind);
 
-          expect(reply.httpStatus).toBeGreaterThanOrEqual(400);
-          expect(reply.httpStatus).toBeLessThan(500);
-          expect(reply.body).toBeDefined();
-        },
-      );
+        expect(reply.httpStatus).toBeGreaterThanOrEqual(400);
+        expect(reply.httpStatus).toBeLessThan(500);
+        expect(reply.body).toBeDefined();
+      });
 
       it('answers ERROR with a server error, so the gateway sends the message again later', () => {
-        const reply = gateway.webhookReply('ERROR');
+        const reply = gateway.webhookReply(WebhookReplyKind.ERROR);
 
         expect(reply.httpStatus).toBeGreaterThanOrEqual(500);
         expect(reply.body).toBeDefined();

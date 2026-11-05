@@ -65,7 +65,12 @@ export interface ChargeResult {
   payUrl: string | null;
 }
 
-export type ChargeStatus = 'PENDING' | 'PAID' | 'FAILED';
+export const ChargeStatus = {
+  PENDING: 'PENDING',
+  PAID: 'PAID',
+  FAILED: 'FAILED',
+} as const;
+export type ChargeStatus = (typeof ChargeStatus)[keyof typeof ChargeStatus];
 
 export interface ChargeStatusResult {
   status: ChargeStatus;
@@ -103,13 +108,16 @@ export interface WebhookNotice {
   occurredAt: Date;
 }
 
-export type WebhookReplyKind =
+export const WebhookReplyKind = {
   /** Understood and dealt with (or already dealt with): the gateway can stop sending it. */
-  | 'RECEIVED'
-  | 'INVALID_SIGNATURE'
-  | 'BAD_REQUEST'
+  RECEIVED: 'RECEIVED',
+  INVALID_SIGNATURE: 'INVALID_SIGNATURE',
+  BAD_REQUEST: 'BAD_REQUEST',
   /** Our own failure: the gateway should send it again later. */
-  | 'ERROR';
+  ERROR: 'ERROR',
+} as const;
+export type WebhookReplyKind =
+  (typeof WebhookReplyKind)[keyof typeof WebhookReplyKind];
 
 export interface WebhookReply {
   httpStatus: number;

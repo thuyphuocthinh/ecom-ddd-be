@@ -1,20 +1,19 @@
-import type {
-  ChargeResult,
-  ChargeStatusResult,
-  CreateChargeInput,
-  IPaymentGateway,
-  RefundInput,
-  RefundResult,
-  WebhookNotice,
-  WebhookReply,
-  WebhookReplyKind,
-  WebhookRequest,
-} from '../../domain/ports/payment-gateway.port.js';
 import {
+  ChargeStatus,
   GatewayRejected,
   GatewayUnavailable,
   InvalidWebhookPayload,
   InvalidWebhookSignature,
+  WebhookReplyKind,
+  type ChargeResult,
+  type ChargeStatusResult,
+  type CreateChargeInput,
+  type IPaymentGateway,
+  type RefundInput,
+  type RefundResult,
+  type WebhookNotice,
+  type WebhookReply,
+  type WebhookRequest,
 } from '../../domain/ports/payment-gateway.port.js';
 import {
   computeHmacSha256,
@@ -130,13 +129,13 @@ export class PayosPaymentGateway implements IPaymentGateway {
     const rawStatus = data.status?.toUpperCase();
     const status =
       rawStatus === 'PAID'
-        ? 'PAID'
+        ? ChargeStatus.PAID
         : rawStatus === 'CANCELLED' || rawStatus === 'EXPIRED'
-          ? 'FAILED'
-          : 'PENDING';
+          ? ChargeStatus.FAILED
+          : ChargeStatus.PENDING;
 
     const amount =
-      status === 'PAID'
+      status === ChargeStatus.PAID
         ? (data.amountPaid ?? data.amount ?? 0)
         : (data.amount ?? 0);
 
@@ -217,22 +216,22 @@ export class PayosPaymentGateway implements IPaymentGateway {
 
   webhookReply(kind: WebhookReplyKind): WebhookReply {
     switch (kind) {
-      case 'RECEIVED':
+      case WebhookReplyKind.RECEIVED:
         return {
           httpStatus: 200,
           body: { code: '00', message: 'Success' },
         };
-      case 'INVALID_SIGNATURE':
-      case 'BAD_REQUEST':
+      case WebhookReplyKind.INVALID_SIGNATURE:
+      case WebhookReplyKind.BAD_REQUEST:
         return {
           httpStatus: 400,
           body: { code: '400', message: 'Bad request' },
         };
-      case 'ERROR':
+      case WebhookReplyKind.ERROR:
       default:
         return {
-          httpStatus: 500,
-          body: { code: '500', message: 'Internal server error' },
+          httpStatus: 503,
+          body: { code: '503', message: 'Temporary unavailable, please retry' },
         };
     }
   }

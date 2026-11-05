@@ -7,6 +7,7 @@ import { ReleaseReservationCommand } from '../inventory/application/index.js';
 import { PaymentStatus, paymentFailedEvent } from './domain/index.js';
 import {
   ApplyPaymentResultCommand,
+  ApplyResult,
   FinishPaidPaymentCommand,
   RefundPaymentCommand,
   type FinishPaidResult,
@@ -46,7 +47,7 @@ describe('Results from the gateway (Integration)', () => {
 
       const result = await f.apply(refTo(payment), 'PAID', 150000);
 
-      expect(result).toBe('APPLIED');
+      expect(result).toBe(ApplyResult.APPLIED);
       expect(await f.paymentOf(payment.id)).toMatchObject({
         status: 'SUCCEEDED',
         paidAmount: 150000,
@@ -99,7 +100,7 @@ describe('Results from the gateway (Integration)', () => {
 
         const result = await f.apply(refTo(payment), 'PAID', collected);
 
-        expect(result).toBe('APPLIED');
+        expect(result).toBe(ApplyResult.APPLIED);
         expect(await f.paymentOf(payment.id)).toMatchObject({
           status: 'REFUNDED',
           amount: 150000,
@@ -135,9 +136,9 @@ describe('Results from the gateway (Integration)', () => {
       const newId = await f.apply(refTo(payment), 'PAID', 1000, 'evt-wrong-2');
 
       expect([first, sameId, newId]).toEqual([
-        'APPLIED',
-        'DUPLICATE',
-        'IGNORED',
+        ApplyResult.APPLIED,
+        ApplyResult.DUPLICATE,
+        ApplyResult.IGNORED,
       ]);
       expect(f.gateway.refundCount).toBe(1);
       expect(await f.paymentEventTypes(payment.id)).toEqual([
@@ -161,17 +162,59 @@ describe('Results from the gateway (Integration)', () => {
 
       const result = await f.apply('fake_not-ours', 'PAID', 150000);
 
-      expect(result).toBe('UNKNOWN_PAYMENT');
+      expect(result).toBe(ApplyResult.UNKNOWN_PAYMENT);
       expect(await f.paymentOf(payment.id)).toMatchObject({
         status: 'INITIATED',
       });
       expect((await f.orderOf(order.id)).status).toBe('PAYMENT_PROCESSING');
     });
 
+    it('a report about an unknown charge with an eventId forgets the eventId from inbox so gateway retry succeeds', async () => {
+      const { order, skuId, payment } = await f.paying();
+      const raceEventId = 'evt-race-condition-1';
+
+      // 1. Webhook arrives before providerRef exists in DB (unknown ref)
+      const firstResult = await f.apply(
+        'fake_not-ours-yet',
+        'PAID',
+        150000,
+        raceEventId,
+      );
+      expect(firstResult).toBe(ApplyResult.UNKNOWN_PAYMENT);
+
+      // Verify event was NOT kept in inbox (it was forgotten)
+      expect(
+        await f.prisma.inboxMessage.count({
+          where: { source: 'webhook:fake', messageId: raceEventId },
+        }),
+      ).toBe(0);
+
+      // 2. Gateway retries later with the SAME eventId, now that payment is in DB
+      const retryResult = await f.apply(
+        refTo(payment),
+        'PAID',
+        150000,
+        raceEventId,
+      );
+      expect(retryResult).toBe(ApplyResult.APPLIED);
+      expect((await f.paymentOf(payment.id)).status).toBe('SUCCEEDED');
+      expect((await f.orderOf(order.id)).status).toBe('CONFIRMED');
+      expect(await f.onHand(skuId)).toBe(7);
+
+      // 3. And now the eventId IS kept in inbox as successfully handled
+      expect(
+        await f.prisma.inboxMessage.count({
+          where: { source: 'webhook:fake', messageId: raceEventId },
+        }),
+      ).toBe(1);
+    });
+
     it('a report of a payment for an amount of nothing is ignored (a refund of nothing means nothing)', async () => {
       const { payment } = await f.paying();
 
-      expect(await f.apply(refTo(payment), 'PAID', 0)).toBe('IGNORED');
+      expect(await f.apply(refTo(payment), 'PAID', 0)).toBe(
+        ApplyResult.IGNORED,
+      );
       expect(await f.paymentOf(payment.id)).toMatchObject({
         status: 'INITIATED',
       });
@@ -190,7 +233,11 @@ describe('Results from the gateway (Integration)', () => {
         await f.apply(refTo(payment), 'PAID', 150000, 'evt-1'),
       ];
 
-      expect(results).toEqual(['APPLIED', 'DUPLICATE', 'DUPLICATE']);
+      expect(results).toEqual([
+        ApplyResult.APPLIED,
+        ApplyResult.DUPLICATE,
+        ApplyResult.DUPLICATE,
+      ]);
       expect(await f.orderOf(order.id)).toMatchObject({
         status: 'CONFIRMED',
         version: 3,
@@ -210,8 +257,10 @@ describe('Results from the gateway (Integration)', () => {
         ),
       );
 
-      expect(results.filter((r) => r === 'APPLIED')).toHaveLength(1);
-      expect(results.filter((r) => r === 'DUPLICATE')).toHaveLength(2);
+      expect(results.filter((r) => r === ApplyResult.APPLIED)).toHaveLength(1);
+      expect(results.filter((r) => r === ApplyResult.DUPLICATE)).toHaveLength(
+        2,
+      );
       expect(await f.orderOf(order.id)).toMatchObject({
         status: 'CONFIRMED',
         version: 3,
@@ -228,8 +277,8 @@ describe('Results from the gateway (Integration)', () => {
         ),
       );
 
-      expect(results.filter((r) => r === 'APPLIED')).toHaveLength(1);
-      expect(results.filter((r) => r === 'IGNORED')).toHaveLength(4);
+      expect(results.filter((r) => r === ApplyResult.APPLIED)).toHaveLength(1);
+      expect(results.filter((r) => r === ApplyResult.IGNORED)).toHaveLength(4);
       expect(await f.orderOf(order.id)).toMatchObject({
         status: 'CONFIRMED',
         version: 3,
@@ -247,7 +296,7 @@ describe('Results from the gateway (Integration)', () => {
 
       const late = await f.apply(refTo(payment), 'FAILED', 150000);
 
-      expect(late).toBe('IGNORED');
+      expect(late).toBe(ApplyResult.IGNORED);
       expect((await f.paymentOf(payment.id)).status).toBe('SUCCEEDED');
       expect((await f.orderOf(order.id)).status).toBe('CONFIRMED');
     });
@@ -259,7 +308,7 @@ describe('Results from the gateway (Integration)', () => {
 
       const late = await f.apply(refTo(payment), 'PAID', 150000);
 
-      expect(late).toBe('APPLIED');
+      expect(late).toBe(ApplyResult.APPLIED);
       expect(await f.paymentOf(payment.id)).toMatchObject({
         status: 'REFUNDED',
         paidAmount: 150000,
@@ -302,7 +351,7 @@ describe('Results from the gateway (Integration)', () => {
 
       const result = await f.apply(refTo(payment), 'FAILED', 150000);
 
-      expect(result).toBe('APPLIED');
+      expect(result).toBe(ApplyResult.APPLIED);
       expect(await f.paymentOf(payment.id)).toMatchObject({
         status: 'FAILED',
         paidAmount: null,
@@ -342,7 +391,11 @@ describe('Results from the gateway (Integration)', () => {
         await f.apply(refTo(payment), 'FAILED', 150000, 'evt-f2'),
       ];
 
-      expect(results).toEqual(['APPLIED', 'DUPLICATE', 'IGNORED']);
+      expect(results).toEqual([
+        ApplyResult.APPLIED,
+        ApplyResult.DUPLICATE,
+        ApplyResult.IGNORED,
+      ]);
       expect((await f.orderOf(order.id)).version).toBe(3);
       expect(await f.paymentEventTypes(payment.id)).toEqual(['payment.failed']);
     });
@@ -354,7 +407,7 @@ describe('Results from the gateway (Integration)', () => {
 
       const late = await f.apply(refTo(first), 'FAILED', 150000, 'evt-late');
 
-      expect(late).toBe('IGNORED');
+      expect(late).toBe(ApplyResult.IGNORED);
       expect((await f.paymentOf(second.id)).status).toBe('INITIATED');
       expect((await f.orderOf(order.id)).status).toBe('PAYMENT_PROCESSING');
     });
@@ -446,13 +499,13 @@ describe('Results from the gateway (Integration)', () => {
       const result = await f.apply(refTo(payment), 'PAID', 150000);
       vi.restoreAllMocks();
 
-      expect(result).toBe('APPLIED');
+      expect(result).toBe(ApplyResult.APPLIED);
       expect((await f.paymentOf(payment.id)).status).toBe('SUCCEEDED');
       expect((await f.orderOf(order.id)).status).toBe('PAYMENT_PROCESSING');
       expect(await f.onHand(skuId)).toBe(10);
       // The gateway sends it again: nothing changes (the payment is already paid), finishing is the sweep's job
       expect(await f.apply(refTo(payment), 'PAID', 150000, 'evt-again')).toBe(
-        'IGNORED',
+        ApplyResult.IGNORED,
       );
       expect((await f.orderOf(order.id)).status).toBe('PAYMENT_PROCESSING');
 
@@ -483,7 +536,7 @@ describe('Results from the gateway (Integration)', () => {
       ).toBe(0);
       expect((await f.paymentOf(payment.id)).status).toBe('INITIATED');
       const retry = await f.apply(refTo(payment), 'PAID', 150000, 'evt-retry');
-      expect(retry).toBe('APPLIED');
+      expect(retry).toBe(ApplyResult.APPLIED);
       expect((await f.orderOf(order.id)).status).toBe('CONFIRMED');
     });
 
@@ -505,7 +558,7 @@ describe('Results from the gateway (Integration)', () => {
         new ApplyPaymentResultCommand('fake', refTo(payment), 'PAID', 150000),
       );
 
-      expect(result).toBe('APPLIED');
+      expect(result).toBe(ApplyResult.APPLIED);
       expect((await f.orderOf(order.id)).status).toBe('CONFIRMED');
       expect(
         await f.prisma.inboxMessage.count({

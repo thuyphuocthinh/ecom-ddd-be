@@ -5,6 +5,7 @@ import {
   GatewayUnavailable,
   InvalidWebhookPayload,
   InvalidWebhookSignature,
+  WebhookReplyKind,
   type WebhookNotice,
   type WebhookRequest,
 } from '../../domain/index.js';
@@ -469,19 +470,23 @@ describe('PayosPaymentGateway', () => {
 
   describe('webhookReply', () => {
     it('returns 200 for RECEIVED', () => {
-      expect(gateway.webhookReply('RECEIVED')).toEqual({
+      expect(gateway.webhookReply(WebhookReplyKind.RECEIVED)).toEqual({
         httpStatus: 200,
         body: { code: '00', message: 'Success' },
       });
     });
 
     it('returns 400 for INVALID_SIGNATURE and BAD_REQUEST', () => {
-      expect(gateway.webhookReply('INVALID_SIGNATURE').httpStatus).toBe(400);
-      expect(gateway.webhookReply('BAD_REQUEST').httpStatus).toBe(400);
+      expect(
+        gateway.webhookReply(WebhookReplyKind.INVALID_SIGNATURE).httpStatus,
+      ).toBe(400);
+      expect(
+        gateway.webhookReply(WebhookReplyKind.BAD_REQUEST).httpStatus,
+      ).toBe(400);
     });
 
-    it('returns 500 for ERROR', () => {
-      expect(gateway.webhookReply('ERROR').httpStatus).toBe(500);
+    it('returns 503 for ERROR', () => {
+      expect(gateway.webhookReply(WebhookReplyKind.ERROR).httpStatus).toBe(503);
     });
   });
 });

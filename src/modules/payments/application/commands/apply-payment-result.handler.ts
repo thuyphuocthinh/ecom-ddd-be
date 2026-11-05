@@ -13,15 +13,17 @@ import {
 import { ApplyPaymentResultCommand } from './apply-payment-result.command.js';
 import { FinishPaidPaymentCommand } from './finish-paid-payment.command.js';
 
-export type ApplyResult =
+export const ApplyResult = {
   /** The payment changed (money came in, or it failed). */
-  | 'APPLIED'
+  APPLIED: 'APPLIED',
   /** A message with this id was handled before. */
-  | 'DUPLICATE'
+  DUPLICATE: 'DUPLICATE',
   /** The gateway talks about a charge that is not ours. */
-  | 'UNKNOWN_PAYMENT'
+  UNKNOWN_PAYMENT: 'UNKNOWN_PAYMENT',
   /** The payment is already past this (a late or repeated report): nothing changed. */
-  | 'IGNORED';
+  IGNORED: 'IGNORED',
+} as const;
+export type ApplyResult = (typeof ApplyResult)[keyof typeof ApplyResult];
 
 /**
  * One way in for what a gateway says. The conditional update on the payment is what keeps it safe
@@ -58,11 +60,24 @@ export class ApplyPaymentResultHandler implements ICommandHandler<
     const source = `webhook:${command.provider}`;
     if (command.eventId !== undefined) {
       if (!(await this.inbox.record(source, command.eventId))) {
-        return 'DUPLICATE';
+        return ApplyResult.DUPLICATE;
       }
     }
     try {
-      return await this.apply(command);
+      const result = await this.apply(command);
+      if (
+        result === ApplyResult.UNKNOWN_PAYMENT &&
+        command.eventId !== undefined
+      ) {
+        await this.inbox
+          .forget(source, command.eventId)
+          .catch((forgetError: Error) =>
+            this.logger.error(
+              `Could not take message ${command.eventId} back out of the inbox: ${forgetError.message}`,
+            ),
+          );
+      }
+      return result;
     } catch (error) {
       if (command.eventId !== undefined) {
         await this.inbox
@@ -85,11 +100,11 @@ export class ApplyPaymentResultHandler implements ICommandHandler<
       command.providerRef,
     );
     if (!payment) {
-      // Not ours: nothing to change, and the gateway must stop sending it
+      // Not found yet (transient race condition before attachCharge, or not ours)
       this.logger.warn(
         `A report from ${command.provider} about a charge we do not know (${command.status})`,
       );
-      return 'UNKNOWN_PAYMENT';
+      return ApplyResult.UNKNOWN_PAYMENT;
     }
     return command.status === 'PAID'
       ? this.paid(payment, command.amount)
@@ -104,7 +119,7 @@ export class ApplyPaymentResultHandler implements ICommandHandler<
       this.logger.error(
         `Payment ${payment.id}: the gateway says it was paid but took ${collected}; ignored`,
       );
-      return 'IGNORED';
+      return ApplyResult.IGNORED;
     }
     const moved = await this.payments.transition(
       payment.id,
@@ -113,7 +128,7 @@ export class ApplyPaymentResultHandler implements ICommandHandler<
       paymentSucceededEvent(payment, collected),
       { paidAmount: collected },
     );
-    if (!moved) return 'IGNORED';
+    if (!moved) return ApplyResult.IGNORED;
 
     // The order is the next step; if it fails the sweep finishes it
     try {
@@ -123,7 +138,7 @@ export class ApplyPaymentResultHandler implements ICommandHandler<
         `Payment ${moved.id} is paid but finishing it failed (${(error as Error).message}); the sweep will`,
       );
     }
-    return 'APPLIED';
+    return ApplyResult.APPLIED;
   }
 
   private async failed(payment: Payment): Promise<ApplyResult> {
@@ -133,7 +148,7 @@ export class ApplyPaymentResultHandler implements ICommandHandler<
       PaymentStatus.FAILED,
       paymentFailedEvent(payment),
     );
-    if (!moved) return 'IGNORED';
+    if (!moved) return ApplyResult.IGNORED;
 
     // The customer may try again: the order goes back to PENDING (it may not be waiting any more)
     try {
@@ -143,6 +158,6 @@ export class ApplyPaymentResultHandler implements ICommandHandler<
         `Order ${payment.orderId} was not opened again after payment ${payment.id} failed (${(error as Error).message})`,
       );
     }
-    return 'APPLIED';
+    return ApplyResult.APPLIED;
   }
 }

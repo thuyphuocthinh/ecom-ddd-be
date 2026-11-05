@@ -1,12 +1,13 @@
 import { randomUUID } from 'crypto';
 import {
+  ChargeStatus,
   GatewayRejected,
   GatewayUnavailable,
   InvalidWebhookPayload,
+  WebhookReplyKind,
   signWebhook,
   verifyWebhookSignature,
   type ChargeResult,
-  type ChargeStatus,
   type ChargeStatusResult,
   type CreateChargeInput,
   type IPaymentGateway,
@@ -14,7 +15,6 @@ import {
   type RefundResult,
   type WebhookNotice,
   type WebhookReply,
-  type WebhookReplyKind,
   type WebhookRequest,
 } from '../../domain/index.js';
 
@@ -74,7 +74,7 @@ export class FakePaymentGateway implements IPaymentGateway {
       paymentId: input.paymentId,
       orderId: input.orderId,
       amount: input.amount,
-      state: 'PENDING',
+      state: ChargeStatus.PENDING,
       collected: null,
     };
     this.byRef.set(charge.providerRef, charge);
@@ -88,7 +88,7 @@ export class FakePaymentGateway implements IPaymentGateway {
     return {
       status: charge.state,
       amount:
-        charge.state === 'PAID'
+        charge.state === ChargeStatus.PAID
           ? (charge.collected ?? charge.amount)
           : charge.amount,
     };
@@ -131,14 +131,14 @@ export class FakePaymentGateway implements IPaymentGateway {
 
   webhookReply(kind: WebhookReplyKind): WebhookReply {
     switch (kind) {
-      case 'RECEIVED':
+      case WebhookReplyKind.RECEIVED:
         return { httpStatus: 200, body: { received: true } };
-      case 'INVALID_SIGNATURE':
+      case WebhookReplyKind.INVALID_SIGNATURE:
         return { httpStatus: 401, body: { error: 'invalid signature' } };
-      case 'BAD_REQUEST':
+      case WebhookReplyKind.BAD_REQUEST:
         return { httpStatus: 400, body: { error: 'bad request' } };
-      case 'ERROR':
-        return { httpStatus: 500, body: { error: 'try again later' } };
+      case WebhookReplyKind.ERROR:
+        return { httpStatus: 503, body: { error: 'try again later' } };
     }
   }
 
@@ -162,13 +162,13 @@ export class FakePaymentGateway implements IPaymentGateway {
   /** The "customer" pays. `collected` defaults to the amount asked; give another to test a wrong amount. */
   markPaid(providerRef: string, collected?: number): void {
     const charge = this.chargeOf(providerRef);
-    charge.state = 'PAID';
+    charge.state = ChargeStatus.PAID;
     charge.collected = collected ?? charge.amount;
   }
 
   /** The payment does not work (card declined...). */
   markFailed(providerRef: string): void {
-    this.chargeOf(providerRef).state = 'FAILED';
+    this.chargeOf(providerRef).state = ChargeStatus.FAILED;
   }
 
   /** The next `times` calls of `operation` fail as if the gateway could not be reached. */

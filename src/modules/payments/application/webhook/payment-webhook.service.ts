@@ -4,12 +4,13 @@ import {
   InvalidWebhookPayload,
   InvalidWebhookSignature,
   PAYMENT_GATEWAY,
+  WebhookReplyKind,
   type IPaymentGateway,
   type WebhookReply,
   type WebhookRequest,
 } from '../../domain/index.js';
 import { ApplyPaymentResultCommand } from '../commands/apply-payment-result.command.js';
-import type { ApplyResult } from '../commands/apply-payment-result.handler.js';
+import { ApplyResult } from '../commands/apply-payment-result.handler.js';
 
 /**
  * What happens to a webhook once it has reached the server, the same for every gateway: the
@@ -42,16 +43,16 @@ export class PaymentWebhookService {
     } catch (error) {
       if (error instanceof InvalidWebhookSignature) {
         this.logger.warn(`Webhook refused: ${error.message}`);
-        return this.gateway.webhookReply('INVALID_SIGNATURE');
+        return this.gateway.webhookReply(WebhookReplyKind.INVALID_SIGNATURE);
       }
       if (error instanceof InvalidWebhookPayload) {
         this.logger.warn(`Webhook refused: ${error.message}`);
-        return this.gateway.webhookReply('BAD_REQUEST');
+        return this.gateway.webhookReply(WebhookReplyKind.BAD_REQUEST);
       }
       this.logger.error(
         `Webhook could not be read: ${(error as Error).message}`,
       );
-      return this.gateway.webhookReply('ERROR');
+      return this.gateway.webhookReply(WebhookReplyKind.ERROR);
     }
 
     try {
@@ -67,18 +68,18 @@ export class PaymentWebhookService {
           notice.eventId,
         ),
       );
-      if (result === 'UNKNOWN_PAYMENT') {
-        // Answered "received" so the gateway stops sending it; worth a look by a person
+      if (result === ApplyResult.UNKNOWN_PAYMENT) {
         this.logger.warn(
-          `Webhook ${notice.eventId} is about a charge we do not have`,
+          `Webhook ${notice.eventId} is about a charge we do not have yet (transient); asking gateway to retry`,
         );
+        return this.gateway.webhookReply(WebhookReplyKind.ERROR);
       }
-      return this.gateway.webhookReply('RECEIVED');
+      return this.gateway.webhookReply(WebhookReplyKind.RECEIVED);
     } catch (error) {
       this.logger.error(
         `Webhook ${notice.eventId} could not be applied: ${(error as Error).message}`,
       );
-      return this.gateway.webhookReply('ERROR');
+      return this.gateway.webhookReply(WebhookReplyKind.ERROR);
     }
   }
 }
