@@ -60,6 +60,10 @@ export class FakePaymentGateway implements IPaymentGateway {
 
   // ── the gateway interface ─────────────────────────────────────────────────
 
+  deriveProviderRef(paymentId: string): string | null {
+    return this.byPayment.get(paymentId)?.providerRef ?? null;
+  }
+
   async createCharge(input: CreateChargeInput): Promise<ChargeResult> {
     this.guard('createCharge');
     if (!Number.isFinite(input.amount) || input.amount <= 0) {

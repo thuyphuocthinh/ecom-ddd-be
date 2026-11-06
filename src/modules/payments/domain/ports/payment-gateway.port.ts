@@ -45,6 +45,12 @@ export interface IPaymentGateway {
 
   /** The answer to send the gateway, in the shape it expects. */
   webhookReply(kind: WebhookReplyKind): WebhookReply;
+
+  /**
+   * Optional: derives the provider charge reference deterministically from paymentId.
+   * Enables crash recovery and reconciliation when server crashes before storing providerRef in DB.
+   */
+  deriveProviderRef?(paymentId: string): string | null;
 }
 
 export interface CreateChargeInput {

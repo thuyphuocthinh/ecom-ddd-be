@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   ChargeStatus,
   GatewayRejected,
@@ -57,11 +58,23 @@ const DEFAULT_TIMEOUT_MS = 10_000;
 const PAYOS_LOCAL_TIME = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/;
 
 /**
+ * Derives a deterministic positive integer orderCode for PayOS from paymentId (UUIDv5).
+ * PayOS requires orderCode <= 9007199254740991 (Number.MAX_SAFE_INTEGER, 53 bits).
+ * We take the first 6 bytes (48 bits unsigned int) from SHA-256("payos:" + paymentId).
+ * Range: 1 <= orderCode <= 281,474,976,710,655 (0 is mapped to 1).
+ * Enforces 100% idempotent PayOS request creation per payment attempt (200Lab Bài 05).
+ */
+export function derivePayosOrderCode(paymentId: string): number {
+  const hash = createHash('sha256').update(`payos:${paymentId}`).digest();
+  const code = hash.readUIntBE(0, 6);
+  return code === 0 ? 1 : code;
+}
+
+/**
  * Adapter for PayOS (VietQR). Uses the built-in `fetch` and `node:crypto`, no PayOS library.
  *
- * `createCharge` is NOT safe to repeat by itself: every call makes a new PayOS payment request with
- * a new `orderCode`. `StartPaymentHandler` is what asks once per payment, and a request that was
- * made but never stored expires at `expiresAt`, so nobody can pay it after the time to pay is over.
+ * `createCharge` is deterministic and safe to repeat: every call for the same `paymentId`
+ * uses the same `orderCode` derived via `derivePayosOrderCode` (200Lab Bài 05).
  */
 export class PayosPaymentGateway implements IPaymentGateway {
   readonly name = 'payos';
@@ -74,14 +87,16 @@ export class PayosPaymentGateway implements IPaymentGateway {
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   }
 
+  deriveProviderRef(paymentId: string): string {
+    return String(derivePayosOrderCode(paymentId));
+  }
+
   async createCharge(input: CreateChargeInput): Promise<ChargeResult> {
     if (!Number.isFinite(input.amount) || input.amount <= 0) {
       throw new GatewayRejected('the amount must be more than 0');
     }
 
-    // PayOS wants a whole number, at most 9007199254740991, that it has not seen before: the
-    // milliseconds since 1970 with three random digits after them (about 1.8e15) fits and rarely repeats
-    const orderCode = Date.now() * 1000 + Math.floor(Math.random() * 1000);
+    const orderCode = derivePayosOrderCode(input.paymentId);
     const amount = Math.round(input.amount);
     const description = `DH ${orderCode}`;
     const { returnUrl, cancelUrl, checksumKey } = this.options;

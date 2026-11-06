@@ -158,18 +158,12 @@ describe('ApplyPaymentResultHandler', () => {
     expect(inbox.record).toHaveBeenCalledWith('webhook:fake', 'evt-1');
   });
 
-  it('moves INITIATED, FAILED and EXPIRED payments to SUCCEEDED (the money wins) and records what came in', async () => {
+  it('moves INITIATED payments to SUCCEEDED and records what came in', async () => {
     await apply('PAID', 1000);
 
     const [id, from, to, event, move] = payments.transition.mock.calls[0];
     expect(id).toBe('pay-1');
-    expect([...from].sort()).toEqual(
-      [
-        PaymentStatus.EXPIRED,
-        PaymentStatus.FAILED,
-        PaymentStatus.INITIATED,
-      ].sort(),
-    );
+    expect([...from]).toEqual([PaymentStatus.INITIATED]);
     expect(to).toBe(PaymentStatus.SUCCEEDED);
     expect(event).toMatchObject({
       type: 'payment.succeeded',

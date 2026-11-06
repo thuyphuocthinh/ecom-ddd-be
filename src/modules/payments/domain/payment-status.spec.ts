@@ -15,8 +15,6 @@ const ALLOWED: Array<[PaymentStatus, PaymentStatus]> = [
   [INITIATED, SUCCEEDED],
   [INITIATED, FAILED],
   [INITIATED, EXPIRED],
-  [FAILED, SUCCEEDED],
-  [EXPIRED, SUCCEEDED],
   [SUCCEEDED, REFUND_PENDING],
   [REFUND_PENDING, REFUNDED],
 ];
@@ -51,7 +49,17 @@ describe('canTransition', () => {
       FAILED,
       INITIATED,
     ],
+    [
+      'a failed payment does not move to succeeded (200Lab Bài 15)',
+      FAILED,
+      SUCCEEDED,
+    ],
     ['an expired payment does not start again', EXPIRED, INITIATED],
+    [
+      'an expired payment does not move to succeeded (200Lab Bài 15)',
+      EXPIRED,
+      SUCCEEDED,
+    ],
     [
       'a failed payment is not refunded: no money came in',
       FAILED,
@@ -86,11 +94,9 @@ describe('the table itself', () => {
     expect(TRANSITIONS.filter(([from]) => from === REFUNDED)).toEqual([]);
   });
 
-  it('lets money win: the only way out of FAILED and of EXPIRED is to SUCCEEDED', () => {
+  it('FAILED and EXPIRED are terminal statuses with no transitions out (200Lab Bài 15)', () => {
     for (const from of [FAILED, EXPIRED]) {
-      expect(TRANSITIONS.filter(([f]) => f === from).map(([, t]) => t)).toEqual(
-        [SUCCEEDED],
-      );
+      expect(TRANSITIONS.filter(([f]) => f === from)).toEqual([]);
     }
   });
 
@@ -105,9 +111,7 @@ describe('the table itself', () => {
 
 describe('statusesBefore', () => {
   it('lists the statuses a payment may be in just before a move', () => {
-    expect(statusesBefore(SUCCEEDED).sort()).toEqual(
-      [EXPIRED, FAILED, INITIATED].sort(),
-    );
+    expect(statusesBefore(SUCCEEDED)).toEqual([INITIATED]);
     expect(statusesBefore(FAILED)).toEqual([INITIATED]);
     expect(statusesBefore(EXPIRED)).toEqual([INITIATED]);
     expect(statusesBefore(REFUND_PENDING)).toEqual([SUCCEEDED]);

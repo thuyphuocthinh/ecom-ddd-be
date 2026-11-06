@@ -518,35 +518,44 @@ describe('StartPaymentHandler', () => {
   });
 
   describe('when the gateway fails (AC-4)', () => {
-    it.each([
-      ['cannot be reached', () => new GatewayUnavailable()],
-      ['refuses the request', () => new GatewayRejected('no')],
-    ])(
-      'a gateway that %s: the payment is failed, the order is opened again, and the customer gets PAY-006 (503)',
-      async (_, error) => {
-        const s = setup();
-        s.createCharge.mockRejectedValueOnce(error());
+    it('a gateway that refuses the request: the payment is failed, the order is opened again, and the customer gets PAY-006 (503)', async () => {
+      const s = setup();
+      s.createCharge.mockRejectedValueOnce(new GatewayRejected('no'));
 
-        const thrown = await rejection(s.handler.execute(start()));
+      const thrown = await rejection(s.handler.execute(start()));
 
-        expect(thrown.code).toBe(PaymentErrorCodes.GATEWAY_UNAVAILABLE.code);
-        expect(thrown.status).toBe(503);
-        expect(s.payments.transition).toHaveBeenCalledWith(
-          derivePaymentId(ORDER_ID, KEY),
-          [PaymentStatus.INITIATED],
-          PaymentStatus.FAILED,
-          expect.objectContaining({ type: 'payment.failed' }),
-        );
-        expect(s.commandBus.execute.mock.calls.map(([c]) => c)).toContainEqual(
-          new ReopenOrderCommand(ORDER_ID),
-        );
-        expect(s.payments.attachCharge).not.toHaveBeenCalled();
-      },
-    );
+      expect(thrown.code).toBe(PaymentErrorCodes.GATEWAY_UNAVAILABLE.code);
+      expect(thrown.status).toBe(503);
+      expect(s.payments.transition).toHaveBeenCalledWith(
+        derivePaymentId(ORDER_ID, KEY),
+        [PaymentStatus.INITIATED],
+        PaymentStatus.FAILED,
+        expect.objectContaining({ type: 'payment.failed' }),
+      );
+      expect(s.commandBus.execute.mock.calls.map(([c]) => c)).toContainEqual(
+        new ReopenOrderCommand(ORDER_ID),
+      );
+      expect(s.payments.attachCharge).not.toHaveBeenCalled();
+    });
+
+    it('a gateway that times out or cannot be reached: keeps INITIATED, does not reopen order (200Lab Bài 15)', async () => {
+      const s = setup();
+      s.createCharge.mockRejectedValueOnce(new GatewayUnavailable());
+
+      const thrown = await rejection(s.handler.execute(start()));
+
+      expect(thrown.code).toBe(PaymentErrorCodes.GATEWAY_UNAVAILABLE.code);
+      expect(thrown.status).toBe(503);
+      expect(s.payments.transition).not.toHaveBeenCalled();
+      expect(
+        s.commandBus.execute.mock.calls.map(([c]) => c),
+      ).not.toContainEqual(new ReopenOrderCommand(ORDER_ID));
+      expect(s.payments.attachCharge).not.toHaveBeenCalled();
+    });
 
     it('does not reopen the order when it was not this request that failed the payment', async () => {
       const s = setup();
-      s.createCharge.mockRejectedValueOnce(new GatewayUnavailable());
+      s.createCharge.mockRejectedValueOnce(new GatewayRejected('no'));
       s.payments.transition.mockResolvedValueOnce(null as never);
 
       await rejection(s.handler.execute(start()));
@@ -556,7 +565,7 @@ describe('StartPaymentHandler', () => {
 
     it('still answers PAY-006 when the payment cannot be marked failed (the sweep expires it)', async () => {
       const s = setup();
-      s.createCharge.mockRejectedValueOnce(new GatewayUnavailable());
+      s.createCharge.mockRejectedValueOnce(new GatewayRejected('no'));
       s.payments.transition.mockRejectedValueOnce(new Error('Postgres down'));
 
       const error = await rejection(s.handler.execute(start()));

@@ -134,7 +134,7 @@ describe('Payment.restore and what it can tell', () => {
       restored({ status: PaymentStatus.FAILED }).canMoveTo(
         PaymentStatus.SUCCEEDED,
       ),
-    ).toBe(true);
+    ).toBe(false);
   });
 
   it('refunds what was really collected, not what the order costs', () => {

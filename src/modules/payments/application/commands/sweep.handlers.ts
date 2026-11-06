@@ -13,6 +13,7 @@ import {
   sweepInBatches,
 } from '../../../orders/application/index.js';
 import {
+  ChargeStatus,
   GatewayRejected,
   GatewayUnavailable,
   PAYMENT_GATEWAY,
@@ -41,6 +42,11 @@ import {
 export const RECONCILE_GRACE_SECONDS = 60;
 export const PAID_GRACE_SECONDS = 30;
 export const STUCK_ORDER_GRACE_SECONDS = 60;
+
+/** Sentinel value when the gateway cannot be reached during reconciliation */
+export const GATEWAY_UNREACHABLE = 'UNREACHABLE' as const;
+export type AskGatewayOutcome =
+  ChargeStatusResult | null | typeof GATEWAY_UNREACHABLE;
 
 const isNotAllowed = (error: unknown) =>
   error instanceof DomainException &&
@@ -95,17 +101,35 @@ export class ReconcilePendingPaymentsHandler implements ICommandHandler<
     const payment = await this.payments.findById(paymentId);
     if (!payment || payment.status !== PaymentStatus.INITIATED) return false;
 
-    const report = await this.askGateway(payment);
-    if (report === 'UNREACHABLE') return false;
+    // Resolve providerRef from stored DB field, or deterministically derive via gateway if available (crash recovery)
+    const providerRef =
+      payment.providerRef ??
+      this.gateway.deriveProviderRef?.(payment.id) ??
+      null;
 
-    if (report && report.status !== 'PENDING' && payment.providerRef) {
+    const report = providerRef
+      ? await this.askGateway(payment.id, providerRef)
+      : null;
+    if (report === GATEWAY_UNREACHABLE) return false;
+
+    if (report && report.status !== ChargeStatus.PENDING && providerRef) {
+      // If payment didn't have providerRef stored (crash before attachCharge), attach it now
+      // so ApplyPaymentResultHandler will find the record via findByProviderRef
+      if (!payment.providerRef) {
+        await this.payments.attachCharge(payment.id, {
+          providerRef,
+          qrCode: payment.qrCode ?? '',
+          payUrl: payment.payUrl,
+        });
+      }
+
       const applied = await this.commandBus.execute<
         ApplyPaymentResultCommand,
         ApplyResult
       >(
         new ApplyPaymentResultCommand(
           payment.provider,
-          payment.providerRef,
+          providerRef,
           report.status,
           report.amount,
         ),
@@ -117,18 +141,18 @@ export class ReconcilePendingPaymentsHandler implements ICommandHandler<
 
   /** null when the gateway does not know the charge (or there was no charge yet). */
   private async askGateway(
-    payment: Payment,
-  ): Promise<ChargeStatusResult | null | 'UNREACHABLE'> {
-    if (!payment.providerRef) return null;
+    paymentId: string,
+    providerRef: string,
+  ): Promise<AskGatewayOutcome> {
     try {
-      return await this.gateway.queryCharge(payment.providerRef);
+      return await this.gateway.queryCharge(providerRef);
     } catch (error) {
       if (error instanceof GatewayRejected) return null;
       if (error instanceof GatewayUnavailable) {
         this.logger.warn(
-          `Payment ${payment.id}: the gateway could not be asked now (${error.message}); next round`,
+          `Payment ${paymentId}: the gateway could not be asked now (${error.message}); next round`,
         );
-        return 'UNREACHABLE';
+        return GATEWAY_UNREACHABLE;
       }
       throw error;
     }

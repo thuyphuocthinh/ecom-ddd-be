@@ -227,11 +227,18 @@ export class StartPaymentHandler implements ICommandHandler<
         expiresAt: payment.expiresAt,
       });
     } catch (error) {
-      if (
-        error instanceof GatewayUnavailable ||
-        error instanceof GatewayRejected
-      ) {
+      if (error instanceof GatewayRejected) {
+        // Gateway refused explicitly (invalid parameters, blocked merchant): safe to mark FAILED & reopen
         await this.failBecauseOfGateway(payment, error);
+        throw new PaymentDomainException(PaymentErrorCodes.GATEWAY_UNAVAILABLE);
+      }
+      if (error instanceof GatewayUnavailable) {
+        // 200Lab Bài 01 & Bài 15: Timeout / Gateway unavailable is an unknown outcome.
+        // DO NOT mark FAILED and DO NOT reopen order. Keep INITIATED so client retry
+        // or Sweep A reconciliation can resolve it cleanly without dual-charge or stock race.
+        this.logger.warn(
+          `Payment ${payment.id}: gateway unavailable/timeout (${error.message}); keeping INITIATED for retry/reconciliation`,
+        );
         throw new PaymentDomainException(PaymentErrorCodes.GATEWAY_UNAVAILABLE);
       }
       throw error;

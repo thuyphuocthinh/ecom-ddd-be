@@ -14,16 +14,16 @@ export enum PaymentStatus {
 }
 
 /**
- * Every move a payment may make, and nothing else is allowed:
+ * Every move a payment may make, strictly following an immutable directed acyclic graph (200Lab):
  *
  *   INITIATED ──▶ SUCCEEDED ──▶ REFUND_PENDING ──▶ REFUNDED
- *       │            ▲
- *       ├──▶ FAILED ─┤        (the money turned out to have come in after all)
- *       └──▶ EXPIRED ┘
+ *       │
+ *       ├──▶ FAILED   (terminal: gateway rejected or cancelled)
+ *       └──▶ EXPIRED  (terminal: hold time-out and gateway confirmed no payment)
  *
- * "The money wins": a FAILED or EXPIRED payment becomes SUCCEEDED if the gateway later says the
- * money came in, because the money is real. The other way round never happens: a report of failure
- * that arrives after the money was reported changes nothing (SUCCEEDED cannot go back).
+ * "One-way ticket": a payment moves only forward from INITIATED to terminal outcomes.
+ * A payment is never failed on timeout; timeouts remain INITIATED until verified.
+ * Once reached, FAILED and EXPIRED are terminal.
  */
 export const TRANSITIONS: ReadonlyArray<
   readonly [PaymentStatus, PaymentStatus]
@@ -31,8 +31,6 @@ export const TRANSITIONS: ReadonlyArray<
   [PaymentStatus.INITIATED, PaymentStatus.SUCCEEDED],
   [PaymentStatus.INITIATED, PaymentStatus.FAILED],
   [PaymentStatus.INITIATED, PaymentStatus.EXPIRED],
-  [PaymentStatus.FAILED, PaymentStatus.SUCCEEDED],
-  [PaymentStatus.EXPIRED, PaymentStatus.SUCCEEDED],
   [PaymentStatus.SUCCEEDED, PaymentStatus.REFUND_PENDING],
   [PaymentStatus.REFUND_PENDING, PaymentStatus.REFUNDED],
 ];

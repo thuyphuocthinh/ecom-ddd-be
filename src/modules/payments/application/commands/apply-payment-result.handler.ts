@@ -2,6 +2,7 @@ import { CommandBus, CommandHandler, ICommandHandler } from '@nestjs/cqrs';
 import { Inject, Logger } from '@nestjs/common';
 import { ReopenOrderCommand } from '../../../orders/application/index.js';
 import {
+  ChargeStatus,
   Payment,
   PaymentStatus,
   paymentFailedEvent,
@@ -106,7 +107,7 @@ export class ApplyPaymentResultHandler implements ICommandHandler<
       );
       return ApplyResult.UNKNOWN_PAYMENT;
     }
-    return command.status === 'PAID'
+    return command.status === ChargeStatus.PAID
       ? this.paid(payment, command.amount)
       : this.failed(payment);
   }

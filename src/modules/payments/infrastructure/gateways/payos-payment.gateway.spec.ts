@@ -11,6 +11,7 @@ import {
 } from '../../domain/index.js';
 import {
   PayosPaymentGateway,
+  derivePayosOrderCode,
   type PayosGatewayOptions,
 } from './payos-payment.gateway.js';
 import {
@@ -240,8 +241,8 @@ function createHarness(): GatewayHarness {
     },
     replayWindow: false,
     canPayOtherAmount: true,
-    // Every call makes a new PayOS payment request; StartPaymentHandler asks once per payment
-    repeatGivesSameCharge: false,
+    // Safe to repeat: deterministic orderCode derived from paymentId (200Lab Bài 05)
+    repeatGivesSameCharge: true,
     // PayOS cannot send money back; the payment waits for a person to pay the customer by hand
     canRefund: false,
     cleanup: () => {
@@ -487,6 +488,31 @@ describe('PayosPaymentGateway', () => {
 
     it('returns 503 for ERROR', () => {
       expect(gateway.webhookReply(WebhookReplyKind.ERROR).httpStatus).toBe(503);
+    });
+  });
+
+  describe('derivePayosOrderCode and deriveProviderRef (200Lab Bài 05)', () => {
+    it('is 100% deterministic: the same paymentId always yields the same orderCode', () => {
+      const paymentId = randomUUID();
+      const code1 = derivePayosOrderCode(paymentId);
+      const code2 = derivePayosOrderCode(paymentId);
+      expect(code1).toBe(code2);
+      expect(code1).toBeGreaterThanOrEqual(1);
+      expect(code1).toBeLessThanOrEqual(Number.MAX_SAFE_INTEGER);
+    });
+
+    it('stays strictly within safe 48-bit range for all inputs', () => {
+      for (let i = 0; i < 100; i++) {
+        const code = derivePayosOrderCode(randomUUID());
+        expect(code).toBeGreaterThanOrEqual(1);
+        expect(code).toBeLessThanOrEqual(281474976710655);
+      }
+    });
+
+    it('gateway.deriveProviderRef returns the string form of derivePayosOrderCode', () => {
+      const paymentId = randomUUID();
+      const expected = String(derivePayosOrderCode(paymentId));
+      expect(gateway.deriveProviderRef(paymentId)).toBe(expected);
     });
   });
 });
