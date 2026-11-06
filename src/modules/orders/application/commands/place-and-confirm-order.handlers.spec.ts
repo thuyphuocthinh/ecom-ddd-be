@@ -29,6 +29,7 @@ import {
   PaymentMethod,
   deriveOrderId,
   type IOrderRepository,
+  type OrderVoucher,
 } from '../../domain/index.js';
 import { ConfirmOrderCommand } from './confirm-order.command.js';
 import { ConfirmOrderHandler } from './confirm-order.handler.js';
@@ -41,6 +42,7 @@ const ORDER_ID = deriveOrderId(USER, KEY);
 const HOLD_EXPIRES = new Date(Date.now() + 15 * 60_000);
 
 const ADDRESS = {
+  addressId: 'address-1',
   recipientName: 'A',
   phone: '0901234567',
   provinceCode: '01',
@@ -63,6 +65,7 @@ const sku = (skuId: string, price: number, published = true) => ({
 const orderOf = (
   paymentMethod: PaymentMethod,
   status: OrderStatus = OrderStatus.PENDING,
+  voucher?: OrderVoucher,
 ) => {
   const created = Order.create({
     userId: USER,
@@ -80,6 +83,7 @@ const orderOf = (
       },
     ],
     expiresAt: HOLD_EXPIRES,
+    voucher,
   });
   return Order.restore({ ...created, status } as never);
 };
@@ -188,7 +192,8 @@ const place = (
   method = PaymentMethod.ONLINE,
   key = KEY,
   voucherCode?: string | null,
-) => new PlaceOrderCommand(USER, key, 'address-1', method, voucherCode);
+  addressId = 'address-1',
+) => new PlaceOrderCommand(USER, key, addressId, method, voucherCode);
 
 const rejection = async (promise: Promise<unknown>) => {
   try {
@@ -292,6 +297,76 @@ describe('PlaceOrderHandler', () => {
       expect(result).toEqual({ order: existing, replayed: true });
       expect(calls).toEqual(['lock']);
       expect(orders.create).not.toHaveBeenCalled();
+    });
+
+    it('rejects with HTTP 422 ORD-007 when payment method is changed under the same key (200Lab Bài 05)', async () => {
+      const existing = orderOf(PaymentMethod.ONLINE);
+      const { handler } = setup({ existing });
+
+      const tamperedCmd = place(PaymentMethod.COD);
+      const error = await rejection(handler.execute(tamperedCmd));
+
+      expect(error.code).toBe(
+        OrderErrorCodes.IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_PARAMS.code,
+      );
+      expect(error.status).toBe(422);
+    });
+
+    it('rejects with HTTP 422 ORD-007 when voucher code is changed under the same key (200Lab Bài 05)', async () => {
+      const existing = orderOf(PaymentMethod.ONLINE);
+      const { handler } = setup({ existing });
+
+      const tamperedCmd = place(PaymentMethod.ONLINE, KEY, 'GIAM50K');
+      const error = await rejection(handler.execute(tamperedCmd));
+
+      expect(error.code).toBe('ORD-007');
+      expect(error.status).toBe(422);
+    });
+
+    it('rejects with HTTP 422 ORD-007 when an existing order with voucher is replayed without voucher (200Lab Bài 05)', async () => {
+      const existing = orderOf(PaymentMethod.ONLINE, OrderStatus.PENDING, {
+        voucherId: 'voucher-1',
+        code: 'GIAM50K',
+        discountAmount: 50,
+      });
+      const { handler } = setup({ existing });
+
+      const tamperedCmd = place(PaymentMethod.ONLINE, KEY, null);
+      const error = await rejection(handler.execute(tamperedCmd));
+
+      expect(error.code).toBe('ORD-007');
+      expect(error.status).toBe(422);
+    });
+
+    it('replays successfully when both payment method and voucher match (200Lab Bài 05)', async () => {
+      const existing = orderOf(PaymentMethod.ONLINE, OrderStatus.PENDING, {
+        voucherId: 'voucher-1',
+        code: 'GIAM50K',
+        discountAmount: 50,
+      });
+      const { handler } = setup({ existing });
+
+      const result = await handler.execute(
+        place(PaymentMethod.ONLINE, KEY, 'GIAM50K'),
+      );
+
+      expect(result).toEqual({ order: existing, replayed: true });
+    });
+
+    it('rejects with HTTP 422 ORD-007 when shipping address is changed under the same key (200Lab Bài 05)', async () => {
+      const existing = orderOf(PaymentMethod.ONLINE);
+      const { handler } = setup({ existing });
+
+      const tamperedCmd = place(
+        PaymentMethod.ONLINE,
+        KEY,
+        null,
+        'address-different-99',
+      );
+      const error = await rejection(handler.execute(tamperedCmd));
+
+      expect(error.code).toBe('ORD-007');
+      expect(error.status).toBe(422);
     });
 
     it('refuses a key that is not acceptable before taking any lock (ORD-005)', async () => {
@@ -686,7 +761,11 @@ describe('PlaceOrderHandler with a voucher', () => {
 
   it('does not give back the use when the order turns out to exist already: that use belongs to the order', async () => {
     const s = setup();
-    const saved = orderOf(PaymentMethod.ONLINE);
+    const saved = orderOf(PaymentMethod.ONLINE, OrderStatus.PENDING, {
+      voucherId: 'voucher-1',
+      code: 'GIAM50K',
+      discountAmount: 50,
+    });
     s.orders.create.mockRejectedValueOnce(
       new OrderAlreadyExistsError(ORDER_ID),
     );
@@ -702,7 +781,13 @@ describe('PlaceOrderHandler with a voucher', () => {
   });
 
   it('a request sent again for an order that exists answers it without asking the vouchers (AC-25)', async () => {
-    const s = setup({ existing: orderOf(PaymentMethod.ONLINE) });
+    const s = setup({
+      existing: orderOf(PaymentMethod.ONLINE, OrderStatus.PENDING, {
+        voucherId: 'voucher-1',
+        code: 'GIAM50K',
+        discountAmount: 50,
+      }),
+    });
 
     const result = await s.handler.execute(
       place(PaymentMethod.ONLINE, KEY, 'GIAM50K'),

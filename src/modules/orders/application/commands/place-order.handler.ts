@@ -113,18 +113,17 @@ export class PlaceOrderHandler implements ICommandHandler<
   }
 
   private async place(
-    {
-      userId,
-      idempotencyKey,
-      addressId,
-      paymentMethod,
-      voucherCode,
-    }: PlaceOrderCommand,
+    command: PlaceOrderCommand,
     orderId: string,
   ): Promise<PlaceOrderResult> {
+    const { userId, idempotencyKey, addressId, paymentMethod, voucherCode } =
+      command;
     // 1. A request sent again gets its own order back
     const existing = await this.orders.findById(orderId);
-    if (existing) return { order: existing, replayed: true };
+    if (existing) {
+      this.assertIdempotentParameters(existing, command);
+      return { order: existing, replayed: true };
+    }
 
     // 2. Everything that can say "no", before anything is held or written
     const lines = await this.cart.getLines(userId);
@@ -185,7 +184,10 @@ export class PlaceOrderHandler implements ICommandHandler<
         userId,
         idempotencyKey,
         paymentMethod,
-        shippingAddress: address,
+        shippingAddress: {
+          ...address,
+          addressId,
+        },
         items,
         expiresAt: hold.expiresAt,
         voucher,
@@ -196,7 +198,10 @@ export class PlaceOrderHandler implements ICommandHandler<
         // Another copy of this request saved it first: its hold is OUR hold (same order id), so
         // it must not be given back
         const saved = await this.orders.findById(orderId);
-        if (saved) return { order: saved, replayed: true };
+        if (saved) {
+          this.assertIdempotentParameters(saved, command);
+          return { order: saved, replayed: true };
+        }
       }
       // A refusal that retrying cannot change (the order itself is not acceptable) frees the
       // hold at once. Any other failure (a lost connection, a timeout) KEEPS the hold: the
@@ -326,6 +331,28 @@ export class PlaceOrderHandler implements ICommandHandler<
       // The order is saved; a cart that still shows the items is only untidy
       this.logger.warn(
         `Order for user ${userId}: could not clear the ordered items from the cart: ${(error as Error).message}`,
+      );
+    }
+  }
+
+  /**
+   * Chặn Bẫy 1 (200Lab Bài 05): Tái sử dụng Idempotency-Key với tham số bị thay đổi.
+   * Ngăn chặn việc tráo hình thức thanh toán, đổi voucher hoặc đổi địa chỉ trên cùng 1 key.
+   */
+  private assertIdempotentParameters(
+    existing: Order,
+    command: PlaceOrderCommand,
+  ): void {
+    const isSamePayment = existing.paymentMethod === command.paymentMethod;
+    const isSameVoucher =
+      (existing.voucherCode ?? null) === (command.voucherCode?.trim() || null);
+    const isSameAddress =
+      !existing.shippingAddress?.addressId ||
+      existing.shippingAddress.addressId === command.addressId;
+
+    if (!isSamePayment || !isSameVoucher || !isSameAddress) {
+      throw new OrderDomainException(
+        OrderErrorCodes.IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_PARAMS,
       );
     }
   }

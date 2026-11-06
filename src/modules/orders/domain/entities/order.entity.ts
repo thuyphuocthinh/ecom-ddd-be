@@ -32,6 +32,7 @@ export interface ShippingAddress {
   wardName: string;
   street: string;
   label: string | null;
+  addressId?: string;
 }
 
 /** One line of an order, as it was when the order was placed. */

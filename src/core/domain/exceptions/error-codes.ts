@@ -79,6 +79,12 @@ export const OrderErrorCodes = {
     message: 'The order cannot move to that status from where it is now',
     status: HttpStatus.CONFLICT,
   },
+  IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_PARAMS: {
+    code: 'ORD-007',
+    message:
+      'The Idempotency-Key has already been used with different request parameters',
+    status: HttpStatus.UNPROCESSABLE_ENTITY,
+  },
 };
 
 export const PaymentErrorCodes = {
