@@ -25,6 +25,15 @@ export interface NumberedPage<T> {
 export const NUMBERED_DEFAULT_PAGE_SIZE = 10;
 export const NUMBERED_MAX_PAGE_SIZE = 100;
 
+/** Giới hạn số trang tối đa cho phép duyệt số (chống tấn công cạn kiệt CPU do Deep Offset) */
+export const NUMBERED_MAX_PAGE = 100;
+
+/** Giới hạn số bản ghi bỏ qua (OFFSET) tối đa cho phép */
+export const NUMBERED_MAX_SKIP = 1000;
+
+/** Mốc đếm trần mặc định cho cơ chế Capped Count (totalCapped: true), tránh COUNT(*) cạn bảng lớn */
+export const NUMBERED_COUNT_CEILING = 1000;
+
 export function toNumberedPage<T>(
   rows: readonly T[],
   position: {

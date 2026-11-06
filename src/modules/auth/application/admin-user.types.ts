@@ -1,3 +1,4 @@
+import type { UserId } from '@/core/index.js';
 import type { UserRole, UserStatus } from '@prisma/client';
 
 /**
@@ -15,7 +16,7 @@ export interface AdminUserFilter {
 }
 
 export interface AdminUserSummary {
-  id: string;
+  id: UserId | string;
   name: string;
   displayName: string | null;
   email: string;
@@ -54,7 +55,7 @@ export interface AdminUserSession {
 }
 
 export interface AdminUserDetail {
-  id: string;
+  id: UserId | string;
   name: string;
   displayName: string | null;
   avatarUrl: string | null;

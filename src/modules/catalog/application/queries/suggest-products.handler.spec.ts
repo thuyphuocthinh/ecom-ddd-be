@@ -25,7 +25,7 @@ describe('SuggestProductsHandler', () => {
   it('delegates to ElasticsearchCatalogService when query is present', async () => {
     const mockResult = {
       query: 'ao',
-      categories: [{ name: 'Thời trang', count: 10 }],
+      categories: [{ id: 'cat_1', name: 'Thời trang', count: 10 }],
       products: [
         {
           id: 'p1',

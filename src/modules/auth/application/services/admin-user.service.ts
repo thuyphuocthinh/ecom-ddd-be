@@ -2,8 +2,9 @@ import { Injectable } from '@nestjs/common';
 import { Prisma, CredentialProvider, OrderStatus } from '@prisma/client';
 import {
   PrismaService,
-  toNumberedPageWithTotalPages,
-  parseNumberedPagination,
+  parseDefensivePagination,
+  toCappedNumberedPage,
+  toUserId,
   UserErrorCodes,
   type NumberedPage,
 } from '@/core/index.js';
@@ -47,7 +48,8 @@ export class AdminUserService {
   async listUsers(
     query: AdminUserFilter,
   ): Promise<NumberedPage<AdminUserSummary>> {
-    const { page, limit, skip } = parseNumberedPagination(query);
+    // 1. Parse & chặn trần Deep Offset tự động bằng tiện ích dùng chung
+    const { page, limit, skip } = parseDefensivePagination(query);
 
     const where: Prisma.UserWhereInput = {};
 
@@ -77,7 +79,8 @@ export class AdminUserService {
         where,
         skip,
         take: limit,
-        orderBy: { createdAt: 'desc' },
+        // Tie-breaker bắt buộc: Đảm bảo thứ tự dòng tất định 100%, không bị đảo dòng
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         include: {
           credentials: CREDENTIAL_IDENTIFIERS,
           _count: {
@@ -94,7 +97,7 @@ export class AdminUserService {
       const { email, phone } = this.contactOf(u.credentials);
 
       return {
-        id: u.id,
+        id: toUserId(u.id),
         name: this.nameOf(u.displayName, email),
         displayName: u.displayName,
         email,
@@ -107,17 +110,16 @@ export class AdminUserService {
       };
     });
 
-    return toNumberedPageWithTotalPages(data, {
-      page,
-      limit,
-      total,
-    });
+    // 2. Đóng gói trang kết quả kèm trần Capped Count tự động bằng tiện ích dùng chung
+    return toCappedNumberedPage(data, { page, limit, total });
   }
 
   async getUserDetail(id: string): Promise<AdminUserDetail> {
+    const userId = toUserId(id);
+
     const [user, totalSpentResult] = await Promise.all([
       this.prisma.user.findUnique({
-        where: { id },
+        where: { id: userId },
         include: {
           credentials: CREDENTIAL_IDENTIFIERS,
           addresses: {
@@ -149,7 +151,7 @@ export class AdminUserService {
         },
       }),
       this.prisma.order.aggregate({
-        where: { userId: id, status: { in: SPENT_ORDER_STATUSES } },
+        where: { userId, status: { in: SPENT_ORDER_STATUSES } },
         _sum: {
           total: true,
         },
@@ -159,7 +161,7 @@ export class AdminUserService {
     if (!user) {
       throw new UserDomainException(
         UserErrorCodes.USER_NOT_FOUND,
-        `User ${id} not found`,
+        `User ${userId} not found`,
       );
     }
 
@@ -192,7 +194,7 @@ export class AdminUserService {
     }));
 
     return {
-      id: user.id,
+      id: userId,
       name: this.nameOf(user.displayName, email),
       displayName: user.displayName,
       avatarUrl: user.avatarUrl,

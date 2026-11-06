@@ -86,6 +86,28 @@ describe('AdminVoucherService', () => {
         hasMore: false,
         totalCapped: false,
       });
+
+      expect(prisma.voucher.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        }),
+      );
+    });
+
+    it('throws BadRequestException when page exceeds NUMBERED_MAX_PAGE (deep offset defense)', async () => {
+      await expect(
+        service.listVouchers({ page: 101, limit: 10 }),
+      ).rejects.toThrow();
+    });
+
+    it('caps total at 1000 and sets totalCapped to true when count > 1000', async () => {
+      prisma.voucher.findMany.mockResolvedValue([fakeVoucherRow]);
+      prisma.voucher.count.mockResolvedValue(5000);
+
+      const result = await service.listVouchers({ page: 1, limit: 10 });
+      expect(result.meta.total).toBe(1000);
+      expect(result.meta.totalCapped).toBe(true);
+      expect(result.meta.totalPages).toBe(100);
     });
 
     it('filters by status and derives status correctly', async () => {

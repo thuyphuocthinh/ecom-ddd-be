@@ -41,7 +41,7 @@ describe('the query fields of a list', () => {
   );
 
   it('refuses a cursor that is too long', async () => {
-    await refused(parse(CursorPaginationQueryDto, { cursor: 'x'.repeat(101) }));
+    await refused(parse(CursorPaginationQueryDto, { cursor: 'x'.repeat(513) }));
   });
 
   it('adds limit and cursor to another query class, with the same checks', async () => {

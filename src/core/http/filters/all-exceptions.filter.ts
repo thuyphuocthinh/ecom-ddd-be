@@ -11,6 +11,28 @@ import { ClsService } from 'nestjs-cls';
 import { DomainException } from '../../domain/exceptions/domain.exception.js';
 import { CoreErrorCodes } from '../../domain/exceptions/error-codes.js';
 import { randomUUID } from 'crypto';
+import {
+  buildErrorTypeUri,
+  type ProblemDetailsResponse,
+  type InvalidParam,
+} from '../types/problem-details.js';
+
+/** Chuyển đổi HTTP Status Code sang tiêu đề ngắn gọn (HTTP Title / Reason Phrase) */
+function getHttpStatusTitle(status: number): string {
+  const titles: Record<number, string> = {
+    [HttpStatus.BAD_REQUEST]: 'Bad Request',
+    [HttpStatus.UNAUTHORIZED]: 'Unauthorized',
+    [HttpStatus.FORBIDDEN]: 'Forbidden',
+    [HttpStatus.NOT_FOUND]: 'Not Found',
+    [HttpStatus.CONFLICT]: 'Conflict',
+    [HttpStatus.UNPROCESSABLE_ENTITY]: 'Unprocessable Content',
+    [HttpStatus.TOO_MANY_REQUESTS]: 'Too Many Requests',
+    [HttpStatus.PAYLOAD_TOO_LARGE]: 'Payload Too Large',
+    [HttpStatus.INTERNAL_SERVER_ERROR]: 'Internal Server Error',
+    [HttpStatus.SERVICE_UNAVAILABLE]: 'Service Unavailable',
+  };
+  return titles[status] || 'Error';
+}
 
 @Catch()
 export class AllExceptionsFilter implements ExceptionFilter {
@@ -27,60 +49,108 @@ export class AllExceptionsFilter implements ExceptionFilter {
     let status = HttpStatus.INTERNAL_SERVER_ERROR;
     let message = CoreErrorCodes.SYSTEM_ERROR.message;
     let code = CoreErrorCodes.SYSTEM_ERROR.code;
-    let errors: any = null;
+    let errors: unknown = null;
+    let invalidParams: InvalidParam[] | undefined = undefined;
 
     if (exception instanceof HttpException) {
       status = exception.getStatus();
-      const res = exception.getResponse() as any;
+      const res = exception.getResponse() as Record<string, unknown> | string;
 
-      if (status === HttpStatus.BAD_REQUEST && Array.isArray(res.message)) {
-        message = CoreErrorCodes.VALIDATION_ERROR.message;
-        code = CoreErrorCodes.VALIDATION_ERROR.code;
-        errors = res.message;
+      if (typeof res === 'object' && res !== null) {
+        // 1. Trường hợp lỗi ném từ ValidationExceptionFactory
+        if (Array.isArray(res.invalid_params)) {
+          message =
+            (res.message as string) || CoreErrorCodes.VALIDATION_ERROR.message;
+          code = (res.code as string) || CoreErrorCodes.VALIDATION_ERROR.code;
+          invalidParams = res.invalid_params as InvalidParam[];
+          errors = res.invalid_params;
+        } else if (
+          status === HttpStatus.BAD_REQUEST &&
+          Array.isArray(res.message)
+        ) {
+          // 2. Fallback cho mảng message chuỗi thô từ ValidationPipe mặc định
+          message = CoreErrorCodes.VALIDATION_ERROR.message;
+          code = CoreErrorCodes.VALIDATION_ERROR.code;
+          errors = res.message;
+          invalidParams = (res.message as string[]).map((msg) => ({
+            name: 'request',
+            reason: String(msg),
+          }));
+        } else {
+          // 3. HttpException thông thường
+          message = (res.message as string) || exception.message;
+          code = (res.code as string) || `HTTP_${status}`;
+          if (res.errors) errors = res.errors;
+        }
       } else {
-        message =
-          (typeof res === 'object' && res?.message) || exception.message;
-        code = (typeof res === 'object' && res?.code) || `HTTP_${status}`;
+        message = exception.message;
+        code = `HTTP_${status}`;
       }
     } else if (exception instanceof DomainException) {
       status = exception.status;
       message = exception.message;
       code = exception.code;
       errors = exception.details || null;
-      // A refusal that says when to come back also says so in the standard header
+
+      if (
+        exception.details &&
+        typeof exception.details === 'object' &&
+        Array.isArray(
+          (exception.details as { invalid_params?: unknown }).invalid_params,
+        )
+      ) {
+        invalidParams = (
+          exception.details as { invalid_params: InvalidParam[] }
+        ).invalid_params;
+      }
+
+      // Đặt Retry-After header nếu domain exception yêu cầu
       const retryAfter = (exception.details as { retryAfterSeconds?: unknown })
         ?.retryAfterSeconds;
       if (typeof retryAfter === 'number' && retryAfter > 0) {
         response.setHeader('Retry-After', String(Math.ceil(retryAfter)));
       }
     } else if (isMulterError(exception)) {
-      // A bad upload (wrong field name, too many files, too big). Nest maps only some of
-      // multer's messages, so the rest would surface as a 500; they are all the sender's doing.
       status =
         exception.code === 'LIMIT_FILE_SIZE'
           ? HttpStatus.PAYLOAD_TOO_LARGE
           : HttpStatus.BAD_REQUEST;
       message = exception.message;
       code = `HTTP_${status}`;
+      invalidParams = [
+        { name: 'file', reason: exception.message, code: exception.code },
+      ];
     }
-    // Anything else is an unexpected failure (Prisma, Redis, a bug...). Its message
-    // can carry SQL, table/column names or connection details, so the client only
-    // gets the generic 500 message; the real error is logged below.
 
-    // Ghi log lỗi, AppLogger sẽ tự động thêm [TraceId-...] ở đầu nên không cần thêm thủ công ở đây
+    // Ghi log lỗi an toàn
     this.logger.error(
       `${request.method} ${request.url} - ${status} - ${message}`,
       exception instanceof Error ? exception.stack : '',
     );
 
-    response.status(status).json({
-      statusCode: status,
+    // Bắt buộc đặt Header RFC 9457
+    response.setHeader('Content-Type', 'application/problem+json');
+
+    const problemResponse: ProblemDetailsResponse = {
+      // Chuẩn RFC 9457
+      type: buildErrorTypeUri(code),
+      title: getHttpStatusTitle(status),
+      status,
+      detail: message,
+      instance: request.originalUrl || request.url,
       code,
-      message,
-      ...(errors && { errors }),
-      traceId,
+      ...(invalidParams ? { invalid_params: invalidParams } : {}),
+      trace_id: traceId,
       timestamp: new Date().toISOString(),
-    });
+
+      // Backward Compatibility
+      statusCode: status,
+      message,
+      ...(errors !== null && errors !== undefined ? { errors } : {}),
+      traceId,
+    };
+
+    response.status(status).json(problemResponse);
   }
 }
 
@@ -88,7 +158,6 @@ interface MulterErrorLike extends Error {
   code: string;
 }
 
-/** multer's own error, recognised by name so this file does not depend on the multer package. */
 function isMulterError(exception: unknown): exception is MulterErrorLike {
   return (
     exception instanceof Error &&

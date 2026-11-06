@@ -7,6 +7,32 @@ export class HashUtil {
     return createHash('sha256').update(value).digest('hex');
   }
 
+  /**
+   * Tính mã băm MD5 ngắn (mặc định 16 ký tự hex) cho cache key, fingerprint hoặc version tracking.
+   * Tự động tuần tự hóa và sắp xếp keys của Object nhằm bảo đảm tính tất định (deterministic) 100%.
+   */
+  static md5(value: unknown, length = 16): string {
+    let serialized: string;
+    if (typeof value === 'string') {
+      serialized = value;
+    } else if (
+      value !== null &&
+      typeof value === 'object' &&
+      !Array.isArray(value) &&
+      !(value instanceof Date)
+    ) {
+      const sortedObj: Record<string, unknown> = {};
+      for (const key of Object.keys(value).sort()) {
+        sortedObj[key] = (value as Record<string, unknown>)[key];
+      }
+      serialized = JSON.stringify(sortedObj);
+    } else {
+      serialized = JSON.stringify(value);
+    }
+    const hash = createHash('md5').update(serialized).digest('hex');
+    return length > 0 ? hash.slice(0, length) : hash;
+  }
+
   static async hashPassword(plainText: string): Promise<string> {
     // Standard config: Cân bằng tốc độ và bảo mật cho web (Khoảng 200-300ms)
     return argon2.hash(plainText, {

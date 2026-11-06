@@ -55,7 +55,7 @@ describe('AdminInventoryService', () => {
       async (
         _sku: string,
         _onHand: number,
-        before?: (c: StockChange) => any,
+        before?: (c: StockChange) => unknown,
       ) => {
         await before?.(stockChange);
         return stockChange;
@@ -137,6 +137,23 @@ describe('AdminInventoryService', () => {
       expect(result.meta.totalPages).toBe(1);
       expect(prisma.sku.findMany).not.toHaveBeenCalled();
     });
+
+    it('throws BadRequestException when page exceeds NUMBERED_MAX_PAGE (deep offset defense)', async () => {
+      await expect(
+        service.listInventory({ page: 101, limit: 10 }),
+      ).rejects.toThrow();
+    });
+
+    it('caps total at 1000 and sets totalCapped to true when total count > 1000', async () => {
+      prisma.$queryRaw
+        .mockResolvedValueOnce([{ id: 'sku_1' }])
+        .mockResolvedValueOnce([{ total: 3500 }]);
+
+      const result = await service.listInventory({ page: 1, limit: 10 });
+      expect(result.meta.total).toBe(1000);
+      expect(result.meta.totalCapped).toBe(true);
+      expect(result.meta.totalPages).toBe(100);
+    });
   });
 
   describe('getInventoryStats', () => {
@@ -213,7 +230,7 @@ describe('AdminInventoryService', () => {
         async (
           _sku: string,
           _onHand: number,
-          before?: (c: StockChange) => any,
+          before?: (c: StockChange) => unknown,
         ) => {
           await before?.(change());
           throw new Error('commit failed');
@@ -235,7 +252,7 @@ describe('AdminInventoryService', () => {
         async (
           _sku: string,
           _onHand: number,
-          before?: (c: StockChange) => any,
+          before?: (c: StockChange) => unknown,
         ) => {
           await before?.(change());
         },

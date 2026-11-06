@@ -2,8 +2,8 @@ import { Injectable } from '@nestjs/common';
 import { Prisma, VoucherType, OrderStatus } from '@prisma/client';
 import {
   PrismaService,
-  toNumberedPageWithTotalPages,
-  parseNumberedPagination,
+  parseDefensivePagination,
+  toCappedNumberedPage,
   VoucherErrorCodes,
   type NumberedPage,
 } from '@/core/index.js';
@@ -99,7 +99,8 @@ export class AdminVoucherService {
   async listVouchers(
     query: AdminVoucherFilter,
   ): Promise<NumberedPage<AdminVoucherView>> {
-    const { page, limit, skip } = parseNumberedPagination(query);
+    // 1. Parse & chặn trần Deep Offset tự động
+    const { page, limit, skip } = parseDefensivePagination(query);
 
     const where: Prisma.VoucherWhereInput = {};
 
@@ -137,7 +138,8 @@ export class AdminVoucherService {
         where,
         skip,
         take: limit,
-        orderBy: { createdAt: 'desc' },
+        // Tie-breaker bắt buộc: Đảm bảo thứ tự voucher tất định 100%
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         include: WITH_USED_COUNT,
       }),
       this.prisma.voucher.count({ where }),
@@ -145,11 +147,8 @@ export class AdminVoucherService {
 
     const data = vouchers.map((v) => this.mapToDto(v));
 
-    return toNumberedPageWithTotalPages(data, {
-      page,
-      limit,
-      total,
-    });
+    // 2. Đóng gói trang kết quả kèm trần Capped Count tự động
+    return toCappedNumberedPage(data, { page, limit, total });
   }
 
   async getVoucherKpis(): Promise<AdminVoucherKpis> {

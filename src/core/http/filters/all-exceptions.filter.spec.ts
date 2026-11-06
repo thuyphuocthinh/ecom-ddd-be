@@ -12,6 +12,7 @@ import {
   AuthErrorCodes,
   CoreErrorCodes,
 } from '../../domain/exceptions/error-codes.js';
+import { buildErrorTypeUri } from '../types/problem-details.js';
 
 describe('AllExceptionsFilter', () => {
   let filter: AllExceptionsFilter;
@@ -53,9 +54,41 @@ describe('AllExceptionsFilter', () => {
 
     expect(s).toBe(HttpStatus.UNAUTHORIZED);
     expect(body).toMatchObject({
+      type: buildErrorTypeUri(AuthErrorCodes.INVALID_CREDENTIALS.code),
+      title: 'Unauthorized',
+      status: HttpStatus.UNAUTHORIZED,
+      detail: 'Invalid email or password',
+      instance: '/api/v1/auth/register',
       code: AuthErrorCodes.INVALID_CREDENTIALS.code,
+      trace_id: 'trace-1',
+      statusCode: HttpStatus.UNAUTHORIZED,
       message: 'Invalid email or password',
       traceId: 'trace-1',
+    });
+    expect(body).toHaveProperty('timestamp');
+  });
+
+  it('formats invalid_params when ValidationPipe throws structured validation errors', () => {
+    const invalidParams = [
+      { name: 'email', reason: 'email must be an email', code: 'isEmail' },
+    ];
+    const { status: s, body } = respond(
+      new BadRequestException({
+        code: CoreErrorCodes.VALIDATION_ERROR.code,
+        message: CoreErrorCodes.VALIDATION_ERROR.message,
+        invalid_params: invalidParams,
+      }),
+    );
+
+    expect(s).toBe(HttpStatus.BAD_REQUEST);
+    expect(body).toMatchObject({
+      type: buildErrorTypeUri(CoreErrorCodes.VALIDATION_ERROR.code),
+      title: 'Bad Request',
+      status: HttpStatus.BAD_REQUEST,
+      detail: CoreErrorCodes.VALIDATION_ERROR.message,
+      code: CoreErrorCodes.VALIDATION_ERROR.code,
+      invalid_params: invalidParams,
+      errors: invalidParams,
     });
   });
 
@@ -74,7 +107,14 @@ describe('AllExceptionsFilter', () => {
   it('sets no Retry-After header when the error carries no wait time', () => {
     respond(new DomainException(AuthErrorCodes.INVALID_CREDENTIALS, 'nope'));
 
-    expect(setHeader).not.toHaveBeenCalled();
+    expect(setHeader).not.toHaveBeenCalledWith(
+      'Retry-After',
+      expect.anything(),
+    );
+    expect(setHeader).toHaveBeenCalledWith(
+      'Content-Type',
+      'application/problem+json',
+    );
   });
 
   it('keeps the message of an HttpException', () => {

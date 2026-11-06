@@ -34,11 +34,12 @@ export function WithCursorPagination<TBase extends Constructor>(Base: TBase) {
     limit: number = CURSOR_DEFAULT_PAGE_SIZE;
 
     @ApiPropertyOptional({
-      description: 'The `meta.nextCursor` of the previous page',
+      description:
+        'The `meta.nextCursor` of the previous page (Opaque Token or legacy ID)',
     })
     @IsOptional()
     @IsString()
-    @MaxLength(100)
+    @MaxLength(512)
     cursor?: string;
   }
   return CursorPagination;

@@ -1,15 +1,31 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { PrismaOrderRepository } from './prisma-order.repository.js';
-import type { PrismaService } from '@/core/index.js';
+import { toOrderId, type PrismaService } from '@/core/index.js';
 import type { TieredCacheService } from '@/core/infrastructure/redis/tiered-cache.service.js';
 import type { RedisService } from '@/core/infrastructure/redis/redis.service.js';
 import { CACHE } from '@/core/infrastructure/redis/cache.constants.js';
+import type { Order } from '../../domain/entities/order.entity.js';
+import type { OutboxEventDraft } from '../../domain/events/order-events.js';
 
 describe('PrismaOrderRepository - Private Order Caching & Invalidation (AC-2 & AC-3)', () => {
   let repository: PrismaOrderRepository;
-  let prismaMock: any;
-  let tieredCacheMock: any;
-  let redisMock: any;
+  let prismaMock: {
+    order: {
+      findMany: ReturnType<typeof vi.fn>;
+      groupBy: ReturnType<typeof vi.fn>;
+      findFirst: ReturnType<typeof vi.fn>;
+      findUnique: ReturnType<typeof vi.fn>;
+    };
+    $transaction: ReturnType<typeof vi.fn>;
+  };
+  let tieredCacheMock: {
+    get: ReturnType<typeof vi.fn>;
+    set: ReturnType<typeof vi.fn>;
+  };
+  let redisMock: {
+    getVersion: ReturnType<typeof vi.fn>;
+    bumpVersion: ReturnType<typeof vi.fn>;
+  };
 
   const userId = 'user-test-123';
 
@@ -116,7 +132,7 @@ describe('PrismaOrderRepository - Private Order Caching & Invalidation (AC-2 & A
         return cb(tx);
       });
 
-      const fakeOrder: any = {
+      const fakeOrder = {
         id: 'ord-new',
         userId,
         idempotencyKey: 'idem-key',
@@ -130,17 +146,96 @@ describe('PrismaOrderRepository - Private Order Caching & Invalidation (AC-2 & A
         createdAt: new Date(),
         updatedAt: new Date(),
         items: [],
-      };
+      } as unknown as Order;
 
       await repository.create(fakeOrder, {
         id: 'evt-1',
         eventType: 'order.placed',
         occurredAt: new Date(),
         payload: {},
-      } as any);
+      } as unknown as OutboxEventDraft);
 
       expect(redisMock.bumpVersion).toHaveBeenCalledWith(
         CACHE.ORDER.TRACKERS.USER_ORDERS(userId),
+      );
+    });
+  });
+
+  describe('Keyset Opaque Token Pagination in listByUser', () => {
+    it('applies Keyset WHERE condition when ParsedCursor is provided', async () => {
+      // Mock ownership check passes
+      prismaMock.order.findFirst.mockResolvedValueOnce({
+        id: '123e4567-e89b-12d3-a456-426614174000',
+      });
+      // Mock findMany returns 1 row
+      const createdAt = new Date('2026-11-06T10:00:00.000Z');
+      prismaMock.order.findMany.mockResolvedValueOnce([
+        {
+          id: '123e4567-e89b-12d3-a456-426614174001',
+          userId,
+          status: 'PENDING',
+          paymentMethod: 'ONLINE',
+          total: 100,
+          createdAt,
+          updatedAt: createdAt,
+          shippingAddress: {},
+          items: [],
+        },
+      ]);
+
+      const parsedCursor = {
+        id: toOrderId('123e4567-e89b-12d3-a456-426614174000'),
+        createdAt,
+        isLegacy: false,
+      };
+
+      const result = await repository.listByUser(userId, 10, parsedCursor);
+
+      expect(prismaMock.order.findFirst).toHaveBeenCalledWith({
+        where: { id: parsedCursor.id, userId },
+        select: { id: true },
+      });
+
+      expect(prismaMock.order.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            AND: expect.arrayContaining([
+              expect.objectContaining({ userId }),
+              expect.objectContaining({
+                OR: [
+                  { createdAt: { lt: createdAt } },
+                  {
+                    createdAt: { equals: createdAt },
+                    id: { lt: parsedCursor.id },
+                  },
+                ],
+              }),
+            ]),
+          }),
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          take: 11,
+        }),
+      );
+
+      expect(result?.meta.hasMore).toBe(false);
+      expect(result?.meta.nextCursor).toBeNull();
+    });
+
+    it('falls back to prisma cursor-skip when isLegacy = true', async () => {
+      const legacyId = '123e4567-e89b-12d3-a456-426614174000';
+      prismaMock.order.findFirst.mockResolvedValueOnce({ id: legacyId });
+      prismaMock.order.findMany.mockResolvedValueOnce([]);
+
+      await repository.listByUser(userId, 5, {
+        id: toOrderId(legacyId),
+        isLegacy: true,
+      });
+
+      expect(prismaMock.order.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          cursor: { id: legacyId },
+          skip: 1,
+        }),
       );
     });
   });

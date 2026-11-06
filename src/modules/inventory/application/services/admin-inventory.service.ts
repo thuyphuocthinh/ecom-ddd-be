@@ -4,8 +4,9 @@ import {
   PrismaService,
   LockService,
   StringUtil,
-  toNumberedPageWithTotalPages,
-  parseNumberedPagination,
+  parseDefensivePagination,
+  toCappedNumberedPage,
+  toSkuCode,
   CsvUtil,
   InventoryErrorCodes,
   type NumberedPage,
@@ -72,7 +73,8 @@ export class AdminInventoryService {
   async listInventory(
     query: AdminInventoryFilter,
   ): Promise<NumberedPage<AdminInventoryItem>> {
-    const { page, limit, skip } = parseNumberedPagination(query);
+    // 1. Parse & chặn trần Deep Offset tự động
+    const { page, limit, skip } = parseDefensivePagination(query);
     const matching = this.matching(query);
 
     const [ids, [{ total }]] = await Promise.all([
@@ -87,7 +89,9 @@ export class AdminInventoryService {
     ]);
 
     const items = await this.readItems(ids.map((row) => row.id));
-    return toNumberedPageWithTotalPages(items, { page, limit, total });
+
+    // 2. Đóng gói trang kết quả kèm trần Capped Count tự động
+    return toCappedNumberedPage(items, { page, limit, total });
   }
 
   async getInventoryStats(): Promise<AdminInventoryStats> {
@@ -247,7 +251,7 @@ export class AdminInventoryService {
 
     return {
       id: sku.id,
-      skuCode: sku.skuCode,
+      skuCode: toSkuCode(sku.skuCode),
       productId: sku.productId,
       productName: sku.product?.name || UNKNOWN_PRODUCT_NAME,
       totalStock,

@@ -1,13 +1,18 @@
 import { Injectable, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { createHash, randomUUID } from 'crypto';
+import { randomUUID } from 'crypto';
 import {
   PrismaService,
-  toCursorPage,
+  CursorTokenUtil,
+  toOrderId,
   type CursorPage,
+  type CursorPageMeta,
+  type ParsedCursor,
+  type OrderId,
   TieredCacheService,
   RedisService,
   CACHE,
+  HashUtil,
 } from '@/core/index.js';
 import {
   ALL_ORDER_STATUSES,
@@ -67,28 +72,37 @@ export class PrismaOrderRepository implements IOrderRepository {
   async listByUser(
     userId: string,
     limit: number,
-    cursor?: string,
+    cursor?: string | ParsedCursor<OrderId>,
     filters: OrderListFilters = {},
   ): Promise<CursorPage<Order> | null> {
+    // Chuẩn hóa con trỏ
+    const parsed: ParsedCursor<OrderId> | null =
+      typeof cursor === 'object' && cursor !== null
+        ? cursor
+        : CursorTokenUtil.parse<OrderId>(cursor as string | undefined);
+
     let cacheKey: string | null = null;
     if (this.tieredCache && this.redis) {
       try {
         const version = await this.redis.getVersion(
           CACHE.ORDER.TRACKERS.USER_ORDERS(userId),
         );
-        const filterHash = createHash('md5')
-          .update(JSON.stringify({ limit, cursor, filters }))
-          .digest('hex')
-          .slice(0, 16);
+        // Dùng HashUtil.md5() thay vì gọi thủ công createHash('md5') lặp lại
+        const filterHash = HashUtil.md5({
+          limit,
+          cursor: parsed?.id ?? cursor,
+          filters,
+        });
         cacheKey = CACHE.ORDER.KEYS.USER_ORDERS_PAGE(
           userId,
           version,
           filterHash,
         );
 
+        // Khai báo kiểu tường minh 100%, KHÔNG dùng any
         const cached = await this.tieredCache.get<{
           rawRows: PrismaOrderWithItems[];
-          meta: any;
+          meta: CursorPageMeta;
         }>(cacheKey);
 
         if (cached) {
@@ -103,27 +117,57 @@ export class PrismaOrderRepository implements IOrderRepository {
     }
 
     if (cursor !== undefined) {
-      // A cursor that is not an order of this user is refused, so it can never be used to probe
+      // Xác nhận quyền sở hữu của con trỏ: Người dùng không được phép thăm dò đơn hàng của người khác
+      const anchorId = parsed ? parsed.id : (cursor as string);
       const own = await this.prisma.order.findFirst({
-        where: { id: cursor, userId },
+        where: { id: anchorId, userId },
         select: { id: true },
       });
       if (!own) return null;
     }
 
+    // Xây dựng điều kiện Keyset Pagination tận dụng Composite Index (createdAt DESC, id DESC)
+    const keysetCondition =
+      parsed && !parsed.isLegacy && parsed.createdAt
+        ? {
+            OR: [
+              { createdAt: { lt: parsed.createdAt } },
+              {
+                createdAt: { equals: parsed.createdAt },
+                id: { lt: parsed.id },
+              },
+            ],
+          }
+        : undefined;
+
+    const baseWhere = this.listWhere(userId, filters);
+    const finalWhere: Prisma.OrderWhereInput = keysetCondition
+      ? { AND: [baseWhere, keysetCondition] }
+      : baseWhere;
+
     const rows = await this.prisma.order.findMany({
-      where: this.listWhere(userId, filters),
+      where: finalWhere,
       include: { items: true },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: limit + 1,
-      ...(cursor !== undefined ? { cursor: { id: cursor }, skip: 1 } : {}),
+      // Fallback cho Legacy ID (chưa phải Opaque Token): Dùng prisma cursor skip 1
+      ...(parsed?.isLegacy && parsed.id
+        ? { cursor: { id: parsed.id }, skip: 1 }
+        : {}),
     });
-    const page = toCursorPage(rows, limit, (row) => row.id);
+
+    const filterHash = CursorTokenUtil.computeFilterHash(filters);
+    const page = CursorTokenUtil.toPage(
+      rows,
+      limit,
+      (row) => ({ id: toOrderId(row.id), createdAt: row.createdAt }),
+      { filterHash },
+    );
 
     if (cacheKey && this.tieredCache) {
       void this.tieredCache.set(
         cacheKey,
-        { rawRows: rows, meta: page.meta },
+        { rawRows: rows.slice(0, limit), meta: page.meta },
         {
           l1TtlMs: 5000,
           l2TtlSec: CACHE.ORDER.SETTINGS.USER_ORDERS_TTL,
@@ -144,10 +188,8 @@ export class PrismaOrderRepository implements IOrderRepository {
         const version = await this.redis.getVersion(
           CACHE.ORDER.TRACKERS.USER_ORDERS(userId),
         );
-        const filterHash = createHash('md5')
-          .update(JSON.stringify(filters))
-          .digest('hex')
-          .slice(0, 16);
+        // Tái sử dụng HashUtil.md5() sạch sẽ, nhất quán
+        const filterHash = HashUtil.md5(filters);
         cacheKey = CACHE.ORDER.KEYS.USER_ORDERS_COUNTS(
           userId,
           version,
@@ -155,15 +197,12 @@ export class PrismaOrderRepository implements IOrderRepository {
         );
 
         const cached = await this.tieredCache.get<OrderStatusCounts>(cacheKey);
-        if (cached) {
-          return cached;
-        }
+        if (cached) return cached;
       } catch {
         // Fallback to direct DB query on cache error
       }
     }
 
-    // The status is what is being counted, so a status filter is left out here
     const rows = await this.prisma.order.groupBy({
       by: ['status'],
       where: this.listWhere(userId, { ...filters, statuses: undefined }),

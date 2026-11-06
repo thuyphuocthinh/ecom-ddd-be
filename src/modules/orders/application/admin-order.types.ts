@@ -1,3 +1,4 @@
+import type { OrderId, UserId, SkuCode } from '@/core/index.js';
 import type { OrderStatus, PaymentMethod } from '../domain/index.js';
 
 /**
@@ -23,17 +24,17 @@ export interface AdminCancelOrder {
 }
 
 export interface AdminOrderItemSummary {
-  /** The SKU id */
-  sku: string;
+  /** The SKU code / identifier */
+  sku: SkuCode | string;
   name: string;
   price: number;
   quantity: number;
 }
 
 export interface AdminOrderSummary {
-  id: string;
+  id: OrderId | string;
   shortCode: string;
-  userId?: string;
+  userId?: UserId | string;
   customerName: string;
   customerPhone: string;
   shippingAddress: string;
@@ -45,14 +46,14 @@ export interface AdminOrderSummary {
 }
 
 export interface AdminCustomerInfo {
-  id: string;
+  id: UserId | string;
   fullName: string;
   email: string;
   phone?: string;
 }
 
 export interface OrderItemView {
-  skuId: string;
+  skuId: SkuCode | string;
   productName: string;
   thumbnail: string | null;
   attributes: Record<string, string>;
@@ -82,9 +83,9 @@ export interface OrderTimelineView {
 }
 
 export interface AdminOrderDetail {
-  id: string;
+  id: OrderId | string;
   shortCode: string;
-  userId: string;
+  userId: UserId | string;
   customer: AdminCustomerInfo;
   status: OrderStatus;
   paymentMethod: PaymentMethod;

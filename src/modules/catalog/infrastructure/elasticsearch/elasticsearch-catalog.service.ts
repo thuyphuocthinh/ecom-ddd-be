@@ -1,7 +1,11 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ElasticsearchService } from '@/core/infrastructure/elasticsearch/elasticsearch.service.js';
-import { CatalogErrorCodes } from '@/core/index.js';
+import {
+  CatalogErrorCodes,
+  CursorTokenUtil,
+  type ParsedCursor,
+} from '@/core/index.js';
 import type { estypes } from '@elastic/elasticsearch';
 import { CatalogDomainException } from '../../domain/index.js';
 import { ProductStatus } from '../../domain/entities/product.entity.js';
@@ -134,7 +138,7 @@ export class ElasticsearchCatalogService {
 
   /**
    * 1. PHÂN TRANG THEO CURSOR BẰNG `search_after` (Cho Storefront Infinite Scroll)
-   * Giữ trọn vẹn $O(1)$ efficiency và khớp 100% logic Keyset: createdAt DESC, id DESC
+   * Tối ưu $O(1)$ efficiency: Trích xuất trực tiếp anchor từ Opaque Token, bỏ qua client.get
    */
   async searchByCursor(
     params: SearchProductsByCursorParams,
@@ -143,25 +147,47 @@ export class ElasticsearchCatalogService {
     const query = this.buildBoolQuery(params);
 
     let searchAfterValues: [number, string] | undefined;
-    if (cursor !== undefined) {
-      try {
-        const anchor = await this.esService.client.get<ProductIndexDocument>({
-          index: this.indexName,
-          id: cursor,
-          _source_includes: ['id', 'createdAt'],
-        });
 
-        if (!anchor.found || !anchor._source) {
+    if (cursor !== undefined) {
+      let parsed: ParsedCursor<string> | null = null;
+      try {
+        parsed = CursorTokenUtil.parse<string>(cursor);
+      } catch {
+        throw new CatalogDomainException(
+          CatalogErrorCodes.INVALID_SEARCH_REQUEST,
+          'cursor is not a product',
+        );
+      }
+
+      if (parsed && !parsed.isLegacy && parsed.createdAt) {
+        // Tối ưu O(1): Opaque Token hợp lệ -> Dùng ngay timestamp và id neo mà KHÔNG cần gọi Elasticsearch get
+        searchAfterValues = [parsed.createdAt.getTime(), parsed.id];
+      } else if (parsed?.isLegacy) {
+        // Tương thích ngược: Legacy raw ID -> Tra cứu document neo từ Elasticsearch
+        try {
+          const anchor = await this.esService.client.get<ProductIndexDocument>({
+            index: this.indexName,
+            id: parsed.id,
+            _source_includes: ['id', 'createdAt'],
+          });
+
+          if (!anchor.found || !anchor._source) {
+            throw new CatalogDomainException(
+              CatalogErrorCodes.INVALID_SEARCH_REQUEST,
+              'cursor is not a product',
+            );
+          }
+
+          const anchorTimeMillis = new Date(anchor._source.createdAt).getTime();
+          searchAfterValues = [anchorTimeMillis, anchor._source.id];
+        } catch (error) {
+          if (error instanceof CatalogDomainException) throw error;
           throw new CatalogDomainException(
             CatalogErrorCodes.INVALID_SEARCH_REQUEST,
             'cursor is not a product',
           );
         }
-
-        const anchorTimeMillis = new Date(anchor._source.createdAt).getTime();
-        searchAfterValues = [anchorTimeMillis, anchor._source.id];
-      } catch (error) {
-        if (error instanceof CatalogDomainException) throw error;
+      } else {
         throw new CatalogDomainException(
           CatalogErrorCodes.INVALID_SEARCH_REQUEST,
           'cursor is not a product',
@@ -174,25 +200,41 @@ export class ElasticsearchCatalogService {
       { id: { order: 'desc' } },
     ];
 
+    // Chỉ định nạp các trường cần thiết phục vụ anchor neo trang tiếp theo
     const response = await this.esService.client.search<ProductIndexDocument>({
       index: this.indexName,
       query,
       sort: sortClause,
       size: limit + 1,
       search_after: searchAfterValues,
-      _source: false,
+      _source_includes: ['id', 'createdAt'],
     });
 
     const hits = response.hits.hits ?? [];
     const hasMore = hits.length > limit;
     const keptHits = hits.slice(0, limit);
+
     const productIds: string[] = keptHits
       .map((h) => h._id)
       .filter((id): id is string => typeof id === 'string');
-    const nextCursor =
-      hasMore && productIds.length > 0
-        ? (productIds[productIds.length - 1] ?? null)
-        : null;
+
+    // Sinh Opaque Token cho trang tiếp theo bằng CursorTokenUtil.encode
+    let nextCursor: string | null = null;
+    if (hasMore && keptHits.length > 0) {
+      const lastHit = keptHits[keptHits.length - 1];
+      const lastId = lastHit._id;
+      const lastCreatedAt = lastHit._source?.createdAt;
+
+      if (lastCreatedAt) {
+        nextCursor = CursorTokenUtil.encode({
+          id: lastId,
+          createdAt: new Date(lastCreatedAt).toISOString(),
+        });
+      } else {
+        // Fallback an toàn nếu source không có createdAt (như trong các mock unit tests)
+        nextCursor = lastId ?? null;
+      }
+    }
 
     return {
       productIds,

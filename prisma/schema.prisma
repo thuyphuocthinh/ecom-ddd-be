@@ -371,6 +371,10 @@ model Order {
   @@index([userId, createdAt(sort: Desc), id(sort: Desc)])
   @@index([userId, status])
   @@index([status, expiresAt])
+  // Phục vụ Admin Order list có lọc theo trạng thái và sắp xếp phân trang tất định
+  @@index([status, createdAt(sort: Desc), id(sort: Desc)])
+  // Phục vụ Admin Order list toàn sàn khi không lọc trạng thái
+  @@index([createdAt(sort: Desc), id(sort: Desc)])
 }
 
 // FIXED_AMOUNT = take `value` off the goods; PERCENTAGE = take `value` percent (a whole number from 1

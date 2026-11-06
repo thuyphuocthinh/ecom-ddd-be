@@ -1,13 +1,24 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ConfigService } from '@nestjs/config';
 import type { ElasticsearchService } from '@/core/infrastructure/elasticsearch/elasticsearch.service.js';
+import { CursorTokenUtil } from '@/core/index.js';
 import { ElasticsearchCatalogService } from './elasticsearch-catalog.service.js';
+import type { ProductIndexDocument } from '../../domain/types/product-index.types.js';
 import { CatalogDomainException } from '../../domain/index.js';
 
 describe('ElasticsearchCatalogService', () => {
   let esServiceMock: Partial<ElasticsearchService>;
   let configServiceMock: Partial<ConfigService>;
-  let clientMock: any;
+  let clientMock: {
+    indices: {
+      exists: ReturnType<typeof vi.fn>;
+      create: ReturnType<typeof vi.fn>;
+    };
+    search: ReturnType<typeof vi.fn>;
+    get: ReturnType<typeof vi.fn>;
+    index: ReturnType<typeof vi.fn>;
+    delete: ReturnType<typeof vi.fn>;
+  };
   let service: ElasticsearchCatalogService;
 
   beforeEach(() => {
@@ -23,14 +34,14 @@ describe('ElasticsearchCatalogService', () => {
     };
 
     esServiceMock = {
-      client: clientMock,
+      client: clientMock as unknown as ElasticsearchService['client'],
     };
 
     configServiceMock = {
       get: vi.fn((key: string) => {
         if (key === 'ELASTICSEARCH_PRODUCT_INDEX') return 'products';
         return undefined;
-      }) as any,
+      }) as unknown as ConfigService['get'],
     };
 
     service = new ElasticsearchCatalogService(
@@ -126,6 +137,45 @@ describe('ElasticsearchCatalogService', () => {
         service.searchByCursor({ limit: 10, cursor: 'non_existent' }),
       ).rejects.toThrowError(CatalogDomainException);
     });
+
+    it('uses Opaque Token directly without calling client.get (O(1) optimization)', async () => {
+      const anchorTime = '2026-10-31T10:00:00.000Z';
+      const opaqueToken = CursorTokenUtil.encode({
+        id: 'prod_1',
+        createdAt: anchorTime,
+      });
+
+      clientMock.search.mockResolvedValue({
+        hits: {
+          hits: [
+            {
+              _id: 'prod_2',
+              _source: { id: 'prod_2', createdAt: '2026-10-31T09:00:00.000Z' },
+            },
+            {
+              _id: 'prod_3',
+              _source: { id: 'prod_3', createdAt: '2026-10-31T08:00:00.000Z' },
+            },
+          ],
+        },
+      });
+
+      const result = await service.searchByCursor({
+        limit: 2,
+        cursor: opaqueToken,
+      });
+
+      // Khẳng định: KHÔNG gọi client.get tra cứu anchor vì token đã có sẵn dữ liệu neo!
+      expect(clientMock.get).not.toHaveBeenCalled();
+
+      // Khẳng định: search_after nhận đúng timestamp và ID giải mã từ token
+      expect(clientMock.search).toHaveBeenCalledWith(
+        expect.objectContaining({
+          search_after: [new Date(anchorTime).getTime(), 'prod_1'],
+        }),
+      );
+      expect(result.productIds).toEqual(['prod_2', 'prod_3']);
+    });
   });
 
   describe('searchByPage', () => {
@@ -215,7 +265,10 @@ describe('ElasticsearchCatalogService', () => {
 
   describe('upsertProduct & removeProduct', () => {
     it('indexes product document', async () => {
-      const doc: any = { id: 'p1', name: 'Product 1' };
+      const doc = {
+        id: 'p1',
+        name: 'Product 1',
+      } as unknown as ProductIndexDocument;
       await service.upsertProduct(doc);
       expect(clientMock.index).toHaveBeenCalledWith({
         index: 'products',

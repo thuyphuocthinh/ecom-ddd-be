@@ -3,8 +3,11 @@ import { CommandBus } from '@nestjs/cqrs';
 import { Prisma, CredentialProvider } from '@prisma/client';
 import {
   PrismaService,
-  toNumberedPageWithTotalPages,
-  parseNumberedPagination,
+  parseDefensivePagination,
+  toCappedNumberedPage,
+  toOrderId,
+  toUserId,
+  toSkuCode,
   CsvUtil,
   OrderErrorCodes,
   type NumberedPage,
@@ -68,7 +71,8 @@ export class AdminOrderService {
   async listOrders(
     query: AdminOrderFilter,
   ): Promise<NumberedPage<AdminOrderSummary>> {
-    const { page, limit, skip } = parseNumberedPagination(query);
+    // 1. Parse & chặn trần Deep Offset chuẩn dùng chung
+    const { page, limit, skip } = parseDefensivePagination(query);
     const where = this.buildWhere(query);
 
     const [orders, total] = await Promise.all([
@@ -76,7 +80,8 @@ export class AdminOrderService {
         where,
         skip,
         take: limit,
-        orderBy: { createdAt: 'desc' },
+        // Tie-breaker bắt buộc: Đảm bảo thứ tự dòng tất định 100%, không bị đảo dòng ngẫu nhiên
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         include: {
           items: true,
           user: CUSTOMER_ACCOUNT,
@@ -89,16 +94,16 @@ export class AdminOrderService {
       const addr = this.readAddress(order.shippingAddress);
 
       const items = order.items.map((it) => ({
-        sku: it.skuId,
+        sku: toSkuCode(it.skuId),
         name: it.productName,
         price: Number(it.unitPrice),
         quantity: it.quantity,
       }));
 
       return {
-        id: order.id,
+        id: toOrderId(order.id),
         shortCode: order.id.slice(0, 8),
-        userId: order.userId,
+        userId: toUserId(order.userId),
         customerName: this.recipientOrAccountName(addr, order.user),
         customerPhone: addr.phone || '',
         shippingAddress: this.oneLineAddress(addr),
@@ -110,11 +115,8 @@ export class AdminOrderService {
       };
     });
 
-    return toNumberedPageWithTotalPages(data, {
-      page,
-      limit,
-      total,
-    });
+    // 2. Đóng gói kèm Capped Count chuẩn dùng chung
+    return toCappedNumberedPage(data, { page, limit, total });
   }
 
   async getOrderCounts(): Promise<Record<string, number>> {
@@ -148,8 +150,10 @@ export class AdminOrderService {
   }
 
   async getOrderDetail(id: string): Promise<AdminOrderDetail> {
+    const orderId = toOrderId(id);
+
     const order = await this.prisma.order.findUnique({
-      where: { id },
+      where: { id: orderId },
       include: {
         items: true,
         user: CUSTOMER_ACCOUNT,
@@ -159,7 +163,7 @@ export class AdminOrderService {
     if (!order) {
       throw new OrderDomainException(
         OrderErrorCodes.NOT_FOUND,
-        `Order ${id} not found`,
+        `Order ${orderId} not found`,
       );
     }
 
@@ -171,8 +175,9 @@ export class AdminOrderService {
       (c) => c.provider === CredentialProvider.PHONE,
     );
 
+    const customerUserId = toUserId(order.userId);
     const customer: AdminCustomerInfo = {
-      id: order.userId,
+      id: customerUserId,
       fullName:
         order.user?.displayName || addr.recipientName || DEFAULT_CUSTOMER_NAME,
       email: emailCred?.identifier || '',
@@ -180,7 +185,7 @@ export class AdminOrderService {
     };
 
     const items: OrderItemView[] = order.items.map((it) => ({
-      skuId: it.skuId,
+      skuId: toSkuCode(it.skuId),
       productName: it.productName,
       thumbnail: it.thumbnail,
       attributes: (it.attributes as Record<string, string>) || {},
@@ -203,9 +208,9 @@ export class AdminOrderService {
     const subtotal = items.reduce((acc, it) => acc + it.lineTotal, 0);
 
     return {
-      id: order.id,
+      id: orderId,
       shortCode: order.id.slice(0, 8),
-      userId: order.userId,
+      userId: customerUserId,
       customer,
       status: order.status as OrderStatus,
       paymentMethod: order.paymentMethod as PaymentMethod,
@@ -233,26 +238,29 @@ export class AdminOrderService {
     id: string,
     dto?: AdminCancelOrder,
   ): Promise<AdminOrderDetail> {
+    const orderId = toOrderId(id);
     await this.commandBus.execute<AdminCancelOrderCommand, Order>(
-      new AdminCancelOrderCommand(id, dto?.reason),
+      new AdminCancelOrderCommand(orderId, dto?.reason),
     );
-    return this.getOrderDetail(id);
+    return this.getOrderDetail(orderId);
   }
 
   /** CONFIRMED to SHIPPING. Answers with the order as the admin sees it, like `cancelOrder`. */
   async shipOrder(id: string): Promise<AdminOrderDetail> {
+    const orderId = toOrderId(id);
     await this.commandBus.execute<ShipOrderCommand, Order>(
-      new ShipOrderCommand(id),
+      new ShipOrderCommand(orderId),
     );
-    return this.getOrderDetail(id);
+    return this.getOrderDetail(orderId);
   }
 
   /** SHIPPING to DELIVERED. Answers with the order as the admin sees it, like `cancelOrder`. */
   async deliverOrder(id: string): Promise<AdminOrderDetail> {
+    const orderId = toOrderId(id);
     await this.commandBus.execute<DeliverOrderCommand, Order>(
-      new DeliverOrderCommand(id),
+      new DeliverOrderCommand(orderId),
     );
-    return this.getOrderDetail(id);
+    return this.getOrderDetail(orderId);
   }
 
   /** At most CsvUtil.MAX_EXPORT_ROWS rows, newest first. */
@@ -261,7 +269,8 @@ export class AdminOrderService {
   ): Promise<string> {
     const orders = await this.prisma.order.findMany({
       where: this.buildWhere(query),
-      orderBy: { createdAt: 'desc' },
+      // Bổ sung tie-breaker id: 'desc' đảm bảo thứ tự sắp xếp tất định tuyệt đối
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: CsvUtil.MAX_EXPORT_ROWS,
       include: {
         user: {

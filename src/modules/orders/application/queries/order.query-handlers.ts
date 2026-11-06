@@ -4,6 +4,9 @@ import {
   CURSOR_MAX_PAGE_SIZE,
   OrderErrorCodes,
   type CursorPage,
+  CursorTokenUtil,
+  type OrderId,
+  type ParsedCursor,
 } from '@/core/index.js';
 import {
   ALL_ORDER_STATUSES,
@@ -92,7 +95,29 @@ export class ListOrdersHandler implements IQueryHandler<
       });
     }
     checkFilters(filters);
-    const page = await this.orders.listByUser(userId, limit, cursor, filters);
+
+    // Thẩm định bảo mật Opaque Token tại tầng Application (Clean Architecture)
+    let parsedCursor: ParsedCursor<OrderId> | null = null;
+    if (cursor) {
+      const filterHash = CursorTokenUtil.computeFilterHash(filters);
+      try {
+        parsedCursor = CursorTokenUtil.parse<OrderId>(cursor, {
+          expectedFilterHash: filterHash,
+        });
+      } catch {
+        throw new OrderDomainException(OrderErrorCodes.DOMAIN_EXCEPTION, {
+          reason: 'Invalid cursor',
+        });
+      }
+    }
+
+    const page = await this.orders.listByUser(
+      userId,
+      limit,
+      parsedCursor ?? cursor,
+      filters,
+    );
+
     // A cursor that is not one of this user's orders: refused, never answered with someone else's data
     if (!page) {
       throw new OrderDomainException(OrderErrorCodes.DOMAIN_EXCEPTION, {

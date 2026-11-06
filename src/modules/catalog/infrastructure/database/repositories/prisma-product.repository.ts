@@ -14,10 +14,13 @@ import {
   NumberedPageMeta,
   toCursorPage,
   toNumberedPage,
+  CursorTokenUtil,
+  type ParsedCursor,
   CatalogErrorCodes,
   RedisService,
   CACHE,
   TTL,
+  HashUtil,
 } from '@/core/index.js';
 import {
   FindProductsParams,
@@ -412,28 +415,63 @@ export class PrismaProductRepository implements IProductRepository {
     const conditions = searchConditions(params);
 
     if (cursor !== undefined) {
-      // The list is newest first, so the next page is everything older than the cursor's product
-      const anchor = await this.prisma.product.findUnique({
-        where: { id: cursor },
-        select: { id: true, createdAt: true },
-      });
-      if (!anchor) {
+      // 1. Phân tích con trỏ: Tự động phân biệt Opaque Token hay Legacy Raw ID
+      let parsed: ParsedCursor<string> | null = null;
+      try {
+        parsed = CursorTokenUtil.parse<string>(cursor);
+      } catch {
         throw new CatalogDomainException(
           CatalogErrorCodes.INVALID_SEARCH_REQUEST,
           'cursor is not a product',
         );
       }
+
+      let anchorCreatedAt: Date | undefined = parsed?.createdAt;
+      let anchorId: string | undefined = parsed?.id;
+
+      // 2. Nếu là Legacy Raw ID (không có '.'): Fallback tìm anchor trong DB
+      if (parsed?.isLegacy) {
+        const anchor = await this.prisma.product.findUnique({
+          where: { id: parsed.id },
+          select: { id: true, createdAt: true },
+        });
+        if (!anchor) {
+          throw new CatalogDomainException(
+            CatalogErrorCodes.INVALID_SEARCH_REQUEST,
+            'cursor is not a product',
+          );
+        }
+        anchorCreatedAt = anchor.createdAt;
+        anchorId = anchor.id;
+      }
+
+      // 3. Nếu token giả mạo, hết hạn hoặc không có anchor hợp lệ: Ném lỗi miền nghiệp vụ
+      if (!parsed || !anchorCreatedAt || !anchorId) {
+        throw new CatalogDomainException(
+          CatalogErrorCodes.INVALID_SEARCH_REQUEST,
+          'cursor is not a product',
+        );
+      }
+
+      // 4. Áp dụng điều kiện Keyset tuple (createdAt, id) < (anchorCreatedAt, anchorId)
       conditions.push(
-        Prisma.sql`(p."createdAt", p."id") < (${asUtcWallTime(anchor.createdAt)}, ${anchor.id})`,
+        Prisma.sql`(p."createdAt", p."id") < (${asUtcWallTime(anchorCreatedAt)}, ${anchorId})`,
       );
     }
 
-    const rows = await this.prisma.$queryRaw<{ id: string }[]>`
-      SELECT p."id" FROM "Product" p
+    // 5. Query lấy limit + 1 bản ghi (lấy cả id và createdAt để đóng gói nextCursor)
+    const rows = await this.prisma.$queryRaw<{ id: string; createdAt: Date }[]>`
+      SELECT p."id", p."createdAt" FROM "Product" p
       WHERE ${Prisma.join(conditions, ' AND ')}
       ORDER BY ${orderBy('newest')}
       LIMIT ${limit + 1}`;
-    const page = toCursorPage(rows, limit, (row) => row.id);
+
+    // 6. Đóng gói Opaque Cursor Page (Strongly-typed 100%, không dùng any)
+    const page = CursorTokenUtil.toPage(rows, limit, (row) => ({
+      id: row.id,
+      createdAt: row.createdAt,
+    }));
+
     return {
       data: await this.loadInOrder(page.data.map((row) => row.id)),
       meta: page.meta,
@@ -455,19 +493,14 @@ export class PrismaProductRepository implements IProductRepository {
 
     // 1. Check Redis cache with tracker versioning
     const version = await this.redis.getVersion(CACHE.CATALOG.TRACKERS.SEARCH);
-    const sortedKeyObject = Object.keys(params)
-      .sort()
-      .reduce((acc, k) => ({ ...acc, [k]: (params as any)[k] }), {});
-    const filterHash = createHash('md5')
-      .update(JSON.stringify(sortedKeyObject))
-      .digest('hex');
+    const filterHash = HashUtil.md5(params);
     const cacheKey = CACHE.CATALOG.KEYS.PRODUCT_SEARCH_PAGE(
       version,
       filterHash,
     );
 
     const cached = await this.redis.get<{
-      rows: any[];
+      rows: Parameters<typeof CatalogMapper.toProductDomain>[0][];
       meta: NumberedPageMeta;
     }>(cacheKey);
 
@@ -496,7 +529,7 @@ export class PrismaProductRepository implements IProductRepository {
     const n = counted[0]?.n ?? 0;
 
     const ids = rows.map((r) => r.id);
-    let rawProducts: any[] = [];
+    let rawProducts: Parameters<typeof CatalogMapper.toProductDomain>[0][] = [];
     if (ids.length > 0) {
       const dbRows = await this.prisma.product.findMany({
         where: { id: { in: ids } },

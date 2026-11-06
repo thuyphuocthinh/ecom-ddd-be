@@ -4,6 +4,7 @@ import { AppModule } from './app.module.js';
 import { ValidationPipe } from '@nestjs/common';
 import { ClsService } from 'nestjs-cls';
 import { AllExceptionsFilter } from './core/http/filters/all-exceptions.filter.js';
+import { createValidationExceptionFactory } from './core/index.js';
 import { ResponseInterceptor } from './core/http/interceptors/response.interceptor.js';
 import { LoggingInterceptor } from './core/http/interceptors/logging.interceptor.js';
 import { AppLogger } from './core/http/logging/app.logger.js';
@@ -53,6 +54,7 @@ async function bootstrap() {
       whitelist: true, // strip unknown fields silently
       forbidNonWhitelisted: true, // AND reject request if unknown fields present
       transform: true,
+      exceptionFactory: createValidationExceptionFactory(),
     }),
   );
   app.useGlobalFilters(new AllExceptionsFilter(clsService));

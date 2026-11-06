@@ -7,8 +7,13 @@ export * from './domain/exceptions/domain.exception.js';
 export * from './domain/exceptions/error-codes.js';
 export * from './domain/types/cursor-page.js';
 export * from './domain/types/numbered-page.js';
+export * from './domain/types/branded-id.js';
+export * from './domain/types/cursor-token.js';
 
 // HTTP — web-layer framework glue (filters, interceptors, shared DTOs, logging)
+export * from './http/types/problem-details.js';
+export * from './http/validation/validation-exception.factory.js';
+export * from './http/validation/defensive-pagination.util.js';
 export * from './http/filters/all-exceptions.filter.js';
 export * from './http/interceptors/logging.interceptor.js';
 export * from './http/interceptors/response.interceptor.js';
@@ -76,3 +81,4 @@ export * from './utils/string.util.js';
 export * from './utils/correlation-id.util.js';
 export * from './utils/ttl.util.js';
 export * from './utils/csv.util.js';
+export * from './utils/cursor-token.util.js';

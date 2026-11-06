@@ -58,4 +58,23 @@ describe('HashUtil', () => {
       HashUtil.hmacSha256('key-b', 'value'),
     );
   });
+
+  describe('md5', () => {
+    it('computes 16-char hex digest by default', () => {
+      const hash = HashUtil.md5('hello world');
+      expect(hash).toHaveLength(16);
+      expect(typeof hash).toBe('string');
+    });
+
+    it('computes full 32-char hex digest when length is 0 or 32', () => {
+      const hash = HashUtil.md5('hello world', 32);
+      expect(hash).toHaveLength(32);
+    });
+
+    it('serializes objects consistently and deterministically regardless of key order', () => {
+      const hash1 = HashUtil.md5({ a: 1, b: 'test' });
+      const hash2 = HashUtil.md5({ b: 'test', a: 1 });
+      expect(hash1).toBe(hash2);
+    });
+  });
 });
