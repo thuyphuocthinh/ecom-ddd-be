@@ -7,7 +7,6 @@ import {
 } from '@/core/index.js';
 import { OrderStatus } from '../../../orders/domain/index.js';
 import {
-  PaymentStatus,
   type IInboxStore,
   type IPaymentRepository,
 } from '../../domain/index.js';
@@ -18,12 +17,15 @@ export const ORDER_EVENTS_CONSUMER = 'payments.order-events';
 
 /**
  * A consumer of the event bus: when an order that was paid (CONFIRMED) is cancelled, the money of
- * its payment goes back. It is the FAST way; nothing depends on it, because the refund sweep (C)
- * finds the same payments (paid, order cancelled) if the event is lost or this consumer is down.
+ * its payment goes back.
  *
- * Delivery is at least once, so the same event can come twice: each is noted in the inbox by its id
- * and handled once. If handling fails the note is taken back and the error goes on, so the event
- * ends up in the dead-letter queue instead of being lost (and the sweep refunds it meanwhile).
+ * Implements 200Lab Bài 08 & 07:
+ * - Atomic Transactional Inbox: records `event.id` in `InboxMessage` AND marks payments `REFUND_PENDING`
+ *   inside a single database transaction. Delivery is at least once; duplicate messages return early.
+ * - Decoupled Network I/O: calls gateway refund outside the database transaction so connections
+ *   are not held open.
+ * - Fault tolerant: if process crashes after the transaction, payment maintenance sweep (C)
+ *   picks up the `REFUND_PENDING` payment and finishes it.
  */
 @Injectable()
 export class OrderStatusChangedListener implements OnModuleInit {
@@ -48,25 +50,18 @@ export class OrderStatusChangedListener implements OnModuleInit {
     const orderId = this.cancelledPaidOrder(event.data);
     if (!orderId) return; // some other change of an order: not ours
 
-    if (!(await this.inbox.record(ORDER_EVENTS_CONSUMER, event.id))) return;
-    try {
-      const payments = await this.payments.listByOrder(orderId);
-      for (const payment of payments) {
-        if (payment.status !== PaymentStatus.SUCCEEDED) continue;
-        // The order is cancelled (that is what the event says), so its paid payment goes back
-        await this.commandBus.execute(
-          new RefundPaymentCommand(payment.id, { markFirst: true }),
-        );
-      }
-    } catch (error) {
-      await this.inbox
-        .forget(ORDER_EVENTS_CONSUMER, event.id)
-        .catch((forgetError: Error) =>
-          this.logger.error(
-            `Could not take event ${event.id} back out of the inbox: ${forgetError.message}`,
-          ),
-        );
-      throw error;
+    // Atomic: records InboxMessage and transitions SUCCEEDED payments to REFUND_PENDING in 1 transaction
+    const paymentsToRefund =
+      await this.payments.markCancelledPaidOrderForRefund(orderId, {
+        source: ORDER_EVENTS_CONSUMER,
+        messageId: event.id,
+      });
+
+    // Network I/O (gateway refund) is executed OUTSIDE transaction (200Lab Bài 07)
+    for (const payment of paymentsToRefund) {
+      await this.commandBus.execute(
+        new RefundPaymentCommand(payment.id, { markFirst: false }),
+      );
     }
   }
 

@@ -19,6 +19,18 @@ export class PaymentInProgressError extends Error {
   }
 }
 
+export interface InboxRecordRef {
+  source: string;
+  messageId: string;
+}
+
+export class DuplicateInboxMessageError extends Error {
+  constructor(message = 'Duplicate inbox message') {
+    super(message);
+    this.name = 'DuplicateInboxMessageError';
+  }
+}
+
 /** A payment still waiting for the gateway, as the sweep that asks the gateway about it sees it. */
 export interface InitiatedPayment {
   id: string;
@@ -29,6 +41,8 @@ export interface InitiatedPayment {
 export interface PaymentMove {
   /** What was really collected, when the move is to SUCCEEDED. */
   paidAmount?: number;
+  /** When this move is driven by an inbox message (e.g. webhook), record it atomically in the same transaction */
+  inbox?: InboxRecordRef;
 }
 
 /**
@@ -106,6 +120,19 @@ export interface IPaymentRepository {
 
   /** Whether the order has a payment that is INITIATED or SUCCEEDED (one that is, or was, alive). */
   hasLivePayment(orderId: string): Promise<boolean>;
+
+  /**
+   * Atomically records the inbox message and transitions any SUCCEEDED payments of the cancelled
+   * order to REFUND_PENDING in a single database transaction.
+   *
+   * Returns the payments that need to be refunded (which can then call the external gateway
+   * outside the transaction). If the inbox message was already recorded (duplicate), returns an
+   * empty array.
+   */
+  markCancelledPaidOrderForRefund(
+    orderId: string,
+    inbox: InboxRecordRef,
+  ): Promise<Payment[]>;
 }
 
 /** Messages this system has already handled, so that one delivered twice is handled once. */
@@ -115,6 +142,15 @@ export interface IInboxStore {
    * noted (a repeat), true when this is the first time.
    */
   record(source: string, messageId: string): Promise<boolean>;
+
+  /**
+   * Notes that `messageId` from `source` is being handled inside a database transaction.
+   */
+  recordWithinTx?(
+    tx: unknown,
+    source: string,
+    messageId: string,
+  ): Promise<boolean>;
 
   /**
    * Takes a message back out, for a handler that failed after noting it: the sender will send it

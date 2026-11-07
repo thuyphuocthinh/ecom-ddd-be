@@ -48,7 +48,10 @@ describe('OrderStatusChangedListener', () => {
     record: ReturnType<typeof vi.fn>;
     forget: ReturnType<typeof vi.fn>;
   };
-  let payments: { listByOrder: ReturnType<typeof vi.fn> };
+  let payments: {
+    listByOrder: ReturnType<typeof vi.fn>;
+    markCancelledPaidOrderForRefund: ReturnType<typeof vi.fn>;
+  };
   let commands: { execute: ReturnType<typeof vi.fn> };
   let listener: OrderStatusChangedListener;
 
@@ -62,6 +65,9 @@ describe('OrderStatusChangedListener', () => {
       listByOrder: vi
         .fn()
         .mockResolvedValue([paymentOf('p1', PaymentStatus.SUCCEEDED)]),
+      markCancelledPaidOrderForRefund: vi
+        .fn()
+        .mockResolvedValue([paymentOf('p1', PaymentStatus.REFUND_PENDING)]),
     };
     commands = { execute: vi.fn().mockResolvedValue({ kind: 'REFUNDED' }) };
     listener = new OrderStatusChangedListener(
@@ -82,39 +88,29 @@ describe('OrderStatusChangedListener', () => {
     expect(ORDER_EVENTS_CONSUMER).toBe('payments.order-events');
   });
 
-  it('refunds the paid payment of an order that went from CONFIRMED to CANCELLED, noting the event first', async () => {
+  it('atomically marks the paid payment of a cancelled order for refund, then calls refund command', async () => {
     await listener.handle(eventOf(cancelled));
 
-    expect(inbox.record).toHaveBeenCalledWith(ORDER_EVENTS_CONSUMER, 'evt-1');
+    expect(payments.markCancelledPaidOrderForRefund).toHaveBeenCalledWith(
+      'order-1',
+      { source: ORDER_EVENTS_CONSUMER, messageId: 'evt-1' },
+    );
     expect(commands.execute).toHaveBeenCalledTimes(1);
     const command = commands.execute.mock.calls[0][0] as RefundPaymentCommand;
     expect(command).toBeInstanceOf(RefundPaymentCommand);
     expect(command.paymentId).toBe('p1');
-    expect(command.options).toEqual({ markFirst: true });
+    expect(command.options).toEqual({ markFirst: false });
   });
 
-  it('refunds only the paid payments of the order, not the ones that failed or expired', async () => {
-    payments.listByOrder.mockResolvedValue([
-      paymentOf('p1', PaymentStatus.FAILED),
-      paymentOf('p2', PaymentStatus.SUCCEEDED),
-      paymentOf('p3', PaymentStatus.EXPIRED),
-      paymentOf('p4', PaymentStatus.REFUNDED),
-    ]);
+  it('an event it has already handled is dropped: returns empty and refunds nothing', async () => {
+    payments.markCancelledPaidOrderForRefund.mockResolvedValue([]);
 
     await listener.handle(eventOf(cancelled));
 
-    expect(commands.execute).toHaveBeenCalledTimes(1);
-    expect(
-      (commands.execute.mock.calls[0][0] as RefundPaymentCommand).paymentId,
-    ).toBe('p2');
-  });
-
-  it('an event it has already handled is dropped: nothing is looked up or refunded', async () => {
-    inbox.record.mockResolvedValue(false);
-
-    await listener.handle(eventOf(cancelled));
-
-    expect(payments.listByOrder).not.toHaveBeenCalled();
+    expect(payments.markCancelledPaidOrderForRefund).toHaveBeenCalledWith(
+      'order-1',
+      { source: ORDER_EVENTS_CONSUMER, messageId: 'evt-1' },
+    );
     expect(commands.execute).not.toHaveBeenCalled();
   });
 
@@ -143,23 +139,12 @@ describe('OrderStatusChangedListener', () => {
   ])('ignores %s, without noting it or failing', async (_label, data) => {
     await expect(listener.handle(eventOf(data))).resolves.toBeUndefined();
 
-    expect(inbox.record).not.toHaveBeenCalled();
+    expect(payments.markCancelledPaidOrderForRefund).not.toHaveBeenCalled();
     expect(commands.execute).not.toHaveBeenCalled();
   });
 
-  it('when the refund fails, the event is taken back out of the inbox and the error goes on (so it is retried, then dead-lettered)', async () => {
+  it('when the refund gateway call fails, the error goes on (so it is retried or finished by sweep)', async () => {
     commands.execute.mockRejectedValue(new Error('adapter bug'));
-
-    await expect(listener.handle(eventOf(cancelled))).rejects.toThrow(
-      'adapter bug',
-    );
-
-    expect(inbox.forget).toHaveBeenCalledWith(ORDER_EVENTS_CONSUMER, 'evt-1');
-  });
-
-  it('when taking the note back fails too, the original error is the one that goes on', async () => {
-    commands.execute.mockRejectedValue(new Error('adapter bug'));
-    inbox.forget.mockRejectedValue(new Error('Postgres down'));
 
     await expect(listener.handle(eventOf(cancelled))).rejects.toThrow(
       'adapter bug',

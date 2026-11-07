@@ -14,6 +14,7 @@ import {
   PaymentMethod,
 } from '../../../orders/domain/index.js';
 import {
+  DuplicateInboxMessageError,
   GatewayRejected,
   GatewayUnavailable,
   Payment,
@@ -146,16 +147,21 @@ describe('ApplyPaymentResultHandler', () => {
     };
   });
 
-  it('notes the message FIRST, then moves the payment, then finishes it', async () => {
+  it('moves the payment atomically with the inbox message, then finishes it', async () => {
     const result = await apply('PAID');
 
     expect(result).toBe(ApplyResult.APPLIED);
-    expect(calls).toEqual([
-      'inbox.record',
-      'transition:SUCCEEDED',
-      'FinishPaidPaymentCommand',
-    ]);
-    expect(inbox.record).toHaveBeenCalledWith('webhook:fake', 'evt-1');
+    expect(calls).toEqual(['transition:SUCCEEDED', 'FinishPaidPaymentCommand']);
+    expect(payments.transition).toHaveBeenCalledWith(
+      'pay-1',
+      [PaymentStatus.INITIATED],
+      PaymentStatus.SUCCEEDED,
+      expect.any(Object),
+      {
+        paidAmount: 150000,
+        inbox: { source: 'webhook:fake', messageId: 'evt-1' },
+      },
+    );
   });
 
   it('moves INITIATED payments to SUCCEEDED and records what came in', async () => {
@@ -169,7 +175,10 @@ describe('ApplyPaymentResultHandler', () => {
       type: 'payment.succeeded',
       payload: { amount: 1000 },
     });
-    expect(move).toEqual({ paidAmount: 1000 });
+    expect(move).toEqual({
+      paidAmount: 1000,
+      inbox: { source: 'webhook:fake', messageId: 'evt-1' },
+    });
   });
 
   it('moves only an INITIATED payment to FAILED, and opens the order again', async () => {
@@ -181,6 +190,7 @@ describe('ApplyPaymentResultHandler', () => {
       [PaymentStatus.INITIATED],
       PaymentStatus.FAILED,
       expect.objectContaining({ type: 'payment.failed' }),
+      { inbox: { source: 'webhook:fake', messageId: 'evt-1' } },
     );
     expect(bus.execute.mock.calls[0][0]).toEqual(
       new ReopenOrderCommand('order-1'),
@@ -188,24 +198,22 @@ describe('ApplyPaymentResultHandler', () => {
   });
 
   it('a message with an id that was noted before is a DUPLICATE: nothing else happens', async () => {
-    inbox.record.mockResolvedValue(false);
+    payments.transition.mockRejectedValueOnce(new DuplicateInboxMessageError());
 
     expect(await apply()).toBe(ApplyResult.DUPLICATE);
-    expect(payments.findByProviderRef).not.toHaveBeenCalled();
-    expect(payments.transition).not.toHaveBeenCalled();
+    expect(bus.execute).not.toHaveBeenCalled();
   });
 
   it('a report with no message id (from a sweep) does not touch the inbox', async () => {
     expect(await apply('PAID', 150000, null)).toBe(ApplyResult.APPLIED);
-    expect(inbox.record).not.toHaveBeenCalled();
-    expect(inbox.forget).not.toHaveBeenCalled();
+    const [, , , , move] = payments.transition.mock.calls[0];
+    expect(move.inbox).toBeUndefined();
   });
 
-  it('a charge that is not ours is UNKNOWN_PAYMENT: nothing is changed and the event is forgotten from inbox', async () => {
+  it('a charge that is not ours is UNKNOWN_PAYMENT: nothing is changed', async () => {
     payments.findByProviderRef.mockResolvedValue(null);
 
     expect(await apply()).toBe(ApplyResult.UNKNOWN_PAYMENT);
-    expect(inbox.forget).toHaveBeenCalledWith('webhook:fake', 'evt-1');
     expect(payments.transition).not.toHaveBeenCalled();
     expect(bus.execute).not.toHaveBeenCalled();
   });
@@ -230,7 +238,6 @@ describe('ApplyPaymentResultHandler', () => {
     bus.execute.mockRejectedValueOnce(new Error('Postgres down'));
 
     expect(await apply('PAID')).toBe(ApplyResult.APPLIED);
-    expect(inbox.forget).not.toHaveBeenCalled();
   });
 
   it('when opening the order again fails after a failure, the report is still handled', async () => {
@@ -239,27 +246,17 @@ describe('ApplyPaymentResultHandler', () => {
     expect(await apply('FAILED')).toBe(ApplyResult.APPLIED);
   });
 
-  it('when the payment cannot be recorded, the note is taken back out of the inbox and the error goes on (the gateway will send it again)', async () => {
+  it('when the payment cannot be recorded, the error goes on (the gateway will send it again)', async () => {
     const down = new Error('connection lost');
     payments.transition.mockRejectedValueOnce(down);
 
     await expect(apply()).rejects.toBe(down);
-    expect(calls).toEqual(['inbox.record', 'inbox.forget']);
-    expect(inbox.forget).toHaveBeenCalledWith('webhook:fake', 'evt-1');
+    expect(bus.execute).not.toHaveBeenCalled();
   });
 
-  it('when the payment cannot even be looked up, the same: the note is taken back and the error goes on', async () => {
+  it('when the payment cannot even be looked up, the same: the error goes on', async () => {
     const down = new Error('connection lost');
     payments.findByProviderRef.mockRejectedValueOnce(down);
-
-    await expect(apply()).rejects.toBe(down);
-    expect(inbox.forget).toHaveBeenCalledTimes(1);
-  });
-
-  it('still passes the original error on when taking the note back fails too', async () => {
-    const down = new Error('connection lost');
-    payments.transition.mockRejectedValueOnce(down);
-    inbox.forget.mockRejectedValueOnce(new Error('also down'));
 
     await expect(apply()).rejects.toBe(down);
   });

@@ -1,18 +1,20 @@
 import { CommandBus, CommandHandler, ICommandHandler } from '@nestjs/cqrs';
 import { Inject, Logger } from '@nestjs/common';
-import { ReopenOrderCommand } from '../../../orders/application/index.js';
 import {
   ChargeStatus,
+  DuplicateInboxMessageError,
   Payment,
-  PaymentStatus,
   paymentFailedEvent,
   paymentSucceededEvent,
+  PaymentStatus,
   statusesBefore,
   type IInboxStore,
+  type InboxRecordRef,
   type IPaymentRepository,
 } from '../../domain/index.js';
-import { ApplyPaymentResultCommand } from './apply-payment-result.command.js';
 import { FinishPaidPaymentCommand } from './finish-paid-payment.command.js';
+import { ReopenOrderCommand } from '../../../orders/application/index.js';
+import { ApplyPaymentResultCommand } from './apply-payment-result.command.js';
 
 export const ApplyResult = {
   /** The payment changed (money came in, or it failed). */
@@ -27,21 +29,12 @@ export const ApplyResult = {
 export type ApplyResult = (typeof ApplyResult)[keyof typeof ApplyResult];
 
 /**
- * One way in for what a gateway says. The conditional update on the payment is what keeps it safe
- * whatever arrives, however often and in whatever order:
+ * Handles the gateway's answer about a charge, whether delivered by a webhook or asked by the
+ * sweep. A webhook carries an `eventId`: it is noted in the inbox atomically in the same database
+ * transaction as the payment status change so that a repeat from the gateway is a DUPLICATE, while
+ * crash windows never leave orphan inbox notes or lost state mutations (200Lab Bài 08 & 15).
  *
- *  - PAID moves INITIATED, FAILED or EXPIRED to SUCCEEDED: the money is real, so it wins over a
- *    failure or a timeout we had decided on. A second PAID finds SUCCEEDED and changes nothing.
- *  - FAILED moves only INITIATED to FAILED: a failure reported after the money came in changes
- *    nothing.
- *
- * Only the one that changed the payment goes on to the order. If it dies after changing the payment
- * and before the order, the sweep finishes it (a SUCCEEDED payment whose order is still waiting).
- *
- * A message with an id is noted first, so one delivered twice is handled once. If handling fails,
- * the note is taken back and the error goes on: the gateway will send the message again and it must
- * be handled then, not dropped as "seen". A process that dies leaves the note behind; the sweep asks
- * the gateway about every payment that is still waiting, so nothing is lost.
+ * A sweep carries no `eventId`: it moves the payment without touching the inbox.
  */
 @CommandHandler(ApplyPaymentResultCommand)
 export class ApplyPaymentResultHandler implements ICommandHandler<
@@ -58,36 +51,11 @@ export class ApplyPaymentResultHandler implements ICommandHandler<
   ) {}
 
   async execute(command: ApplyPaymentResultCommand): Promise<ApplyResult> {
-    const source = `webhook:${command.provider}`;
-    if (command.eventId !== undefined) {
-      if (!(await this.inbox.record(source, command.eventId))) {
-        return ApplyResult.DUPLICATE;
-      }
-    }
     try {
-      const result = await this.apply(command);
-      if (
-        result === ApplyResult.UNKNOWN_PAYMENT &&
-        command.eventId !== undefined
-      ) {
-        await this.inbox
-          .forget(source, command.eventId)
-          .catch((forgetError: Error) =>
-            this.logger.error(
-              `Could not take message ${command.eventId} back out of the inbox: ${forgetError.message}`,
-            ),
-          );
-      }
-      return result;
+      return await this.apply(command);
     } catch (error) {
-      if (command.eventId !== undefined) {
-        await this.inbox
-          .forget(source, command.eventId)
-          .catch((forgetError: Error) =>
-            this.logger.error(
-              `Could not take message ${command.eventId} back out of the inbox: ${forgetError.message}`,
-            ),
-          );
+      if (error instanceof DuplicateInboxMessageError) {
+        return ApplyResult.DUPLICATE;
       }
       throw error;
     }
@@ -101,20 +69,29 @@ export class ApplyPaymentResultHandler implements ICommandHandler<
       command.providerRef,
     );
     if (!payment) {
-      // Not found yet (transient race condition before attachCharge, or not ours)
+      // Early Webhook: Not found yet (transient race condition before attachCharge, or not ours).
+      // Since inbox message has NOT been recorded yet, gateway retry will be welcomed when payment arrives.
       this.logger.warn(
         `A report from ${command.provider} about a charge we do not know (${command.status})`,
       );
       return ApplyResult.UNKNOWN_PAYMENT;
     }
+
+    const source = `webhook:${command.provider}`;
+    const inboxRef: InboxRecordRef | undefined =
+      command.eventId !== undefined
+        ? { source, messageId: command.eventId }
+        : undefined;
+
     return command.status === ChargeStatus.PAID
-      ? this.paid(payment, command.amount)
-      : this.failed(payment);
+      ? this.paid(payment, command.amount, inboxRef)
+      : this.failed(payment, inboxRef);
   }
 
   private async paid(
     payment: Payment,
     collected: number,
+    inbox?: InboxRecordRef,
   ): Promise<ApplyResult> {
     if (!(collected > 0)) {
       this.logger.error(
@@ -127,7 +104,7 @@ export class ApplyPaymentResultHandler implements ICommandHandler<
       statusesBefore(PaymentStatus.SUCCEEDED),
       PaymentStatus.SUCCEEDED,
       paymentSucceededEvent(payment, collected),
-      { paidAmount: collected },
+      { paidAmount: collected, inbox },
     );
     if (!moved) return ApplyResult.IGNORED;
 
@@ -142,12 +119,16 @@ export class ApplyPaymentResultHandler implements ICommandHandler<
     return ApplyResult.APPLIED;
   }
 
-  private async failed(payment: Payment): Promise<ApplyResult> {
+  private async failed(
+    payment: Payment,
+    inbox?: InboxRecordRef,
+  ): Promise<ApplyResult> {
     const moved = await this.payments.transition(
       payment.id,
       [PaymentStatus.INITIATED],
       PaymentStatus.FAILED,
       paymentFailedEvent(payment),
+      { inbox },
     );
     if (!moved) return ApplyResult.IGNORED;
 
