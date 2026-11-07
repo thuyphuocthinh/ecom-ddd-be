@@ -8,6 +8,9 @@ import {
   type IEventBus,
   type IntegrationEvent,
 } from '@/core/index.js';
+import { DomainException } from '@/core/domain/exceptions/domain.exception.js';
+import { CoreErrorCodes } from '@/core/domain/exceptions/error-codes.js';
+import { LockService } from '@/core/infrastructure/redis/lock/lock.service.js';
 import { PrismaOutboxStore } from '../database/prisma-outbox.store.js';
 import { OutboxPublisher } from './outbox-publisher.service.js';
 import type { OrdersConfig } from '../../orders.config.js';
@@ -15,10 +18,31 @@ import type { OrdersConfig } from '../../orders.config.js';
 // The publisher only sends, so these fakes only publish
 type Publisher = Pick<IEventBus, 'publish'>;
 
+class InMemoryLockService {
+  private activeLocks = new Set<string>();
+
+  async run<T>(
+    name: string,
+    work: () => Promise<T>,
+    _options?: { ttlMs?: number; waitMs?: number },
+  ): Promise<T> {
+    if (this.activeLocks.has(name)) {
+      throw new DomainException(CoreErrorCodes.RESOURCE_BUSY);
+    }
+    this.activeLocks.add(name);
+    try {
+      return await work();
+    } finally {
+      this.activeLocks.delete(name);
+    }
+  }
+}
+
 /** Against the real Postgres: the order of events, the row locks, and what a failure leaves behind. */
 describe('OutboxPublisher (Integration)', () => {
   let prisma: PrismaService;
   let store: PrismaOutboxStore;
+  let lockService: LockService;
 
   const config = (overrides: Partial<OrdersConfig> = {}): OrdersConfig => ({
     outboxIntervalMs: 0,
@@ -29,7 +53,8 @@ describe('OutboxPublisher (Integration)', () => {
   const publisherWith = (
     bus: Publisher,
     overrides: Partial<OrdersConfig> = {},
-  ) => new OutboxPublisher(store, bus as IEventBus, config(overrides));
+    lock: LockService = lockService,
+  ) => new OutboxPublisher(store, bus as IEventBus, lock, config(overrides));
 
   const addEvents = async (count: number, type = 'order.created') => {
     const ids: string[] = [];
@@ -67,6 +92,7 @@ describe('OutboxPublisher (Integration)', () => {
   });
 
   beforeEach(async () => {
+    lockService = new InMemoryLockService() as unknown as LockService;
     await prisma.outboxEvent.deleteMany();
   });
 
@@ -201,19 +227,21 @@ describe('OutboxPublisher (Integration)', () => {
         publisherWith(second, { outboxBatchSize: 10 }).runOnce(),
       ]);
 
-      // Each took its own 10 rows: the one that came second skipped the rows the first held
-      expect(a.sent + b.sent).toBe(20);
+      // Single-Active Publisher: one acquires the lock, the other backs off gracefully
+      expect(a.sent + b.sent).toBe(10);
       const all = [...first.published, ...second.published].map((e) => e.id);
-      expect(new Set(all).size).toBe(20);
-      expect(await unsent()).toBe(20);
+      expect(new Set(all).size).toBe(10);
+      expect(await unsent()).toBe(30);
 
-      // And draining the rest in parallel still sends each event once
-      const rest = [new InMemoryEventBus(), new InMemoryEventBus()];
-      await Promise.all(
-        rest.map((bus) =>
-          publisherWith(bus, { outboxBatchSize: 10 }).runOnce(),
-        ),
-      );
+      // And draining the rest in sequential rounds sends every event once
+      const rest = [
+        new InMemoryEventBus(),
+        new InMemoryEventBus(),
+        new InMemoryEventBus(),
+      ];
+      for (const bus of rest) {
+        await publisherWith(bus, { outboxBatchSize: 10 }).runOnce();
+      }
       const every = [
         ...first.published,
         ...second.published,
@@ -231,8 +259,8 @@ describe('OutboxPublisher (Integration)', () => {
       const second = new InMemoryEventBus();
 
       const first = publisherWith(slow).runOnce();
-      // Wait until the first publisher has locked its rows
-      await new Promise((resolve) => setTimeout(resolve, 200));
+      // Wait until the first publisher has acquired lock and started sending
+      await new Promise((resolve) => setTimeout(resolve, 50));
       const whileHeld = await publisherWith(second).runOnce();
       release();
       await first;
