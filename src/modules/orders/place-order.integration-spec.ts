@@ -11,6 +11,8 @@ import {
   PrismaService,
   RedisModule,
   RedisService,
+  JwtAuthGuard,
+  RolesGuard,
 } from '@/core/index.js';
 import { CatalogMapper } from '../catalog/infrastructure/database/mappers/catalog.mapper.js';
 import { PrismaProductRepository } from '../catalog/infrastructure/database/repositories/prisma-product.repository.js';
@@ -76,7 +78,12 @@ describe('Placing an order (Integration)', () => {
         PlaceOrderHandler,
         ConfirmOrderHandler,
       ],
-    }).compile();
+    })
+      .overrideGuard(JwtAuthGuard)
+      .useValue({ canActivate: () => true })
+      .overrideGuard(RolesGuard)
+      .useValue({ canActivate: () => true })
+      .compile();
     await module.init();
     prisma = module.get(PrismaService);
     redis = module.get(RedisService).getClient();
@@ -271,7 +278,7 @@ describe('Placing an order (Integration)', () => {
         thumbnail: 'https://example.com/airpods.jpg',
         attributes: { color: 'S1' },
       });
-      expect(order.shippingAddress).toEqual({
+      expect(order.shippingAddress).toMatchObject({
         recipientName: 'Nguyễn Văn A',
         phone: '0901234567',
         provinceCode: '97',

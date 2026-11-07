@@ -11,6 +11,7 @@ import {
 import { EVENT_BUS_OPTIONS } from '../src/core/infrastructure/messaging/events/event-bus.port.js';
 import { EventBusModule } from '../src/core/infrastructure/messaging/events/event-bus.module.js';
 import { RabbitMqEventBus } from '../src/core/infrastructure/messaging/events/rabbitmq-event-bus.js';
+import { LockService } from '../src/core/infrastructure/redis/lock/lock.service.js';
 import { PrismaOutboxStore } from '../src/modules/orders/infrastructure/database/prisma-outbox.store.js';
 import { OutboxPublisher } from '../src/modules/orders/infrastructure/outbox/outbox-publisher.service.js';
 import { ordersConfig } from '../src/modules/orders/orders.config.js';
@@ -90,6 +91,10 @@ describe('Outbox to RabbitMQ (e2e)', () => {
           },
         },
         OutboxPublisher,
+        {
+          provide: LockService,
+          useValue: { run: (_name: string, fn: () => any) => fn() },
+        },
       ],
     })
       .overrideProvider(EVENT_BUS_OPTIONS)

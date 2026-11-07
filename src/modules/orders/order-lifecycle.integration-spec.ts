@@ -10,6 +10,8 @@ import {
   PrismaService,
   RedisModule,
   RedisService,
+  JwtAuthGuard,
+  RolesGuard,
 } from '@/core/index.js';
 import { CatalogMapper } from '../catalog/infrastructure/database/mappers/catalog.mapper.js';
 import { PrismaProductRepository } from '../catalog/infrastructure/database/repositories/prisma-product.repository.js';
@@ -127,7 +129,12 @@ describe('The life of an order (Integration)', () => {
         FindStuckPaymentOrdersHandler,
         OrderMaintenance,
       ],
-    }).compile();
+    })
+      .overrideGuard(JwtAuthGuard)
+      .useValue({ canActivate: () => true })
+      .overrideGuard(RolesGuard)
+      .useValue({ canActivate: () => true })
+      .compile();
     await module.init();
     prisma = module.get(PrismaService);
     redis = module.get(RedisService).getClient();

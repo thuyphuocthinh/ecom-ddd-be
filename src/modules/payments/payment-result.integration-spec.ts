@@ -301,28 +301,23 @@ describe('Results from the gateway (Integration)', () => {
       expect((await f.orderOf(order.id)).status).toBe('CONFIRMED');
     });
 
-    it('money that turns up after a failure was reported: the payment becomes SUCCEEDED, and because the order was opened again the money goes back', async () => {
+    it('money that turns up after a failure was reported: ignored because FAILED is terminal (200Lab one-way FSM)', async () => {
       const { order, payment } = await f.paying();
       await f.apply(refTo(payment), 'FAILED', 150000);
       expect((await f.orderOf(order.id)).status).toBe('PENDING');
 
       const late = await f.apply(refTo(payment), 'PAID', 150000);
 
-      expect(late).toBe(ApplyResult.APPLIED);
+      expect(late).toBe(ApplyResult.IGNORED);
       expect(await f.paymentOf(payment.id)).toMatchObject({
-        status: 'REFUNDED',
-        paidAmount: 150000,
+        status: 'FAILED',
       });
       expect((await f.orderOf(order.id)).status).toBe('PENDING');
-      expect(f.gateway.refundCount).toBe(1);
-      expect(await f.paymentEventTypes(payment.id)).toEqual([
-        'payment.failed',
-        'payment.succeeded',
-        'payment.refunded',
-      ]);
+      expect(f.gateway.refundCount).toBe(0);
+      expect(await f.paymentEventTypes(payment.id)).toEqual(['payment.failed']);
     });
 
-    it('money that turns up after the payment was expired and the order too: it goes back, the order stays expired', async () => {
+    it('money that turns up after the payment was expired and the order too: ignored and order stays expired (200Lab one-way FSM)', async () => {
       const { order, skuId, payment } = await f.paying();
       await f.payments.transition(
         payment.id,
@@ -332,14 +327,15 @@ describe('Results from the gateway (Integration)', () => {
       );
       await f.commands.execute(new ExpireOrderCommand(order.id));
 
-      await f.apply(refTo(payment), 'PAID', 150000);
+      const result = await f.apply(refTo(payment), 'PAID', 150000);
 
+      expect(result).toBe(ApplyResult.IGNORED);
       expect(await f.paymentOf(payment.id)).toMatchObject({
-        status: 'REFUNDED',
+        status: 'EXPIRED',
       });
       expect((await f.orderOf(order.id)).status).toBe('EXPIRED');
       expect(await f.onHand(skuId)).toBe(10);
-      expect(f.gateway.refundCount).toBe(1);
+      expect(f.gateway.refundCount).toBe(0);
     });
   });
 
@@ -440,22 +436,28 @@ describe('Results from the gateway (Integration)', () => {
       ]);
     });
 
-    it('a second payment for an order that another payment already confirmed goes back; the order stays confirmed, the stock is out once', async () => {
+    it('a second payment for an order that another payment already confirmed: late report for failed attempt is ignored (200Lab one-way FSM)', async () => {
       const { order, skuId, payment: first } = await f.paying();
       await f.apply(refTo(first), 'FAILED', 150000); // the first attempt is reported failed
       const second = (await f.pay(order.id, 'pay-attempt-0002')).payment;
       await f.apply(refTo(second), 'PAID', 150000); // the second one pays and confirms
       expect((await f.orderOf(order.id)).status).toBe('CONFIRMED');
 
-      await f.apply(refTo(first), 'PAID', 150000, 'evt-first-late'); // and then the first one turns out to have been paid too
+      const lateResult = await f.apply(
+        refTo(first),
+        'PAID',
+        150000,
+        'evt-first-late',
+      ); // late report for terminal FAILED payment
 
-      expect(await f.paymentOf(first.id)).toMatchObject({ status: 'REFUNDED' });
+      expect(lateResult).toBe(ApplyResult.IGNORED);
+      expect(await f.paymentOf(first.id)).toMatchObject({ status: 'FAILED' });
       expect(await f.paymentOf(second.id)).toMatchObject({
         status: 'SUCCEEDED',
       });
       expect((await f.orderOf(order.id)).status).toBe('CONFIRMED');
       expect(await f.onHand(skuId)).toBe(7);
-      expect(f.gateway.refundCount).toBe(1);
+      expect(f.gateway.refundCount).toBe(0);
     });
 
     it('when the refund cannot be done now the payment waits as REFUND_PENDING, and a later try sends it once', async () => {

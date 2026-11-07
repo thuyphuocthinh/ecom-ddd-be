@@ -593,7 +593,7 @@ describe('The payment sweeps and the consumer of order events (Integration)', ()
       expect(f.gateway.refundCount).toBe(0);
     });
 
-    it('when the refund fails in a way that is not the gateway being down, the note is taken back and the sweep refunds it instead', async () => {
+    it('when the refund fails in a way that is not the gateway being down, the note is kept in inbox and the sweep refunds it instead', async () => {
       const { order, payment } = await paidAndConfirmed();
       vi.spyOn(f.gateway, 'refund').mockRejectedValueOnce(
         new Error('a bug in the adapter'),
@@ -604,7 +604,7 @@ describe('The payment sweeps and the consumer of order events (Integration)', ()
 
       await f.publishOutbox();
 
-      expect(await noted()).toBe(0); // so a redelivery would be handled
+      expect(await noted()).toBe(1); // atomically recorded in inbox; sweep handles refunding
       expect((await f.paymentOf(payment.id)).status).toBe('REFUND_PENDING');
 
       await f.maintenance.runOnce();

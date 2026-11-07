@@ -321,7 +321,7 @@ describe('Payments on RabbitMQ (e2e)', () => {
       'the event in the dead-letter queue',
     );
     expect((await paymentOf(orderId)).status).toBe('REFUND_PENDING');
-    expect(await noted()).toBe(0);
+    expect(await noted()).toBe(1); // atomically recorded in inbox; sweep handles refunding
 
     await maintenance.runOnce();
 

@@ -536,7 +536,7 @@ describe('Starting a payment (Integration)', () => {
   // ── AC-4: the gateway fails, the process dies ────────────────────────────
 
   describe('when the gateway fails or the process dies (AC-4)', () => {
-    it('a gateway that is down: PAY-006, the payment is FAILED and the order is PENDING again with its stock still held; a new key starts again', async () => {
+    it('a gateway that is down: PAY-006, the payment is kept INITIATED and the order stays PAYMENT_PROCESSING (200Lab Bài 15)', async () => {
       const { order, skuId } = await placed();
       gateway.failNext('createCharge');
 
@@ -545,22 +545,21 @@ describe('Starting a payment (Integration)', () => {
       );
 
       const [stored] = await payments.listByOrder(order.id);
-      expect(stored).toMatchObject({ status: 'FAILED', providerRef: null });
+      expect(stored).toMatchObject({ status: 'INITIATED', providerRef: null });
       expect(await orderEvents(order.id)).toEqual([
         'PENDING>PAYMENT_PROCESSING',
-        'PAYMENT_PROCESSING>PENDING',
       ]);
-      expect((await orderOf(order.id)).status).toBe('PENDING');
+      expect((await orderOf(order.id)).status).toBe('PAYMENT_PROCESSING');
       expect((await holds(order.id))[0].status).toBe('RESERVED');
       expect(await available(skuId)).toBe(7);
       expect(gateway.chargeCount).toBe(0);
 
-      const retry = await pay(order.id, 'pay-attempt-0002');
+      const retry = await pay(order.id, 'pay-attempt-0001');
       expect(retry.payment.status).toBe('INITIATED');
       expect(gateway.chargeCount).toBe(1);
     });
 
-    it('the same key after a gateway that was down gives back the failed payment (a new key starts again)', async () => {
+    it('the same key after a gateway that was down finishes the payment once gateway is back', async () => {
       const { order } = await placed();
       gateway.failNext('createCharge');
       await failureOf(pay(order.id, 'pay-attempt-0001'));
@@ -568,8 +567,8 @@ describe('Starting a payment (Integration)', () => {
       const again = await pay(order.id, 'pay-attempt-0001');
 
       expect(again.replayed).toBe(true);
-      expect(again.payment.status).toBe('FAILED');
-      expect(gateway.chargeCount).toBe(0);
+      expect(again.payment.status).toBe('INITIATED');
+      expect(gateway.chargeCount).toBe(1);
     });
 
     it('the process dies after the payment was written but before the gateway answered: the same key finishes the job, with one charge', async () => {

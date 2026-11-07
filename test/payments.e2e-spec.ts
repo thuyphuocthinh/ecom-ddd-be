@@ -381,9 +381,9 @@ describe('Payments (e2e)', () => {
       );
       expect(down.body.code).toBe('PAY-006');
       gateway.setUnavailable(false);
-      expect(await orderStatus(next)).toBe('PENDING');
-      // The same key is the same payment (the one that failed), so the retry has a new key
-      await startPayment(user, next, 'gateway-back-0001').expect(201);
+      expect(await orderStatus(next)).toBe('PAYMENT_PROCESSING');
+      // The same key resumes/replays the payment once the gateway is back (HTTP 200 Idempotency-Replayed)
+      await startPayment(user, next, 'gateway-down-0001').expect(200);
     });
 
     it("somebody else's order and an order that does not exist are the same 404 (ORD-002)", async () => {
@@ -546,7 +546,7 @@ describe('Payments (e2e)', () => {
         .expect(404);
     });
 
-    it('a charge we do not know is answered "received" and changes nothing (AC-7)', async () => {
+    it('a charge we do not know asks gateway to retry (503) and changes nothing (AC-7)', async () => {
       const { orderId } = await paying();
       const { rawBody, signature } = signedWebhook({
         eventId: 'evt-unknown-0001',
@@ -556,9 +556,8 @@ describe('Payments (e2e)', () => {
         occurredAt: new Date().toISOString(),
       });
 
-      const res = await postWebhook(rawBody, signature).expect(200);
+      await postWebhook(rawBody, signature).expect(503);
 
-      expect(res.body).toEqual({ received: true });
       expect(await orderStatus(orderId)).toBe('PAYMENT_PROCESSING');
     });
 

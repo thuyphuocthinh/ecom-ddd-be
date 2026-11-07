@@ -11,6 +11,8 @@ import {
   PrismaService,
   RedisModule,
   RedisService,
+  JwtAuthGuard,
+  RolesGuard,
 } from '@/core/index.js';
 import { EventBusModule } from '../../core/infrastructure/messaging/events/event-bus.module.js';
 import { InMemoryEventBus } from '../../core/infrastructure/messaging/events/in-memory-event-bus.js';
@@ -113,7 +115,12 @@ describe('Orders arriving in bursts (Integration)', () => {
         FinishPendingCodOrdersHandler,
         ReturnStockForCancelledOrdersHandler,
       ],
-    }).compile();
+    })
+      .overrideGuard(JwtAuthGuard)
+      .useValue({ canActivate: () => true })
+      .overrideGuard(RolesGuard)
+      .useValue({ canActivate: () => true })
+      .compile();
     await module.init();
     prisma = module.get(PrismaService);
     redis = module.get(RedisService).getClient();

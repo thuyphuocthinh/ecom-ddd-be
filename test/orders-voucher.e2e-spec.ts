@@ -405,16 +405,19 @@ describe('Orders with a voucher (e2e)', () => {
       const again = await place(user, 'COD', 'GIAM50K', 'same-key-0001').expect(
         200,
       );
+      // Bẫy 1 (200Lab Bài 05): Tái sử dụng key với tham số khác (bỏ voucherCode) phải bị từ chối 422 ORD-007
       const noCode = await place(
         user,
         'COD',
         undefined,
         'same-key-0001',
-      ).expect(200);
+      ).expect(422);
 
       expect(again.headers['idempotency-replayed']).toBe('true');
       expect(again.body.data.id).toBe(first.body.data.id);
-      expect(noCode.body.data.id).toBe(first.body.data.id);
+      expect(noCode.body.code).toBe(
+        OrderErrorCodes.IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_PARAMS.code,
+      );
       expect(await used('v_50k')).toBe(1);
       expect(await prisma.order.count()).toBe(1);
     });
