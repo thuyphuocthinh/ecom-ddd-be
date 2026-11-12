@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { ScheduleModule } from '@nestjs/schedule';
 import { ClsModule } from 'nestjs-cls';
 import { AppController } from './app.controller.js';
 import { CatalogModule } from './modules/catalog/catalog.module.js';
@@ -12,6 +13,7 @@ import { OrdersModule } from './modules/orders/orders.module.js';
 import { PaymentsModule } from './modules/payments/payments.module.js';
 import { VouchersModule } from './modules/vouchers/vouchers.module.js';
 import { DashboardModule } from './modules/dashboard/dashboard.module.js';
+import { BackupModule } from './modules/backup/backup.module.js';
 import { validateEnv } from './core/config/env.validation.js';
 import { resolveCorrelationId } from './core/utils/correlation-id.util.js';
 import { DatabaseModule } from './core/infrastructure/database/database.module.js';
@@ -29,6 +31,7 @@ import { ElasticsearchModule } from './core/infrastructure/elasticsearch/elastic
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true, validate: validateEnv }),
+    ScheduleModule.forRoot(),
     ClsModule.forRoot({
       global: true,
       middleware: {
@@ -58,6 +61,7 @@ import { ElasticsearchModule } from './core/infrastructure/elasticsearch/elastic
     PaymentsModule,
     VouchersModule,
     DashboardModule,
+    BackupModule,
   ],
   controllers: [AppController],
 })

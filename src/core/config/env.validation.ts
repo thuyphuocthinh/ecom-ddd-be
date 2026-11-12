@@ -207,6 +207,7 @@ export function validateEnv(
 
   validateCloudinary(config, errors);
   validatePayment(config, errors);
+  validateBackupConfig(config, errors);
 
   for (const name of OPTIONAL_POSITIVE_INT_VARS) {
     if (config[name] === undefined) continue;
@@ -359,6 +360,41 @@ function validateCloudinary(
     const node = String(config.ELASTICSEARCH_NODE).trim();
     if (!/^https?:\/\/.+/.test(node)) {
       errors.push('ELASTICSEARCH_NODE must be a valid http:// or https:// URL');
+    }
+  }
+}
+
+const BACKUP_STORAGE_DRIVERS = ['local', 'r2'];
+
+/** Validate database backup storage configuration. */
+function validateBackupConfig(
+  config: Record<string, unknown>,
+  errors: string[],
+): void {
+  const driver = config.BACKUP_STORAGE_DRIVER;
+  if (
+    driver !== undefined &&
+    !BACKUP_STORAGE_DRIVERS.includes(String(driver).trim().toLowerCase())
+  ) {
+    errors.push(
+      `BACKUP_STORAGE_DRIVER must be one of: ${BACKUP_STORAGE_DRIVERS.join(', ')}`,
+    );
+  }
+
+  if (driver === 'r2') {
+    const present = (name: string) =>
+      typeof config[name] === 'string' &&
+      (config[name] as string).trim() !== '';
+    const needed = [
+      'R2_ACCOUNT_ID',
+      'R2_ACCESS_KEY_ID',
+      'R2_SECRET_ACCESS_KEY',
+      'R2_BUCKET_NAME',
+    ];
+    for (const name of needed) {
+      if (!present(name)) {
+        errors.push(`${name} must be provided when BACKUP_STORAGE_DRIVER=r2`);
+      }
     }
   }
 }

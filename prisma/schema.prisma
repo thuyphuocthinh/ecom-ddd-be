@@ -48,7 +48,8 @@ model Category {
   children Category[] @relation("CategoryToCategory")
   products Product[]
 
-  @@index([path])
+  @@index([parentId])
+  @@index([path(ops: raw("varchar_pattern_ops"))])
 }
 
 model Product {
@@ -83,6 +84,7 @@ model Product {
   @@index([status, createdAt(sort: Desc), id(sort: Desc)])
   @@index([status, minPrice, id])
   @@index([searchVector], type: Gin)
+  @@index([name(ops: raw("gin_trgm_ops"))], type: Gin)
 }
 
 model Sku {
@@ -163,6 +165,8 @@ model User {
   sessions    Session[]
   addresses   Address[]
   orders      Order[]
+
+  @@index([createdAt(sort: Desc), id(sort: Desc)])
 }
 
 // A delivery address in a user's address book. At most 10 per user, and at most one with
@@ -192,6 +196,8 @@ model Address {
   ward     Ward     @relation(fields: [wardCode], references: [code], onDelete: Restrict)
 
   @@index([userId])
+  @@index([provinceCode])
+  @@index([wardCode])
 }
 
 enum SessionRevokeReason {
@@ -241,7 +247,6 @@ model Session {
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@index([userId, revokedAt])
   @@index([previousRefreshTokenHash])
 }
 
@@ -369,7 +374,7 @@ model Order {
 
   @@unique([userId, idempotencyKey])
   @@index([userId, createdAt(sort: Desc), id(sort: Desc)])
-  @@index([userId, status])
+  @@index([userId, status, createdAt(sort: Desc), id(sort: Desc)])
   @@index([status, expiresAt])
   // Phục vụ Admin Order list có lọc theo trạng thái và sắp xếp phân trang tất định
   @@index([status, createdAt(sort: Desc), id(sort: Desc)])
@@ -408,6 +413,8 @@ model Voucher {
   updatedAt     DateTime    @updatedAt
 
   orders Order[]
+
+  @@index([createdAt(sort: Desc), id(sort: Desc)])
 }
 
 // One line of an order, as it was when the order was placed. skuId is plain text, NOT a foreign
@@ -426,6 +433,7 @@ model OrderItem {
   order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
 
   @@unique([orderId, skuId])
+  @@index([skuId])
 }
 
 // Something that happened and must reach RabbitMQ (the transactional outbox): written in the SAME
@@ -484,7 +492,7 @@ model Payment {
 
   @@unique([orderId, idempotencyKey])
   @@unique([provider, providerRef])
-  @@index([orderId, createdAt(sort: Desc)])
+  @@index([orderId, createdAt(sort: Desc), id(sort: Desc)])
   @@index([status, createdAt])
 }
 
@@ -498,3 +506,85 @@ model InboxMessage {
 
   @@id([source, messageId])
 }
+
+// ── Bulk CSV Import (Admin Only) ─────────────────────────────────────────────
+enum ImportResourceType {
+  SPU
+  SKU
+  VOUCHER
+}
+
+enum ImportStatus {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+}
+
+enum OnRowErrorPolicy {
+  SKIP_ROW
+  REJECT_FILE
+}
+
+model CsvImport {
+  id              String             @id
+  adminId         String             @db.VarChar(100)
+  resourceType    ImportResourceType
+  filename        String             @db.VarChar(255)
+  storagePath     String             @db.VarChar(500)
+  status          ImportStatus       @default(QUEUED)
+  onRowError      OnRowErrorPolicy   @default(SKIP_ROW)
+
+  totalRows       Int                @default(0)
+  processedRows   Int                @default(0)
+  importedRows    Int                @default(0)
+  errorRows       Int                @default(0)
+
+  checkpointRow   Int                @default(0)
+  version         Int                @default(0)
+  errorReportPath String?            @db.VarChar(500)
+  errorMessage    String?            @db.Text
+
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+  finishedAt      DateTime?
+
+  @@index([resourceType, status, createdAt])
+  @@index([adminId, createdAt(sort: Desc)])
+}
+
+enum BackupStatus {
+  IN_PROGRESS
+  COMPLETED
+  FAILED
+}
+
+enum BackupTriggerType {
+  MANUAL
+  SCHEDULED
+}
+
+model DatabaseBackup {
+  id            String            @id @default(cuid())
+  filename      String            @db.VarChar(255)
+  fileSizeBytes BigInt            @default(0)
+  checksum      String?           @db.VarChar(64)
+  status        BackupStatus      @default(IN_PROGRESS)
+  triggerType   BackupTriggerType @default(MANUAL)
+  storageDriver String            @default("local") @db.VarChar(20)
+  storageKey    String?           @db.VarChar(500)
+  errorMessage  String?           @db.Text
+  createdById   String?           @db.VarChar(100)
+  notes         String?           @db.VarChar(500)
+
+  createdAt     DateTime          @default(now())
+  completedAt   DateTime?
+  updatedAt     DateTime          @updatedAt
+
+  @@index([status, createdAt(sort: Desc)])
+  @@index([triggerType, createdAt(sort: Desc)])
+  @@map("database_backups")
+}
+
+

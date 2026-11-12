@@ -583,3 +583,64 @@ export const AuthErrorCodes = {
     status: HttpStatus.BAD_REQUEST,
   },
 };
+
+export const CsvImportErrorCodes = {
+  MISSING_REQUIRED_HEADERS: {
+    code: 'CSV-001',
+    message: 'The CSV file is missing required headers',
+    status: HttpStatus.UNPROCESSABLE_ENTITY,
+  },
+  IMPORT_NOT_FOUND: {
+    code: 'CSV-002',
+    message: 'The requested CSV import was not found',
+    status: HttpStatus.NOT_FOUND,
+  },
+  INVALID_RESOURCE_TYPE: {
+    code: 'CSV-003',
+    message: 'Invalid import resource type. Must be SPU, SKU, or VOUCHER',
+    status: HttpStatus.BAD_REQUEST,
+  },
+  EMPTY_FILE: {
+    code: 'CSV-004',
+    message: 'The uploaded CSV file is empty',
+    status: HttpStatus.BAD_REQUEST,
+  },
+  CONCURRENCY_CONFLICT: {
+    code: 'CSV-005',
+    message: 'A newer worker or status update has already modified this import',
+    status: HttpStatus.CONFLICT,
+  },
+};
+
+export const BackupErrorCodes = {
+  NOT_FOUND: {
+    code: 'BCK-001',
+    message: 'Không tìm thấy bản ghi sao lưu',
+    status: HttpStatus.NOT_FOUND,
+  },
+  ALREADY_RUNNING: {
+    code: 'BCK-002',
+    message: 'Một tiến trình sao lưu khác đang được thực thi',
+    status: HttpStatus.CONFLICT,
+  },
+  NOT_COMPLETED: {
+    code: 'BCK-003',
+    message: 'Bản sao lưu chưa hoàn tất hoặc đã bị lỗi, không thể tải xuống',
+    status: HttpStatus.BAD_REQUEST,
+  },
+  DUMP_FAILED: {
+    code: 'BCK-004',
+    message: 'Trích xuất cơ sở dữ liệu qua Docker thất bại',
+    status: HttpStatus.INTERNAL_SERVER_ERROR,
+  },
+  STORAGE_FAILED: {
+    code: 'BCK-005',
+    message: 'Thao tác với kho lưu trữ sao lưu thất bại',
+    status: HttpStatus.INTERNAL_SERVER_ERROR,
+  },
+  INVALID_STATE: {
+    code: 'BCK-006',
+    message: 'Chuyển đổi trạng thái sao lưu không hợp lệ',
+    status: HttpStatus.UNPROCESSABLE_ENTITY,
+  },
+};
