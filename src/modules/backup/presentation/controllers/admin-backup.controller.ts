@@ -6,13 +6,14 @@ import {
   Param,
   Body,
   Query,
+  Req,
   Res,
   HttpStatus,
   HttpCode,
   UseGuards,
   StreamableFile,
 } from '@nestjs/common';
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import {
   ApiTags,
@@ -128,13 +129,27 @@ export class AdminBackupController {
   })
   async getDownloadUrl(
     @Param('id') id: string,
+    @Req() req: Request,
   ): Promise<BackupDownloadUrlResponseDto> {
     const result: StorageDownloadResult = await this.queryBus.execute(
       new GetDatabaseBackupByIdQuery(id),
     );
 
-    const downloadUrl =
-      result.downloadUrl || `/api/v1/admin/backups/${id}/file`;
+    const [type, token] = req.headers.authorization?.split(' ') ?? [];
+    const queryToken = (req.query as Record<string, unknown> | undefined)
+      ?.token;
+    const activeToken =
+      type === 'Bearer' && token
+        ? token
+        : typeof queryToken === 'string' && queryToken.trim().length > 0
+          ? queryToken.trim()
+          : undefined;
+
+    const fallbackUrl = activeToken
+      ? `/api/v1/admin/backups/${id}/file?token=${encodeURIComponent(activeToken)}`
+      : `/api/v1/admin/backups/${id}/file`;
+
+    const downloadUrl = result.downloadUrl || fallbackUrl;
 
     return {
       downloadUrl,

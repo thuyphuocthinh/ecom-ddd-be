@@ -47,9 +47,19 @@ describe('JwtAuthGuard', () => {
     );
   });
 
-  it('throws UNAUTHORIZED_ACCESS when Authorization header is missing', async () => {
+  it('throws UNAUTHORIZED_ACCESS when Authorization header and query token are both missing', async () => {
     await expect(guard.canActivate(makeContext({}))).rejects.toSatisfy(
       isCode(AuthErrorCodes.UNAUTHORIZED_ACCESS.code),
+    );
+  });
+
+  it('authenticates successfully when token is passed via query param', async () => {
+    const ctx = makeContext({}, { query: { token: 'valid.token.from.query' } });
+    const result = await guard.canActivate(ctx);
+
+    expect(result).toBe(true);
+    expect(jwtService.verifyAsync).toHaveBeenCalledWith(
+      'valid.token.from.query',
     );
   });
 

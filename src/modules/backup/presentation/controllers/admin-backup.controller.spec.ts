@@ -38,10 +38,31 @@ describe('AdminBackupController', () => {
       fileSizeBytes: 1024n,
     });
 
-    const result = await controller.getDownloadUrl('bck-001');
+    const mockReq = {
+      headers: { authorization: 'Bearer admin-token-123' },
+    } as any;
+    const result = await controller.getDownloadUrl('bck-001', mockReq);
 
     expect(result.downloadUrl).toContain('https://r2.cloudflarestorage.com');
     expect(result.expiresInSeconds).toBe(900);
     expect(result.fileSizeBytes).toBe('1024');
+  });
+
+  it('GET /:id/download-url: fallback sang local URL có token khi downloadUrl rỗng', async () => {
+    mockQueryBus.execute.mockResolvedValue({
+      downloadUrl: undefined,
+      filename: 'dump.dump',
+      fileSizeBytes: 2048n,
+    });
+
+    const mockReq = {
+      headers: { authorization: 'Bearer admin-token-123' },
+    } as any;
+    const result = await controller.getDownloadUrl('bck-001', mockReq);
+
+    expect(result.downloadUrl).toBe(
+      '/api/v1/admin/backups/bck-001/file?token=admin-token-123',
+    );
+    expect(result.fileSizeBytes).toBe('2048');
   });
 });
