@@ -1,7 +1,7 @@
 import 'reflect-metadata';
 import type { CallHandler, ExecutionContext } from '@nestjs/common';
 import { of } from 'rxjs';
-import { Sse } from '@nestjs/common';
+import { Sse, StreamableFile } from '@nestjs/common';
 import { ResponseInterceptor, SSE_METADATA } from './response.interceptor.js';
 
 class Controller {
@@ -12,6 +12,10 @@ class Controller {
 
   plain() {
     return { id: 1 };
+  }
+
+  download() {
+    return new StreamableFile(Buffer.from('binary-content'));
   }
 }
 
@@ -42,6 +46,11 @@ describe('ResponseInterceptor (AC-10)', () => {
     const message = { type: 'status', data: { orderId: 'X' } };
 
     expect(run(Controller.prototype.stream, message)).toBe(message);
+  });
+
+  it('sends StreamableFile instances as they are without wrapping in JSON', () => {
+    const file = new StreamableFile(Buffer.from('binary-content'));
+    expect(run(Controller.prototype.download, file)).toBe(file);
   });
 
   it('still wraps the other routes', () => {
