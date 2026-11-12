@@ -9,7 +9,12 @@ export default defineConfig({
     globals: true,
     root: './',
     fileParallelism: false,
-    include: ['**/*.spec.ts', '**/*.integration-spec.ts', '**/*.e2e-spec.ts'],
+    include: [
+      '**/*.spec.ts',
+      '**/*.integration-spec.ts',
+      '**/*.e2e-spec.ts',
+      'tests/specs/**/*.test.ts',
+    ],
     setupFiles: ['./test/setup.ts'],
   },
 });

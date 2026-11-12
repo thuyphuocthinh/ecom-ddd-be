@@ -18,6 +18,7 @@ describe('ElasticsearchCatalogService', () => {
     get: ReturnType<typeof vi.fn>;
     index: ReturnType<typeof vi.fn>;
     delete: ReturnType<typeof vi.fn>;
+    bulk: ReturnType<typeof vi.fn>;
   };
   let service: ElasticsearchCatalogService;
 
@@ -31,6 +32,7 @@ describe('ElasticsearchCatalogService', () => {
       get: vi.fn(),
       index: vi.fn(),
       delete: vi.fn(),
+      bulk: vi.fn(),
     };
 
     esServiceMock = {
@@ -282,6 +284,152 @@ describe('ElasticsearchCatalogService', () => {
       expect(clientMock.delete).toHaveBeenCalledWith(
         { index: 'products', id: 'p1' },
         { ignore: [404] },
+      );
+    });
+  });
+
+  describe('bulkUpsertProducts', () => {
+    it('returns zeroes without calling bulk when inputs are empty', async () => {
+      const result = await service.bulkUpsertProducts([], []);
+      expect(result).toEqual({
+        indexed: 0,
+        removed: 0,
+        conflicts: 0,
+        errors: [],
+      });
+      expect(clientMock.bulk).not.toHaveBeenCalled();
+    });
+
+    it('executes bulk indexing with external versioning for published docs and deletion for removeIds', async () => {
+      const docs: ProductIndexDocument[] = [
+        {
+          id: 'p1',
+          name: 'Product 1',
+          updatedAt: '2026-11-07T12:00:00.000Z',
+        } as unknown as ProductIndexDocument,
+      ];
+      const removeIds = ['p2'];
+
+      clientMock.bulk.mockResolvedValue({
+        errors: false,
+        items: [{ index: { status: 200 } }, { delete: { status: 200 } }],
+      });
+
+      const result = await service.bulkUpsertProducts(docs, removeIds);
+
+      expect(clientMock.bulk).toHaveBeenCalledWith({
+        refresh: false,
+        operations: [
+          {
+            index: {
+              _index: 'products',
+              _id: 'p1',
+              version: new Date('2026-11-07T12:00:00.000Z').getTime(),
+              version_type: 'external_gte',
+            },
+          },
+          docs[0],
+          {
+            delete: {
+              _index: 'products',
+              _id: 'p2',
+            },
+          },
+        ],
+      });
+      expect(result).toEqual({
+        indexed: 1,
+        removed: 1,
+        conflicts: 0,
+        errors: [],
+      });
+    });
+
+    it('handles version conflict (409) as benign conflict without throwing or counting as error', async () => {
+      const docs: ProductIndexDocument[] = [
+        {
+          id: 'p1',
+          name: 'Product 1',
+          updatedAt: '2026-11-07T12:00:00.000Z',
+        } as unknown as ProductIndexDocument,
+      ];
+
+      clientMock.bulk.mockResolvedValue({
+        errors: true,
+        items: [
+          {
+            index: {
+              _id: 'p1',
+              status: 409,
+              error: {
+                reason: 'version conflict, current version [12345] is higher',
+              },
+            },
+          },
+        ],
+      });
+
+      const result = await service.bulkUpsertProducts(docs);
+
+      expect(result.conflicts).toBe(1);
+      expect(result.indexed).toBe(0);
+      expect(result.errors).toHaveLength(0);
+    });
+
+    it('captures partial failures in errors array without throwing an exception', async () => {
+      const docs: ProductIndexDocument[] = [
+        {
+          id: 'p1',
+          name: 'Product 1',
+          updatedAt: '2026-11-07T12:00:00.000Z',
+        } as unknown as ProductIndexDocument,
+        {
+          id: 'p2',
+          name: 'Product 2',
+          updatedAt: '2026-11-07T12:00:00.000Z',
+        } as unknown as ProductIndexDocument,
+      ];
+
+      clientMock.bulk.mockResolvedValue({
+        errors: true,
+        items: [
+          {
+            index: {
+              _id: 'p1',
+              status: 200,
+            },
+          },
+          {
+            index: {
+              _id: 'p2',
+              status: 400,
+              error: { reason: 'mapper_parsing_exception' },
+            },
+          },
+        ],
+      });
+
+      const result = await service.bulkUpsertProducts(docs);
+
+      expect(result.indexed).toBe(1);
+      expect(result.errors).toEqual(['Doc p2 (400): mapper_parsing_exception']);
+    });
+
+    it('rethrows critical cluster or network exception to trigger queue retry', async () => {
+      const docs: ProductIndexDocument[] = [
+        {
+          id: 'p1',
+          name: 'Product 1',
+          updatedAt: '2026-11-07T12:00:00.000Z',
+        } as unknown as ProductIndexDocument,
+      ];
+
+      clientMock.bulk.mockRejectedValue(
+        new Error('Connection timeout to ES cluster'),
+      );
+
+      await expect(service.bulkUpsertProducts(docs)).rejects.toThrow(
+        'Connection timeout to ES cluster',
       );
     });
   });

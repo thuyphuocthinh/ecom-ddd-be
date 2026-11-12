@@ -378,6 +378,92 @@ export class ElasticsearchCatalogService {
     );
   }
 
+  /**
+   * Đồng bộ hàng loạt Document vào Elasticsearch qua _bulk API với External Versioning
+   * Ngăn chặn hoàn toàn race condition và xung đột thứ tự cập nhật
+   */
+  async bulkUpsertProducts(
+    docs: ProductIndexDocument[],
+    removeIds: string[] = [],
+  ): Promise<{
+    indexed: number;
+    removed: number;
+    conflicts: number;
+    errors: string[];
+  }> {
+    if (docs.length === 0 && removeIds.length === 0) {
+      return { indexed: 0, removed: 0, conflicts: 0, errors: [] };
+    }
+
+    const operations: Array<Record<string, unknown>> = [];
+
+    // 1. Thao tác Index/Update cho các sản phẩm PUBLISHED kèm External Versioning
+    for (const doc of docs) {
+      const version = new Date(doc.updatedAt).getTime();
+      operations.push({
+        index: {
+          _index: this.indexName,
+          _id: doc.id,
+          version,
+          version_type: 'external_gte',
+        },
+      });
+      operations.push(doc as unknown as Record<string, unknown>);
+    }
+
+    // 2. Thao tác Delete cho các sản phẩm bị xóa hoặc chưa published
+    for (const id of removeIds) {
+      operations.push({
+        delete: {
+          _index: this.indexName,
+          _id: id,
+        },
+      });
+    }
+
+    const response = await this.esService.client.bulk({
+      refresh: false,
+      operations,
+    });
+
+    const errors: string[] = [];
+    let indexed = 0;
+    let removed = 0;
+    let conflicts = 0;
+
+    if (response.errors) {
+      for (const item of response.items) {
+        const action = item.index || item.delete || item.update;
+        if (!action) continue;
+
+        if (action.error) {
+          // Mã 409 là Version Conflict (tài liệu trên ES đã mới hơn) -> Đây là hành vi đúng, bỏ qua an toàn
+          if (action.status === 409) {
+            conflicts++;
+          } else {
+            errors.push(
+              `Doc ${action._id} (${action.status}): ${action.error.reason}`,
+            );
+          }
+        } else {
+          if (item.index) indexed++;
+          if (item.delete) removed++;
+        }
+      }
+
+      if (errors.length > 0) {
+        this.logger.warn(
+          `Elasticsearch bulk operation finished with ${errors.length} unrecoverable errors (conflicts ignored: ${conflicts})`,
+        );
+      }
+    } else {
+      indexed = docs.length;
+      removed = removeIds.length;
+    }
+
+    return { indexed, removed, conflicts, errors };
+  }
+
   // === Private Query Builders ===
 
   private buildBoolQuery(

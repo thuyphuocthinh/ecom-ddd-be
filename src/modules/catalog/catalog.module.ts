@@ -7,6 +7,7 @@ import {
   CategoryController,
   AdminProductController,
   AdminCategoryController,
+  AdminImportController,
   CatalogSitemapController,
 } from './presentation/index.js';
 
@@ -35,12 +36,23 @@ import {
   SkuLookupService,
   SuggestProductsHandler,
   ProductSearchSyncListener,
+  StartCsvImportHandler,
+  ProcessCsvImportHandler,
+  GetCsvImportStatusHandler,
+  GetCsvImportErrorsHandler,
+  SpuImportStrategy,
+  SkuImportStrategy,
+  VoucherImportStrategy,
+  CsvImportJobHandler,
+  SyncProductsToEsHandler,
+  ProductSearchBulkSyncJobHandler,
 } from './application/index.js';
 
 // Repositories & Services
 import {
   PrismaProductRepository,
   PrismaCategoryRepository,
+  PrismaCsvImportRepository,
   ElasticsearchCatalogService,
 } from './infrastructure/index.js';
 
@@ -56,6 +68,9 @@ const CommandHandlers = [
   AddSkuHandler,
   RemoveSkuHandler,
   UpdateSkuPriceHandler,
+  StartCsvImportHandler,
+  ProcessCsvImportHandler,
+  SyncProductsToEsHandler,
 ];
 const QueryHandlers = [
   GetProductsHandler,
@@ -68,6 +83,8 @@ const QueryHandlers = [
   GetCategoryByIdHandler,
   GetCatalogSitemapHandler,
   SuggestProductsHandler,
+  GetCsvImportStatusHandler,
+  GetCsvImportErrorsHandler,
 ];
 
 @Module({
@@ -77,6 +94,7 @@ const QueryHandlers = [
     CategoryController,
     AdminProductController,
     AdminCategoryController,
+    AdminImportController,
     CatalogSitemapController,
   ],
   providers: [
@@ -89,6 +107,17 @@ const QueryHandlers = [
       provide: 'ICategoryRepository',
       useClass: PrismaCategoryRepository,
     },
+    {
+      provide: 'ICsvImportRepository',
+      useClass: PrismaCsvImportRepository,
+    },
+    // Strategies
+    SpuImportStrategy,
+    SkuImportStrategy,
+    VoucherImportStrategy,
+    // Job Handlers
+    CsvImportJobHandler,
+    ProductSearchBulkSyncJobHandler,
     // Services
     ElasticsearchCatalogService,
     ProductSearchSyncListener,
