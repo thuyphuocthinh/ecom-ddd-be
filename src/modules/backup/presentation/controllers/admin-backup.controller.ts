@@ -51,7 +51,7 @@ import type { StorageDownloadResult } from '../../domain/ports/backup-storage.po
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles(UserRole.ADMIN)
-@Controller('api/v1/admin/backups')
+@Controller('admin/backups')
 export class AdminBackupController {
   constructor(
     private readonly commandBus: CommandBus,
