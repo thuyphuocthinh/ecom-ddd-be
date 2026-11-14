@@ -9,5 +9,6 @@ export class AddSkuCommand implements ICommand {
     public readonly barcode?: string,
     /** The price before a discount (must be greater than `price`). */
     public readonly compareAtPrice?: number,
+    public readonly imageUrl?: string,
   ) {}
 }

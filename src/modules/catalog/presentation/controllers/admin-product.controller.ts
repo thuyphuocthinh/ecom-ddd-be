@@ -11,7 +11,11 @@ import {
   Delete,
   Patch,
   UseGuards,
+  UploadedFile,
+  UploadedFiles,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import {
   ApiTags,
@@ -23,6 +27,8 @@ import {
   getSchemaPath,
   ApiBearerAuth,
   ApiProperty,
+  ApiConsumes,
+  ApiBody,
 } from '@nestjs/swagger';
 import {
   JwtAuthGuard,
@@ -39,6 +45,7 @@ import { AdminGetProductsDto } from '../dtos/admin-get-products.dto.js';
 import { UpdateProductDto } from '../dtos/update-product.dto.js';
 import { AddSkuDto } from '../dtos/add-sku.dto.js';
 import { UpdateSkuPriceDto } from '../dtos/update-sku-price.dto.js';
+import { UpdateSkuImageDto } from '../dtos/update-sku-image.dto.js';
 import { ProductResponseDto } from '../dtos/product-response.dto.js';
 import { ProductMapper } from '../mappers/product.mapper.js';
 import {
@@ -52,6 +59,9 @@ import {
   AddSkuCommand,
   RemoveSkuCommand,
   UpdateSkuPriceCommand,
+  UpdateSkuImageCommand,
+  UploadProductImageCommand,
+  UploadProductImagesCommand,
 } from '../../application/index.js';
 import { Product, Sku } from '../../domain/index.js';
 import type { ProductStatusCounts } from '../../domain/index.js';
@@ -61,6 +71,13 @@ export class AdminProductCountsResponseDto {
   @ApiProperty() [ProductStatus.PUBLISHED]: number;
   @ApiProperty() [ProductStatus.DRAFT]: number;
   @ApiProperty() [ProductStatus.ARCHIVED]: number;
+}
+
+interface UploadedFilePayload {
+  buffer: Buffer;
+  originalname?: string;
+  mimetype?: string;
+  size?: number;
 }
 
 /**
@@ -180,6 +197,8 @@ export class AdminProductController {
           dto.description,
           dto.thumbnail,
           dto.skus,
+          undefined,
+          dto.images,
         );
 
         const product = await this.commandBus.execute<
@@ -203,6 +222,8 @@ export class AdminProductController {
       dto.name,
       dto.description,
       dto.thumbnail,
+      dto.images,
+      dto.categoryId,
     );
     const product = await this.commandBus.execute<
       UpdateProductCommand,
@@ -245,6 +266,62 @@ export class AdminProductController {
     return ProductMapper.toResponse(product);
   }
 
+  // ================= MEDIA UPLOAD (CLOUDINARY) =================
+
+  @Post('upload-image')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      'Tải 1 file ảnh trực tiếp lên Cloudinary (Thumbnail hoặc SKU Image)',
+  })
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: {
+        file: {
+          type: 'string',
+          format: 'binary',
+          description: 'File JPG/PNG/WebP <= 5MB',
+        },
+      },
+    },
+  })
+  @UseInterceptors(
+    FileInterceptor('file', { limits: { fileSize: 5 * 1024 * 1024 } }),
+  )
+  async uploadImage(@UploadedFile() file?: UploadedFilePayload) {
+    return this.commandBus.execute(
+      new UploadProductImageCommand(file?.buffer, file?.originalname),
+    );
+  }
+
+  @Post('upload-images')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Tải nhiều file ảnh lên Cloudinary (Thư viện Gallery sản phẩm)',
+  })
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: {
+        files: {
+          type: 'array',
+          items: { type: 'string', format: 'binary' },
+          description: 'Tối đa 10 ảnh JPG/PNG/WebP <= 5MB',
+        },
+      },
+    },
+  })
+  @UseInterceptors(
+    FilesInterceptor('files', 10, { limits: { fileSize: 5 * 1024 * 1024 } }),
+  )
+  async uploadImages(@UploadedFiles() files?: UploadedFilePayload[]) {
+    const buffers = (files || []).map((f) => f.buffer);
+    return this.commandBus.execute(new UploadProductImagesCommand(buffers));
+  }
+
   // ================= SKUS =================
 
   @Post(':id/skus')
@@ -261,6 +338,7 @@ export class AdminProductController {
       dto.attributes,
       dto.barcode,
       dto.compareAtPrice,
+      dto.imageUrl,
     );
     const sku = await this.commandBus.execute<AddSkuCommand, Sku>(command);
     return {
@@ -270,6 +348,7 @@ export class AdminProductController {
       compareAtPrice: sku.compareAtPrice?.amount ?? null,
       attributes: sku.attributes.toPlainObject(),
       barcode: sku.barcode,
+      imageUrl: sku.imageUrl ?? null,
     };
   }
 
@@ -305,6 +384,26 @@ export class AdminProductController {
     );
     const product = await this.commandBus.execute<
       UpdateSkuPriceCommand,
+      Product
+    >(command);
+    return ProductMapper.toResponse(product);
+  }
+
+  @Patch(':id/skus/:skuId/image')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Update image of a SKU' })
+  @ApiParam({ name: 'id', description: 'Product ID' })
+  @ApiParam({ name: 'skuId', description: 'SKU ID' })
+  @ApiResponse({ status: 200, description: 'SKU image updated successfully' })
+  @ApiResponse({ status: 404, description: 'Product or SKU not found' })
+  async updateSkuImage(
+    @Param('id') id: string,
+    @Param('skuId') skuId: string,
+    @Body() dto: UpdateSkuImageDto,
+  ) {
+    const command = new UpdateSkuImageCommand(id, skuId, dto.imageUrl);
+    const product = await this.commandBus.execute<
+      UpdateSkuImageCommand,
       Product
     >(command);
     return ProductMapper.toResponse(product);

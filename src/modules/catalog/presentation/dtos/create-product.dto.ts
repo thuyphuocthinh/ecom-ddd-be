@@ -55,6 +55,16 @@ export class SkuDto {
   @IsOptional()
   @MaxLength(100)
   barcode?: string;
+
+  @ApiPropertyOptional({
+    example: 'https://res.cloudinary.com/demo/image/upload/sample.jpg',
+    description: 'URL ảnh biến thể (Cloudinary)',
+    maxLength: 500,
+  })
+  @IsString()
+  @IsOptional()
+  @MaxLength(500)
+  imageUrl?: string;
 }
 
 export class CreateProductDto {
@@ -97,6 +107,16 @@ export class CreateProductDto {
   @IsOptional()
   @MaxLength(500)
   thumbnail?: string;
+
+  @ApiPropertyOptional({
+    type: [String],
+    example: ['https://res.cloudinary.com/.../img1.jpg'],
+    description: 'Danh sách URL ảnh gallery bổ sung',
+  })
+  @IsArray()
+  @IsString({ each: true })
+  @IsOptional()
+  images?: string[];
 
   @ApiPropertyOptional({
     type: [SkuDto],

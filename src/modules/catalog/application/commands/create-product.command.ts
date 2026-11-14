@@ -12,7 +12,9 @@ export class CreateProductCommand implements ICommand {
       attributes: Record<string, string>;
       skuCode: string;
       barcode?: string;
+      imageUrl?: string;
     }>,
     public readonly slug?: string,
+    public readonly images?: string[],
   ) {}
 }

@@ -26,6 +26,7 @@ export interface SkuProps {
   attributes: SkuAttributes;
   skuCode: string;
   barcode?: string | null;
+  imageUrl?: string | null;
 }
 
 export class Sku extends Entity<SkuProps> {
@@ -62,6 +63,9 @@ export class Sku extends Entity<SkuProps> {
   get barcode(): string | null | undefined {
     return this.props.barcode;
   }
+  get imageUrl(): string | null | undefined {
+    return this.props.imageUrl;
+  }
 
   /**
    * Sets the selling price and, with it, the price before the discount: a number sets it, `null`
@@ -74,6 +78,11 @@ export class Sku extends Entity<SkuProps> {
     assertCompareAtPrice(newPrice, nextCompareAtPrice);
     this.props.price = newPrice;
     this.props.compareAtPrice = nextCompareAtPrice;
+    this.updatedAt = new Date();
+  }
+
+  updateImage(imageUrl?: string | null): void {
+    this.props.imageUrl = imageUrl ?? null;
     this.updatedAt = new Date();
   }
 

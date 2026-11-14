@@ -6,5 +6,7 @@ export class UpdateProductCommand implements ICommand {
     public readonly name?: string,
     public readonly description?: string,
     public readonly thumbnail?: string,
+    public readonly images?: string[],
+    public readonly categoryId?: string,
   ) {}
 }

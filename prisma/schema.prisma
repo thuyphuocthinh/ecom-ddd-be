@@ -59,6 +59,7 @@ model Product {
   name        String        @db.VarChar(255)
   description String?       @db.Text
   thumbnail   String?       @db.VarChar(500)
+  images      String[]      @default([])
   status      ProductStatus @default(DRAFT)
   version     Int           @default(1)
   // The lowest price among the SKUs, kept by the repository every time a product is saved. It is
@@ -95,6 +96,7 @@ model Sku {
   // money uses `price`. Hand-written CHECK: empty, or greater than price.
   compareAtPrice Decimal? @db.Decimal(10, 2)
   attributes     Json
+  imageUrl       String?  @db.VarChar(500)
   skuCode        String   @unique @db.VarChar(100)
   barcode        String?  @unique @db.VarChar(100)
   createdAt      DateTime @default(now())

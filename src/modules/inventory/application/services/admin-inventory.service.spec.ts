@@ -97,6 +97,7 @@ describe('AdminInventoryService', () => {
         skuCode: 'OXF-M',
         productId: 'prod_1',
         productName: 'Áo sơ mi Oxford',
+        productThumbnail: null,
         totalStock: 35,
         reserved: 5,
         available: 30,

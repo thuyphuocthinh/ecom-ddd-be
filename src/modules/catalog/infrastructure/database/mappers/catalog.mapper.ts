@@ -63,7 +63,10 @@ export class CatalogMapper {
   }
 
   static toProductDomain(
-    prismaProduct: PrismaProduct & { skus?: PrismaSku[] },
+    prismaProduct: PrismaProduct & {
+      skus?: PrismaSku[];
+      category?: PrismaCategory | null;
+    },
   ): Product {
     const statusMap: Record<PrismaProductStatus, ProductStatus> = {
       DRAFT: ProductStatus.DRAFT,
@@ -78,10 +81,12 @@ export class CatalogMapper {
     const product = new Product(
       {
         categoryId: prismaProduct.categoryId,
+        categoryName: prismaProduct.category?.name ?? null,
         name: prismaProduct.name,
         slug: prismaProduct.slug,
         description: prismaProduct.description,
         thumbnail: prismaProduct.thumbnail,
+        images: prismaProduct.images ?? [],
         status: statusMap[prismaProduct.status],
         skus,
         version: prismaProduct.version,
@@ -113,6 +118,7 @@ export class CatalogMapper {
       slug: product.slug,
       description: product.getProps().description || null,
       thumbnail: product.getProps().thumbnail || null,
+      images: product.getProps().images || [],
       status: statusMap[product.status],
       version: product.version,
       // Worked out from the SKUs each time, so it cannot drift from them
@@ -136,6 +142,7 @@ export class CatalogMapper {
         ),
         skuCode: prismaSku.skuCode,
         barcode: prismaSku.barcode,
+        imageUrl: prismaSku.imageUrl ?? null,
       },
       prismaSku.id,
     );
@@ -160,6 +167,7 @@ export class CatalogMapper {
       attributes: sku.attributes.toPlainObject() as Prisma.JsonObject,
       skuCode: sku.skuCode,
       barcode: sku.barcode || null,
+      imageUrl: sku.imageUrl || null,
     };
   }
 }

@@ -28,6 +28,7 @@ export interface AdminInventoryItem {
   skuCode: SkuCode | string;
   productId: string;
   productName: string;
+  productThumbnail?: string | null;
   totalStock: number;
   reserved: number;
   available: number;

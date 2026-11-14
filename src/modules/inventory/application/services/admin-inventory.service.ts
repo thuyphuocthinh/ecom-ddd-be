@@ -32,7 +32,7 @@ const UNKNOWN_PRODUCT_NAME = 'Sản phẩm';
 
 /** A SKU with what is needed to work out its stock: the stock row and the quantities held for orders. */
 const SKU_WITH_STOCK = {
-  product: { select: { id: true, name: true } },
+  product: { select: { id: true, name: true, thumbnail: true } },
   stock: true,
   reservations: {
     where: { status: ReservationStatus.RESERVED },
@@ -251,9 +251,10 @@ export class AdminInventoryService {
 
     return {
       id: sku.id,
-      skuCode: toSkuCode(sku.skuCode),
+      skuCode: sku.skuCode,
       productId: sku.productId,
       productName: sku.product?.name || UNKNOWN_PRODUCT_NAME,
+      productThumbnail: sku.product?.thumbnail ?? null,
       totalStock,
       reserved,
       available: Math.max(0, totalStock - reserved),

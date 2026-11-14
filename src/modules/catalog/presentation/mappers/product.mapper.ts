@@ -21,6 +21,7 @@ export class ProductMapper {
     return {
       id: entity.id,
       categoryId: props.categoryId,
+      categoryName: props.categoryName ?? null,
       name: props.name,
       slug,
       metaTitle,
@@ -29,6 +30,7 @@ export class ProductMapper {
       canonicalUrl,
       description: props.description,
       thumbnail: props.thumbnail,
+      images: props.images || [],
       status: props.status,
       skus: props.skus.map((sku: Sku) => {
         const skuProps = sku.getProps();
@@ -38,6 +40,7 @@ export class ProductMapper {
           price: skuProps.price.amount,
           compareAtPrice: sku.compareAtPrice?.amount ?? null,
           discountPercent: sku.discountPercent,
+          imageUrl: skuProps.imageUrl ?? null,
           attributes: skuProps.attributes.toPlainObject(),
         } as SkuResponseDto;
       }),

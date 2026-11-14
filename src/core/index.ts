@@ -82,3 +82,4 @@ export * from './utils/correlation-id.util.js';
 export * from './utils/ttl.util.js';
 export * from './utils/csv.util.js';
 export * from './utils/cursor-token.util.js';
+export * from './utils/image.util.js';

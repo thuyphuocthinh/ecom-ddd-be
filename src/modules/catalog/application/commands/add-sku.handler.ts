@@ -42,6 +42,7 @@ export class AddSkuHandler implements ICommandHandler<AddSkuCommand> {
       attributes: SkuAttributes.create(command.attributes),
       skuCode: command.skuCode,
       barcode: command.barcode,
+      imageUrl: command.imageUrl,
     });
 
     await this.productRepo.save(product);

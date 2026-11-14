@@ -31,6 +31,14 @@ export class SkuResponseDto {
   })
   inStock?: boolean;
 
+  @ApiProperty({
+    required: false,
+    nullable: true,
+    type: String,
+    description: 'URL ảnh biến thể (Cloudinary)',
+  })
+  imageUrl?: string | null;
+
   @ApiProperty()
   attributes: Record<string, any>;
 }
@@ -41,6 +49,14 @@ export class ProductResponseDto {
 
   @ApiProperty()
   categoryId: string;
+
+  @ApiProperty({
+    required: false,
+    nullable: true,
+    type: String,
+    description: 'Tên danh mục sản phẩm',
+  })
+  categoryName?: string | null;
 
   @ApiProperty()
   name: string;
@@ -65,6 +81,13 @@ export class ProductResponseDto {
 
   @ApiProperty({ required: false, nullable: true, type: String })
   thumbnail?: string | null;
+
+  @ApiProperty({
+    type: [String],
+    default: [],
+    description: 'Thư viện ảnh sản phẩm (Cloudinary)',
+  })
+  images: string[];
 
   @ApiProperty()
   status: string;

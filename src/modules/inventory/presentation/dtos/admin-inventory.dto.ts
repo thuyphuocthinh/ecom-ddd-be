@@ -70,6 +70,9 @@ export class AdminInventoryItemDto implements AdminInventoryItem {
   @ApiProperty({ description: 'Parent product name' })
   productName: string;
 
+  @ApiPropertyOptional({ description: 'Parent product thumbnail URL' })
+  productThumbnail?: string | null;
+
   @ApiProperty({ description: 'Total stock on hand' })
   totalStock: number;
 

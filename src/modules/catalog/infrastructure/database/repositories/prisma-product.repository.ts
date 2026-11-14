@@ -52,9 +52,9 @@ const asUtcWallTime = (moment: Date) =>
 const orderBy = (sort: ProductSort, search?: string): Prisma.Sql => {
   switch (sort) {
     case 'price_asc':
-      return Prisma.sql`p."minPrice" ASC NULLS LAST, p."id" ASC`;
+      return Prisma.sql`p."minPrice" ASC, p."id" ASC`;
     case 'price_desc':
-      return Prisma.sql`p."minPrice" DESC NULLS LAST, p."id" DESC`;
+      return Prisma.sql`p."minPrice" DESC, p."id" DESC`;
     case 'relevance':
       return Prisma.sql`ts_rank(p."searchVector", plainto_tsquery('simple', ${search})) DESC, p."id" DESC`;
     default:
@@ -121,10 +121,10 @@ export class PrismaProductRepository implements IProductRepository {
       TTL.SHORT,
       async () => {
         this.logger.debug(`Finding product by ID: ${id}`);
-        // Luôn load kèm SKU để tạo thành 1 Aggregate Root hoàn chỉnh
+        // Luôn load kèm SKU & Category để tạo thành 1 Aggregate Root hoàn chỉnh
         return this.prisma.product.findUnique({
           where: { id },
-          include: { skus: true },
+          include: { skus: true, category: true },
         });
       },
     );
@@ -138,7 +138,7 @@ export class PrismaProductRepository implements IProductRepository {
     if (ids.length === 0) return [];
     const rows = await this.prisma.product.findMany({
       where: { id: { in: ids } },
-      include: { skus: true },
+      include: { skus: true, category: true },
     });
     const map = new Map(
       rows.map((row) => [row.id, CatalogMapper.toProductDomain(row)]),
@@ -154,13 +154,13 @@ export class PrismaProductRepository implements IProductRepository {
         this.logger.debug(`Finding product by ID or Slug: ${identifier}`);
         const byId = await this.prisma.product.findUnique({
           where: { id: identifier },
-          include: { skus: true },
+          include: { skus: true, category: true },
         });
         if (byId) return byId;
 
         return this.prisma.product.findUnique({
           where: { slug: identifier },
-          include: { skus: true },
+          include: { skus: true, category: true },
         });
       },
     );
@@ -397,7 +397,7 @@ export class PrismaProductRepository implements IProductRepository {
       skip: cursor ? 1 : 0, // Bỏ qua phần tử cursor hiện tại
       cursor: cursor ? { id: cursor } : undefined,
       where,
-      include: { skus: true },
+      include: { skus: true, category: true },
       orderBy: { id: 'asc' }, // Keyset pagination luôn cần order by index
     });
 
@@ -533,7 +533,7 @@ export class PrismaProductRepository implements IProductRepository {
     if (ids.length > 0) {
       const dbRows = await this.prisma.product.findMany({
         where: { id: { in: ids } },
-        include: { skus: true },
+        include: { skus: true, category: true },
       });
       const byId = new Map(dbRows.map((row) => [row.id, row]));
       rawProducts = ids
@@ -604,7 +604,7 @@ export class PrismaProductRepository implements IProductRepository {
     if (ids.length === 0) return [];
     const rows = await this.prisma.product.findMany({
       where: { id: { in: ids } },
-      include: { skus: true },
+      include: { skus: true, category: true },
     });
     const byId = new Map(rows.map((row) => [row.id, row]));
     return ids

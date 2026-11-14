@@ -33,6 +33,7 @@ import {
   AddSkuHandler,
   RemoveSkuHandler,
   UpdateSkuPriceHandler,
+  UpdateSkuImageHandler,
   SkuLookupService,
   SuggestProductsHandler,
   ProductSearchSyncListener,
@@ -46,6 +47,8 @@ import {
   CsvImportJobHandler,
   SyncProductsToEsHandler,
   ProductSearchBulkSyncJobHandler,
+  UploadProductImageHandler,
+  UploadProductImagesHandler,
 } from './application/index.js';
 
 // Repositories & Services
@@ -68,9 +71,12 @@ const CommandHandlers = [
   AddSkuHandler,
   RemoveSkuHandler,
   UpdateSkuPriceHandler,
+  UpdateSkuImageHandler,
   StartCsvImportHandler,
   ProcessCsvImportHandler,
   SyncProductsToEsHandler,
+  UploadProductImageHandler,
+  UploadProductImagesHandler,
 ];
 const QueryHandlers = [
   GetProductsHandler,

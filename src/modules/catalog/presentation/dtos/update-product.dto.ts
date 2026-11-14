@@ -1,7 +1,12 @@
-import { IsOptional, IsString, MaxLength } from 'class-validator';
+import { IsArray, IsOptional, IsString, MaxLength } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 
 export class UpdateProductDto {
+  @ApiPropertyOptional({ description: 'ID danh mục sản phẩm mới' })
+  @IsOptional()
+  @IsString()
+  categoryId?: string;
+
   @ApiPropertyOptional({ maxLength: 255 })
   @IsOptional()
   @IsString()
@@ -19,4 +24,14 @@ export class UpdateProductDto {
   @IsString()
   @MaxLength(500)
   thumbnail?: string;
+
+  @ApiPropertyOptional({
+    type: [String],
+    example: ['https://res.cloudinary.com/.../img1.jpg'],
+    description: 'Danh sách URL ảnh gallery bổ sung',
+  })
+  @IsArray()
+  @IsString({ each: true })
+  @IsOptional()
+  images?: string[];
 }

@@ -40,4 +40,14 @@ export class AddSkuDto {
   @IsString()
   @MaxLength(100)
   barcode?: string;
+
+  @ApiPropertyOptional({
+    example: 'https://res.cloudinary.com/demo/image/upload/sample.jpg',
+    description: 'URL ảnh biến thể (Cloudinary)',
+    maxLength: 500,
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  imageUrl?: string;
 }

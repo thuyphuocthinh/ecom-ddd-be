@@ -16,10 +16,12 @@ export enum ProductStatus {
 
 export interface ProductProps {
   categoryId: string;
+  categoryName?: string | null;
   name: string;
   slug?: string | null;
   description?: string | null;
   thumbnail?: string | null;
+  images?: string[];
   status: ProductStatus;
   skus: Sku[]; // Danh sách biến thể
   // Optimistic concurrency token. Mutating methods below don't bump this —
@@ -51,6 +53,7 @@ export class Product extends AggregateRoot<ProductProps> {
       {
         ...props,
         slug,
+        images: props.images || [],
         status: ProductStatus.DRAFT, // Mặc định luôn là DRAFT
         skus: [],
         version: 1,
@@ -64,11 +67,20 @@ export class Product extends AggregateRoot<ProductProps> {
   get categoryId(): string {
     return this.props.categoryId;
   }
+  get categoryName(): string | null {
+    return this.props.categoryName ?? null;
+  }
   get name(): string {
     return this.props.name;
   }
   get slug(): string | null {
     return this.props.slug ?? null;
+  }
+  get thumbnail(): string | null {
+    return this.props.thumbnail ?? null;
+  }
+  get images(): string[] {
+    return this.props.images ? [...this.props.images] : [];
   }
   get status(): ProductStatus {
     return this.props.status;
@@ -138,6 +150,26 @@ export class Product extends AggregateRoot<ProductProps> {
     this.updatedAt = new Date();
   }
 
+  public updateSkuImage(skuId: string, imageUrl?: string | null): void {
+    const sku = this.props.skus.find((s) => s.id === skuId);
+    if (!sku) {
+      throw new CatalogDomainException(CatalogErrorCodes.SKU_NOT_FOUND);
+    }
+    sku.updateImage(imageUrl);
+    this.updatedAt = new Date();
+  }
+
+  public changeCategory(
+    categoryId: string,
+    categoryName?: string | null,
+  ): void {
+    this.props.categoryId = categoryId;
+    if (categoryName !== undefined) {
+      this.props.categoryName = categoryName;
+    }
+    this.updatedAt = new Date();
+  }
+
   public publish(): void {
     if (this.props.skus.length === 0) {
       throw new CatalogDomainException(CatalogErrorCodes.INVALID_PUBLISH);
@@ -168,6 +200,7 @@ export class Product extends AggregateRoot<ProductProps> {
     description?: string,
     thumbnail?: string,
     slug?: string | null,
+    images?: string[],
   ): void {
     if (name) {
       this.props.name = name;
@@ -178,6 +211,7 @@ export class Product extends AggregateRoot<ProductProps> {
     if (slug !== undefined) this.props.slug = slug;
     if (description !== undefined) this.props.description = description;
     if (thumbnail !== undefined) this.props.thumbnail = thumbnail;
+    if (images !== undefined) this.props.images = images;
     this.updatedAt = new Date();
   }
 }

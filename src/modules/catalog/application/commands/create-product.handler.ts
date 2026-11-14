@@ -44,6 +44,7 @@ export class CreateProductHandler implements ICommandHandler<CreateProductComman
       slug: command.slug,
       description: command.description,
       thumbnail: command.thumbnail,
+      images: command.images,
     });
 
     // 3. Add SKUs if provided
@@ -58,6 +59,7 @@ export class CreateProductHandler implements ICommandHandler<CreateProductComman
           attributes: SkuAttributes.create(sku.attributes),
           skuCode: sku.skuCode,
           barcode: sku.barcode,
+          imageUrl: sku.imageUrl,
         });
       }
     }
