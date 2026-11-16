@@ -31,12 +31,16 @@ import {
   OrderStatusStreamService,
   AdminCancelOrderHandler,
   AdminOrderService,
+  CUSTOMER_CONTACT_PORT,
+  OrderMailer,
+  OrderCreatedNotificationListener,
 } from './application/index.js';
 import {
   OutboxPublisher,
   PrismaOrderRepository,
   PrismaOutboxStore,
   RedisOrderStatusFeed,
+  UsersContactAdapter,
 } from './infrastructure/index.js';
 import { ORDER_STATUS_FEED } from './domain/index.js';
 import { ordersConfig } from './orders.config.js';
@@ -87,6 +91,9 @@ const QueryHandlers = [
     { provide: 'IOrderRepository', useClass: PrismaOrderRepository },
     { provide: 'IOutboxStore', useClass: PrismaOutboxStore },
     { provide: ORDER_STATUS_FEED, useClass: RedisOrderStatusFeed },
+    { provide: CUSTOMER_CONTACT_PORT, useClass: UsersContactAdapter },
+    OrderMailer,
+    OrderCreatedNotificationListener,
     OrderStatusFeedListener,
     OrderStatusStreamService,
     OutboxPublisher,

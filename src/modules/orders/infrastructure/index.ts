@@ -5,3 +5,4 @@ export * from './outbox/outbox-publisher.service.js';
 export * from './feed/local-watchers.js';
 export * from './feed/in-memory-order-status-feed.js';
 export * from './feed/redis-order-status-feed.js';
+export * from './adapters/users-contact.adapter.js';

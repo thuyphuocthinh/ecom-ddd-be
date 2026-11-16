@@ -22,3 +22,7 @@ export * from './commands/payment-steps.handlers.js';
 export * from './commands/admin-cancel-order.command.js';
 export * from './commands/admin-cancel-order.handler.js';
 export * from './services/admin-order.service.js';
+export * from './ports/customer-contact.port.js';
+export * from './services/order-email.template.js';
+export * from './services/order-mailer.service.js';
+export * from './listeners/order-created-notification.listener.js';
