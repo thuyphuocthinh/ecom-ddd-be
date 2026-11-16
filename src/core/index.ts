@@ -42,6 +42,7 @@ export * from './infrastructure/database/prisma.service.js';
 export * from './infrastructure/database/database.module.js';
 export * from './infrastructure/redis/redis.service.js';
 export * from './infrastructure/redis/tiered-cache.service.js';
+export * from './infrastructure/redis/role-permission-cache.service.js';
 export * from './infrastructure/redis/redis.module.js';
 export * from './infrastructure/messaging/rabbitmq/rabbitmq.service.js';
 export * from './infrastructure/messaging/rabbitmq/rabbitmq.module.js';

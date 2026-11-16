@@ -109,6 +109,8 @@ export const CACHE = {
         `${GLOBAL_PREFIX}:${GLOBAL_VER}:auth:${CACHE.AUTH._VER}:google_token:${tokenHash}`,
       ROTATION_GRACE: (tokenHash: string) =>
         `${GLOBAL_PREFIX}:${GLOBAL_VER}:auth:${CACHE.AUTH._VER}:rotation_grace:${tokenHash}`,
+      ROLE_PERMISSIONS: (roleCode: string): string =>
+        `${GLOBAL_PREFIX}:${GLOBAL_VER}:auth:${CACHE.AUTH._VER}:role_permissions:code_${roleCode}`,
     },
   },
   RATE_LIMIT: {

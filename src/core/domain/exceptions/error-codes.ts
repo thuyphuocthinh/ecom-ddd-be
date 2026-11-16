@@ -582,6 +582,27 @@ export const AuthErrorCodes = {
       'Password does not match the registration this code belongs to; register again',
     status: HttpStatus.BAD_REQUEST,
   },
+  ROLE_NOT_FOUND: {
+    code: 'AUTH-025',
+    message: 'The requested role was not found',
+    status: HttpStatus.NOT_FOUND,
+  },
+  ROLE_ALREADY_EXISTS: {
+    code: 'AUTH-026',
+    message: 'A role with this code already exists',
+    status: HttpStatus.CONFLICT,
+  },
+  SYSTEM_ROLE_CANNOT_BE_MODIFIED: {
+    code: 'AUTH-027',
+    message: 'System roles cannot be renamed or deleted',
+    status: HttpStatus.FORBIDDEN,
+  },
+  ROLE_HAS_ASSIGNED_USERS: {
+    code: 'AUTH-028',
+    message:
+      'Cannot delete role because it is currently assigned to one or more users',
+    status: HttpStatus.BAD_REQUEST,
+  },
 };
 
 export const CsvImportErrorCodes = {

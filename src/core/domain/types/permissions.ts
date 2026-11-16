@@ -33,6 +33,8 @@ export const Permission = {
   USERS_READ: 'users:read',
   USERS_SUSPEND: 'users:suspend',
   USERS_ASSIGN_ROLE: 'users:assign_role',
+  ROLES_READ: 'roles:read',
+  ROLES_WRITE: 'roles:write',
 
   // System & Database Backups
   BACKUPS_READ: 'backups:read',

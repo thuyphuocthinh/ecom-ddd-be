@@ -8,6 +8,7 @@ import {
   JwtAuthGuard,
   RolesGuard,
   PermissionsGuard,
+  RolePermissionCacheService,
   appConfig,
   JobPayloadCipher,
 } from '@/core/index.js';
@@ -41,6 +42,12 @@ import {
   SuspendUserHandler,
   ReinstateUserHandler,
   UpdateUserRoleHandler,
+  CreateRoleHandler,
+  UpdateRoleHandler,
+  DeleteRoleHandler,
+  ListPermissionsHandler,
+  ListRolesHandler,
+  GetRoleHandler,
   GoogleIdentityService,
   AccountMailer,
   AdminUserService,
@@ -54,11 +61,18 @@ import {
   OtpStore,
   PendingSignupStore,
 } from './infrastructure/index.js';
+import { PrismaRoleRepository } from './infrastructure/database/repositories/prisma-role.repository.js';
+import { PrismaPermissionRepository } from './infrastructure/database/repositories/prisma-permission.repository.js';
 import { AuthController } from './presentation/index.js';
 import { SessionController } from './presentation/controllers/session.controller.js';
 import { GoogleAuthController } from './presentation/controllers/google-auth.controller.js';
 import { AdminUserController } from './presentation/controllers/admin-user.controller.js';
-import { GOOGLE_TOKEN_VERIFIER } from './domain/index.js';
+import { AdminRoleController } from './presentation/controllers/admin-role.controller.js';
+import {
+  GOOGLE_TOKEN_VERIFIER,
+  ROLE_REPOSITORY,
+  PERMISSION_REPOSITORY,
+} from './domain/index.js';
 
 const CommandHandlers = [
   RegisterHandler,
@@ -79,9 +93,17 @@ const CommandHandlers = [
   SuspendUserHandler,
   ReinstateUserHandler,
   UpdateUserRoleHandler,
+  CreateRoleHandler,
+  UpdateRoleHandler,
+  DeleteRoleHandler,
 ];
 
-const QueryHandlers = [ListSessionsHandler];
+const QueryHandlers = [
+  ListSessionsHandler,
+  ListPermissionsHandler,
+  ListRolesHandler,
+  GetRoleHandler,
+];
 
 @Global()
 @Module({
@@ -105,6 +127,7 @@ const QueryHandlers = [ListSessionsHandler];
     SessionController,
     GoogleAuthController,
     AdminUserController,
+    AdminRoleController,
   ],
   providers: [
     TokenIssuer,
@@ -125,6 +148,9 @@ const QueryHandlers = [ListSessionsHandler];
     { provide: 'ISessionRepository', useClass: PrismaSessionRepository },
     { provide: 'IPasswordRepository', useClass: PrismaPasswordRepository },
     { provide: 'ICredentialRepository', useClass: PrismaCredentialRepository },
+    { provide: ROLE_REPOSITORY, useClass: PrismaRoleRepository },
+    { provide: PERMISSION_REPOSITORY, useClass: PrismaPermissionRepository },
+    RolePermissionCacheService,
     GoogleTokenStore,
     GoogleIdentityService,
     AccountMailer,
@@ -143,6 +169,14 @@ const QueryHandlers = [ListSessionsHandler];
     PermissionsGuard,
   ],
   // TokenStore comes from the global TokenModule (core), not from here
-  exports: [JwtAuthGuard, RolesGuard, PermissionsGuard, JwtModule],
+  exports: [
+    JwtAuthGuard,
+    RolesGuard,
+    PermissionsGuard,
+    JwtModule,
+    ROLE_REPOSITORY,
+    PERMISSION_REPOSITORY,
+    RolePermissionCacheService,
+  ],
 })
 export class AuthModule {}

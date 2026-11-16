@@ -174,6 +174,7 @@ model User {
   sessions    Session[]
   addresses   Address[]
   orders      Order[]
+  userRoles   UserRoleAssignment[]
 
   @@index([createdAt(sort: Desc), id(sort: Desc)])
 }
@@ -595,5 +596,64 @@ model DatabaseBackup {
   @@index([triggerType, createdAt(sort: Desc)])
   @@map("database_backups")
 }
+
+// ==========================================
+// Dynamic Database-Driven RBAC Models (N-N)
+// ==========================================
+
+model Role {
+  id          String   @id @map("id") @db.VarChar(32)
+  code        String   @unique @map("code") @db.VarChar(50)
+  name        String   @map("name") @db.VarChar(100)
+  description String?  @map("description") @db.VarChar(255)
+  isSystem    Boolean  @default(false) @map("is_system")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  permissions RolePermission[]
+  userRoles   UserRoleAssignment[]
+
+  @@map("roles")
+}
+
+model Permission {
+  id          String   @id @map("id") @db.VarChar(32)
+  code        String   @unique @map("code") @db.VarChar(64)
+  module      String   @map("module") @db.VarChar(50)
+  name        String   @map("name") @db.VarChar(100)
+  description String?  @map("description") @db.VarChar(255)
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  roles       RolePermission[]
+
+  @@index([module])
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleId       String     @map("role_id") @db.VarChar(32)
+  permissionId String     @map("permission_id") @db.VarChar(32)
+  grantedAt    DateTime   @default(now()) @map("granted_at")
+
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model UserRoleAssignment {
+  userId     String   @map("user_id") @db.VarChar(32)
+  roleId     String   @map("role_id") @db.VarChar(32)
+  assignedAt DateTime @default(now()) @map("assigned_at")
+
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role       Role     @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([userId, roleId])
+  @@index([roleId])
+  @@map("user_roles")
+}
+
 
 
