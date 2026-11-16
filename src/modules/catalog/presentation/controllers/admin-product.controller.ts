@@ -32,14 +32,15 @@ import {
 } from '@nestjs/swagger';
 import {
   JwtAuthGuard,
-  RolesGuard,
-  Roles,
+  PermissionsGuard,
+  RequirePermissions,
+  Permission,
   IdempotencyService,
   computeIdempotencyFingerprint,
   CursorPage,
   CursorPageResponseDto,
 } from '@/core/index.js';
-import { UserRole, ProductStatus } from '@prisma/client';
+import { ProductStatus } from '@prisma/client';
 import { CreateProductDto } from '../dtos/create-product.dto.js';
 import { AdminGetProductsDto } from '../dtos/admin-get-products.dto.js';
 import { UpdateProductDto } from '../dtos/update-product.dto.js';
@@ -88,8 +89,7 @@ interface UploadedFilePayload {
 @ApiTags('Admin - Catalog')
 @ApiBearerAuth()
 @Controller('admin/catalog/products')
-@UseGuards(JwtAuthGuard, RolesGuard)
-@Roles(UserRole.ADMIN)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
 @ApiExtraModels(
   CursorPageResponseDto,
   ProductResponseDto,
@@ -104,6 +104,7 @@ export class AdminProductController {
 
   @Get()
   @HttpCode(HttpStatus.OK)
+  @RequirePermissions(Permission.PRODUCTS_READ)
   @ApiOperation({
     summary: 'Get list of products in any status (draft included)',
   })
@@ -146,6 +147,7 @@ export class AdminProductController {
   // Declared BEFORE `:id` to prevent route collision
   @Get('counts')
   @HttpCode(HttpStatus.OK)
+  @RequirePermissions(Permission.PRODUCTS_READ)
   @ApiOperation({ summary: 'Count products by status for tab navigation' })
   @ApiResponse({ status: 200, type: AdminProductCountsResponseDto })
   async counts(): Promise<AdminProductCountsResponseDto> {
@@ -156,6 +158,7 @@ export class AdminProductController {
 
   @Get(':id')
   @HttpCode(HttpStatus.OK)
+  @RequirePermissions(Permission.PRODUCTS_READ)
   @ApiOperation({ summary: 'Get product by ID in any status' })
   @ApiParam({ name: 'id', description: 'Product ID' })
   @ApiResponse({ status: 200, description: 'Product retrieved successfully' })
@@ -170,6 +173,7 @@ export class AdminProductController {
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
+  @RequirePermissions(Permission.PRODUCTS_CREATE)
   @ApiOperation({ summary: 'Create a new product' })
   @ApiHeader({
     name: 'Idempotency-Key',
@@ -212,6 +216,7 @@ export class AdminProductController {
 
   @Patch(':id')
   @HttpCode(HttpStatus.OK)
+  @RequirePermissions(Permission.PRODUCTS_UPDATE)
   @ApiOperation({ summary: 'Update product details' })
   @ApiParam({ name: 'id', description: 'Product ID' })
   @ApiResponse({ status: 200, description: 'Product updated successfully' })
@@ -234,6 +239,7 @@ export class AdminProductController {
 
   @Patch(':id/publish')
   @HttpCode(HttpStatus.OK)
+  @RequirePermissions(Permission.PRODUCTS_UPDATE)
   @ApiOperation({ summary: 'Publish a product' })
   @ApiParam({ name: 'id', description: 'Product ID' })
   @ApiResponse({ status: 200, description: 'Product published successfully' })
@@ -253,6 +259,7 @@ export class AdminProductController {
 
   @Patch(':id/unpublish')
   @HttpCode(HttpStatus.OK)
+  @RequirePermissions(Permission.PRODUCTS_UPDATE)
   @ApiOperation({ summary: 'Unpublish a product' })
   @ApiParam({ name: 'id', description: 'Product ID' })
   @ApiResponse({ status: 200, description: 'Product unpublished successfully' })
@@ -270,6 +277,7 @@ export class AdminProductController {
 
   @Post('upload-image')
   @HttpCode(HttpStatus.OK)
+  @RequirePermissions(Permission.PRODUCTS_UPDATE)
   @ApiOperation({
     summary:
       'Tải 1 file ảnh trực tiếp lên Cloudinary (Thumbnail hoặc SKU Image)',
@@ -298,6 +306,7 @@ export class AdminProductController {
 
   @Post('upload-images')
   @HttpCode(HttpStatus.OK)
+  @RequirePermissions(Permission.PRODUCTS_UPDATE)
   @ApiOperation({
     summary: 'Tải nhiều file ảnh lên Cloudinary (Thư viện Gallery sản phẩm)',
   })
@@ -326,6 +335,7 @@ export class AdminProductController {
 
   @Post(':id/skus')
   @HttpCode(HttpStatus.CREATED)
+  @RequirePermissions(Permission.PRODUCTS_UPDATE)
   @ApiOperation({ summary: 'Add a SKU to a product' })
   @ApiParam({ name: 'id', description: 'Product ID' })
   @ApiResponse({ status: 201, description: 'SKU added successfully' })
@@ -354,6 +364,7 @@ export class AdminProductController {
 
   @Delete(':id/skus/:skuId')
   @HttpCode(HttpStatus.NO_CONTENT)
+  @RequirePermissions(Permission.PRODUCTS_DELETE)
   @ApiOperation({ summary: 'Remove a SKU from a product' })
   @ApiParam({ name: 'id', description: 'Product ID' })
   @ApiParam({ name: 'skuId', description: 'SKU ID' })
@@ -366,6 +377,7 @@ export class AdminProductController {
 
   @Patch(':id/skus/:skuId/price')
   @HttpCode(HttpStatus.OK)
+  @RequirePermissions(Permission.PRODUCTS_UPDATE)
   @ApiOperation({ summary: 'Update price of a SKU' })
   @ApiParam({ name: 'id', description: 'Product ID' })
   @ApiParam({ name: 'skuId', description: 'SKU ID' })
@@ -391,6 +403,7 @@ export class AdminProductController {
 
   @Patch(':id/skus/:skuId/image')
   @HttpCode(HttpStatus.OK)
+  @RequirePermissions(Permission.PRODUCTS_UPDATE)
   @ApiOperation({ summary: 'Update image of a SKU' })
   @ApiParam({ name: 'id', description: 'Product ID' })
   @ApiParam({ name: 'skuId', description: 'SKU ID' })

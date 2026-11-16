@@ -12,8 +12,12 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
-import { UserRole } from '@prisma/client';
-import { JwtAuthGuard, RolesGuard, Roles } from '@/core/index.js';
+import {
+  JwtAuthGuard,
+  PermissionsGuard,
+  RequirePermissions,
+  Permission,
+} from '@/core/index.js';
 import { AdminDashboardService } from '../../application/services/admin-dashboard.service.js';
 import {
   AdminDashboardKpisResponseDto,
@@ -26,8 +30,8 @@ import {
 @ApiTags('Admin - Dashboard')
 @ApiBearerAuth()
 @Controller('admin/dashboard')
-@UseGuards(JwtAuthGuard, RolesGuard)
-@Roles(UserRole.ADMIN)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
+@RequirePermissions(Permission.DASHBOARD_READ)
 export class AdminDashboardController {
   constructor(private readonly adminDashboardService: AdminDashboardService) {}
 

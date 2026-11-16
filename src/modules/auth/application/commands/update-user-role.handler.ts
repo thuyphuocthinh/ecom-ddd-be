@@ -14,20 +14,15 @@ import { AuthDomainException } from '../../domain/index.js';
 import { TokenStore } from '../../infrastructure/index.js';
 
 /**
- * Makes a customer an administrator, and makes the new role count straight away. The API only
- * promotes: an administrator's role is never lowered here, not by themselves and not by another
- * administrator (that is done in the database, rarely, by whoever runs the system).
+ * Updates a user's role and immediately invalidates their old access tokens
+ * by incrementing their token version in Redis.
  *
- *  - Asking for ADMIN saves the role and raises the user's token version. The guards trust the
- *    role written in the access token and never look at the database, so without this the new
- *    administrator would have to log in again before the role worked. After the version goes up,
- *    the tokens handed out before get a 401, the client trades its refresh token for a new pair,
- *    and that pair carries the new role. The sessions stay open.
- *  - Asking for CUSTOMER changes nothing: it is already true for a customer (answer: done), and
- *    for an administrator it is refused (AUTH-022 for oneself, AUTH-023 for another).
- *
- * Both steps of promoting are safe to repeat: if Redis fails after the role is saved the answer
- * is 503, and asking again saves the role again and raises the version again.
+ * Rules:
+ *  - An administrator or super administrator cannot change their own role (AUTH-022 CANNOT_DEMOTE_SELF).
+ *  - A SUPER_ADMIN cannot be demoted unless by another SUPER_ADMIN (or cannot be demoted at all via API).
+ *  - Changing to the current role is a no-op.
+ *  - Updating role calls `userRepo.setRole` and immediately increments the user's tokenVersion in Redis
+ *    so any outstanding Access Tokens are rejected with 401 on their next request.
  */
 @CommandHandler(UpdateUserRoleCommand)
 export class UpdateUserRoleHandler implements ICommandHandler<UpdateUserRoleCommand> {
@@ -40,37 +35,46 @@ export class UpdateUserRoleHandler implements ICommandHandler<UpdateUserRoleComm
   ) {}
 
   async execute(command: UpdateUserRoleCommand): Promise<void> {
-    if (command.role === UserRole.ADMIN) return this.promote(command);
-    return this.refuseLoweringAnAdministrator(command);
-  }
+    const { userId, role, actorId } = command;
 
-  private async promote({
-    userId,
-    actorId,
-  }: UpdateUserRoleCommand): Promise<void> {
-    const found = await this.userRepo.setRole(userId, UserRole.ADMIN);
-    if (!found) throw new UserDomainException(UserErrorCodes.USER_NOT_FOUND);
+    const target = await this.userRepo.findById(userId);
+    if (!target) {
+      throw new UserDomainException(UserErrorCodes.USER_NOT_FOUND);
+    }
+
+    // If role is unchanged, done
+    if (target.role === role) {
+      return;
+    }
+
+    if (userId === actorId) {
+      throw new AuthDomainException(AuthErrorCodes.CANNOT_DEMOTE_SELF);
+    }
+
+    // Protect SUPER_ADMIN / ADMIN from unauthorized demotion by non-SUPER_ADMIN
+    if (
+      (target.role === UserRole.SUPER_ADMIN ||
+        target.role === UserRole.ADMIN) &&
+      role !== target.role
+    ) {
+      const actor = await this.userRepo.findById(actorId);
+      if (
+        !actor ||
+        (actor.role !== UserRole.SUPER_ADMIN && actor.role !== UserRole.ADMIN)
+      ) {
+        throw new AuthDomainException(AuthErrorCodes.ADMIN_CANNOT_BE_DEMOTED);
+      }
+    }
+
+    const updated = await this.userRepo.setRole(userId, role);
+    if (!updated) {
+      throw new UserDomainException(UserErrorCodes.USER_NOT_FOUND);
+    }
 
     await this.endOldAccessTokens(userId);
-
-    this.logger.log(`User ${userId} made ADMIN by ${actorId}`);
-  }
-
-  private async refuseLoweringAnAdministrator({
-    userId,
-    actorId,
-  }: UpdateUserRoleCommand): Promise<void> {
-    const target = await this.userRepo.findById(userId);
-    if (!target) throw new UserDomainException(UserErrorCodes.USER_NOT_FOUND);
-
-    if (target.role === UserRole.ADMIN) {
-      throw new AuthDomainException(
-        userId === actorId
-          ? AuthErrorCodes.CANNOT_DEMOTE_SELF
-          : AuthErrorCodes.ADMIN_CANNOT_BE_DEMOTED,
-      );
-    }
-    // Already a customer: nothing to change
+    this.logger.log(
+      `User ${userId} role changed from ${target.role} to ${role} by ${actorId}`,
+    );
   }
 
   private async endOldAccessTokens(userId: string): Promise<void> {

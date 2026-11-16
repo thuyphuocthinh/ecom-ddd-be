@@ -19,11 +19,11 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
-import { UserRole } from '@prisma/client';
 import {
   JwtAuthGuard,
-  RolesGuard,
-  Roles,
+  PermissionsGuard,
+  RequirePermissions,
+  Permission,
   RateLimit,
   buildTTL,
   CurrentUser,
@@ -47,8 +47,7 @@ import {
 @ApiTags('Admin - Users')
 @ApiBearerAuth()
 @Controller('admin/users')
-@UseGuards(JwtAuthGuard, RolesGuard)
-@Roles(UserRole.ADMIN)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
 export class AdminUserController {
   constructor(
     private readonly commandBus: CommandBus,
@@ -61,6 +60,7 @@ export class AdminUserController {
     summary: 'List all users across the platform with numbered pagination',
   })
   @ApiNumberedPageResponse(AdminUserSummaryDto)
+  @RequirePermissions(Permission.USERS_READ)
   async list(
     @Query() query: AdminListUsersQueryDto,
   ): Promise<NumberedPage<AdminUserSummaryDto>> {
@@ -73,6 +73,7 @@ export class AdminUserController {
   @ApiParam({ name: 'id', description: 'User id' })
   @ApiResponse({ status: 200, type: AdminUserDetailDto })
   @ApiResponse({ status: 404, description: 'User not found' })
+  @RequirePermissions(Permission.USERS_READ)
   async get(
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<AdminUserDetailDto> {
@@ -94,6 +95,7 @@ export class AdminUserController {
       'Lowering an administrator: AUTH-022 for oneself, AUTH-023 for another administrator',
   })
   @ApiResponse({ status: 404, description: 'User not found' })
+  @RequirePermissions(Permission.USERS_ASSIGN_ROLE)
   async updateRole(
     @CurrentUser() admin: ICurrentUser,
     @Param('id', ParseUUIDPipe) id: string,
@@ -119,6 +121,7 @@ export class AdminUserController {
   })
   @ApiResponse({ status: 401, description: 'Not logged in' })
   @ApiResponse({ status: 404, description: 'User not found' })
+  @RequirePermissions(Permission.USERS_SUSPEND)
   async suspend(
     @CurrentUser() admin: ICurrentUser,
     @Param('id', ParseUUIDPipe) id: string,
@@ -134,6 +137,7 @@ export class AdminUserController {
   @ApiResponse({ status: 204, description: 'Reinstated (or was active)' })
   @ApiResponse({ status: 401, description: 'Not logged in' })
   @ApiResponse({ status: 404, description: 'User not found' })
+  @RequirePermissions(Permission.USERS_SUSPEND)
   async reinstate(
     @CurrentUser() admin: ICurrentUser,
     @Param('id', ParseUUIDPipe) id: string,

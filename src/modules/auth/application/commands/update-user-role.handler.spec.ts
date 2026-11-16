@@ -33,9 +33,11 @@ describe('UpdateUserRoleHandler', () => {
         calls.push('write role');
         return true;
       }),
-      findById: vi
-        .fn()
-        .mockResolvedValue({ id: 'user-9', role: UserRole.CUSTOMER }),
+      findById: vi.fn().mockImplementation(async (id: string) => {
+        if (id === 'admin-1')
+          return { id: 'admin-1', role: UserRole.SUPER_ADMIN };
+        return { id: 'user-9', role: UserRole.CUSTOMER };
+      }),
     };
     tokenStore = {
       bumpTokenVersion: vi.fn().mockImplementation(async () => {
@@ -48,17 +50,41 @@ describe('UpdateUserRoleHandler', () => {
     );
   });
 
-  describe('making an administrator', () => {
-    it('saves the role, then raises the token version so the old access tokens stop working', async () => {
-      await run('user-9', UserRole.ADMIN);
+  describe('assigning business roles', () => {
+    it('saves the new role and increments the token version in Redis', async () => {
+      await run('user-9', UserRole.WAREHOUSE_STAFF);
 
-      expect(userRepo.setRole).toHaveBeenCalledWith('user-9', UserRole.ADMIN);
+      expect(userRepo.setRole).toHaveBeenCalledWith(
+        'user-9',
+        UserRole.WAREHOUSE_STAFF,
+      );
       expect(tokenStore.bumpTokenVersion).toHaveBeenCalledWith('user-9');
       expect(calls).toEqual(['write role', 'bump version']);
     });
 
-    it('answers USER-NOT-FOUND for an unknown user and does not touch the tokens', async () => {
-      userRepo.setRole.mockResolvedValue(false);
+    it('allows assigning ORDER_PROCESSOR and CUSTOMER_SUPPORT roles', async () => {
+      await run('user-9', UserRole.ORDER_PROCESSOR);
+      expect(userRepo.setRole).toHaveBeenCalledWith(
+        'user-9',
+        UserRole.ORDER_PROCESSOR,
+      );
+      expect(tokenStore.bumpTokenVersion).toHaveBeenCalledWith('user-9');
+    });
+
+    it('is a no-op if the user already has the requested role', async () => {
+      userRepo.findById.mockResolvedValueOnce({
+        id: 'user-9',
+        role: UserRole.WAREHOUSE_STAFF,
+      });
+      expect(await code(run('user-9', UserRole.WAREHOUSE_STAFF))).toBe(
+        'resolved',
+      );
+      expect(userRepo.setRole).not.toHaveBeenCalled();
+      expect(tokenStore.bumpTokenVersion).not.toHaveBeenCalled();
+    });
+
+    it('answers USER-NOT-FOUND for an unknown user and does not touch tokens', async () => {
+      userRepo.findById.mockResolvedValue(null);
 
       expect(await code(run('ghost', UserRole.ADMIN))).toBe(
         UserErrorCodes.USER_NOT_FOUND.code,
@@ -66,8 +92,8 @@ describe('UpdateUserRoleHandler', () => {
       expect(tokenStore.bumpTokenVersion).not.toHaveBeenCalled();
     });
 
-    it('lets an administrator confirm their own ADMIN role', async () => {
-      expect(await code(run('admin-1', UserRole.ADMIN, 'admin-1'))).toBe(
+    it('lets an administrator confirm their own current role', async () => {
+      expect(await code(run('admin-1', UserRole.SUPER_ADMIN, 'admin-1'))).toBe(
         'resolved',
       );
     });
@@ -89,24 +115,24 @@ describe('UpdateUserRoleHandler', () => {
     });
   });
 
-  describe('lowering a role: the API never lowers an administrator', () => {
-    it('refuses to lower another administrator with AUTH-023, and changes nothing', async () => {
-      userRepo.findById.mockResolvedValue({
-        id: 'user-9',
-        role: UserRole.ADMIN,
+  describe('role protection rules', () => {
+    it('refuses to lower a SUPER_ADMIN by a non-super-admin with AUTH-023', async () => {
+      userRepo.findById.mockImplementation(async (id: string) => {
+        if (id === 'user-9')
+          return { id: 'user-9', role: UserRole.SUPER_ADMIN };
+        return { id: 'staff-1', role: UserRole.OPS_MANAGER };
       });
 
-      expect(await code(run('user-9', UserRole.CUSTOMER))).toBe(
+      expect(await code(run('user-9', UserRole.CUSTOMER, 'staff-1'))).toBe(
         AuthErrorCodes.ADMIN_CANNOT_BE_DEMOTED.code,
       );
       expect(userRepo.setRole).not.toHaveBeenCalled();
       expect(tokenStore.bumpTokenVersion).not.toHaveBeenCalled();
     });
 
-    it('refuses an administrator lowering themselves with AUTH-022, and changes nothing', async () => {
-      userRepo.findById.mockResolvedValue({
-        id: 'admin-1',
-        role: UserRole.ADMIN,
+    it('refuses an administrator changing/lowering their own role with AUTH-022', async () => {
+      userRepo.findById.mockImplementation(async () => {
+        return { id: 'admin-1', role: UserRole.SUPER_ADMIN };
       });
 
       expect(await code(run('admin-1', UserRole.CUSTOMER, 'admin-1'))).toBe(
@@ -114,21 +140,6 @@ describe('UpdateUserRoleHandler', () => {
       );
       expect(userRepo.setRole).not.toHaveBeenCalled();
       expect(tokenStore.bumpTokenVersion).not.toHaveBeenCalled();
-    });
-
-    it('does nothing for a customer who is already a customer (no write, no logout of their tokens)', async () => {
-      expect(await code(run('user-9', UserRole.CUSTOMER))).toBe('resolved');
-
-      expect(userRepo.setRole).not.toHaveBeenCalled();
-      expect(tokenStore.bumpTokenVersion).not.toHaveBeenCalled();
-    });
-
-    it('answers USER-NOT-FOUND for an unknown user', async () => {
-      userRepo.findById.mockResolvedValue(null);
-
-      expect(await code(run('ghost', UserRole.CUSTOMER))).toBe(
-        UserErrorCodes.USER_NOT_FOUND.code,
-      );
     });
   });
 });

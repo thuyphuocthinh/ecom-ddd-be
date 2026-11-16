@@ -20,6 +20,13 @@ enum ProductStatus {
 enum UserRole {
   CUSTOMER
   ADMIN
+  SUPER_ADMIN
+  OPS_MANAGER
+  CATALOG_MANAGER
+  WAREHOUSE_STAFF
+  ORDER_PROCESSOR
+  MARKETING_STAFF
+  CUSTOMER_SUPPORT
 }
 
 // SUSPENDED: the account is locked out (see account-suspension); it cannot log in or refresh tokens

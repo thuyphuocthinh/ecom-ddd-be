@@ -24,8 +24,9 @@ import {
 } from '@nestjs/swagger';
 import {
   JwtAuthGuard,
-  RolesGuard,
-  Roles,
+  PermissionsGuard,
+  RequirePermissions,
+  Permission,
   CurrentUser,
   type ICurrentUser,
   ApiNumberedPageResponse,
@@ -33,7 +34,7 @@ import {
   DomainException,
   BackupErrorCodes,
 } from '@/core/index.js';
-import { UserRole, BackupTriggerType } from '@prisma/client';
+import { BackupTriggerType } from '@prisma/client';
 import { TriggerBackupDto } from '../dtos/trigger-backup.dto.js';
 import { BackupListQueryDto } from '../dtos/backup-list-query.dto.js';
 import { DatabaseBackupResponseDto } from '../dtos/database-backup-response.dto.js';
@@ -50,8 +51,7 @@ import type { StorageDownloadResult } from '../../domain/ports/backup-storage.po
 
 @ApiTags('Admin / Database Backups')
 @ApiBearerAuth()
-@UseGuards(JwtAuthGuard, RolesGuard)
-@Roles(UserRole.ADMIN)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
 @Controller('admin/backups')
 export class AdminBackupController {
   constructor(
@@ -61,6 +61,7 @@ export class AdminBackupController {
 
   @Post()
   @HttpCode(HttpStatus.ACCEPTED)
+  @RequirePermissions(Permission.BACKUPS_CREATE)
   @ApiOperation({
     summary: 'Kích hoạt một phiên sao lưu cơ sở dữ liệu thủ công (chạy ngầm)',
   })
@@ -87,6 +88,7 @@ export class AdminBackupController {
   }
 
   @Get()
+  @RequirePermissions(Permission.BACKUPS_READ)
   @ApiOperation({
     summary: 'Lấy danh sách các bản sao lưu với phân trang và bộ lọc',
   })
@@ -109,6 +111,7 @@ export class AdminBackupController {
   }
 
   @Get(':id/download-url')
+  @RequirePermissions(Permission.BACKUPS_READ)
   @ApiOperation({
     summary:
       'Lấy URL tải file sao lưu an toàn (Pre-signed URL R2 hoặc endpoint stream nội bộ)',
@@ -160,6 +163,7 @@ export class AdminBackupController {
   }
 
   @Get(':id/file')
+  @RequirePermissions(Permission.BACKUPS_READ)
   @ApiOperation({
     summary: 'Stream file sao lưu nhị phân (.dump) cho lưu trữ cục bộ Local',
   })
@@ -193,6 +197,7 @@ export class AdminBackupController {
 
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
+  @RequirePermissions(Permission.BACKUPS_CREATE)
   @ApiOperation({ summary: 'Xóa một bản sao lưu khỏi hệ thống và kho lưu trữ' })
   @ApiParam({ name: 'id', description: 'ID của bản sao lưu cần xóa' })
   @ApiResponse({ status: HttpStatus.NO_CONTENT, description: 'Xóa thành công' })

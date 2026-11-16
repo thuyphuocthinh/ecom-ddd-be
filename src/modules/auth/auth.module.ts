@@ -7,6 +7,7 @@ import { UsersModule } from '../users/users.module.js';
 import {
   JwtAuthGuard,
   RolesGuard,
+  PermissionsGuard,
   appConfig,
   JobPayloadCipher,
 } from '@/core/index.js';
@@ -139,8 +140,9 @@ const QueryHandlers = [ListSessionsHandler];
     ...QueryHandlers,
     JwtAuthGuard,
     RolesGuard,
+    PermissionsGuard,
   ],
   // TokenStore comes from the global TokenModule (core), not from here
-  exports: [JwtAuthGuard, RolesGuard, JwtModule],
+  exports: [JwtAuthGuard, RolesGuard, PermissionsGuard, JwtModule],
 })
 export class AuthModule {}

@@ -18,11 +18,11 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
-import { UserRole } from '@prisma/client';
 import {
   JwtAuthGuard,
-  Roles,
-  RolesGuard,
+  PermissionsGuard,
+  RequirePermissions,
+  Permission,
   ApiNumberedPageResponse,
   type NumberedPage,
 } from '@/core/index.js';
@@ -43,8 +43,7 @@ import {
 @ApiTags('Admin - Orders')
 @ApiBearerAuth()
 @Controller('admin/orders')
-@UseGuards(JwtAuthGuard, RolesGuard)
-@Roles(UserRole.ADMIN)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
 export class AdminOrderController {
   constructor(private readonly adminOrderService: AdminOrderService) {}
 
@@ -56,6 +55,7 @@ export class AdminOrderController {
       'Filter with `status`, `paymentMethod`, `createdFrom`, `createdTo`, and search with `q` (order id, or the account name, email, phone of the customer).',
   })
   @ApiNumberedPageResponse(AdminOrderSummaryDto)
+  @RequirePermissions(Permission.ORDERS_READ)
   async list(
     @Query() query: AdminListOrdersQueryDto,
   ): Promise<NumberedPage<AdminOrderSummaryDto>> {
@@ -73,6 +73,7 @@ export class AdminOrderController {
     description: 'Object with order count by status and total in key ""',
     schema: { type: 'object', additionalProperties: { type: 'number' } },
   })
+  @RequirePermissions(Permission.ORDERS_READ)
   async counts(): Promise<Record<string, number>> {
     return this.adminOrderService.getOrderCounts();
   }
@@ -84,6 +85,7 @@ export class AdminOrderController {
     summary: 'Export orders matching filters as CSV (UTF-8 BOM)',
   })
   @ApiResponse({ status: 200, description: 'CSV file download' })
+  @RequirePermissions(Permission.ORDERS_EXPORT)
   async exportCsv(
     @Query() query: AdminListOrdersQueryDto,
     @Res() res: Response,
@@ -100,6 +102,7 @@ export class AdminOrderController {
   @ApiParam({ name: 'id' })
   @ApiResponse({ status: 200, type: AdminOrderDetailDto })
   @ApiResponse({ status: 404, description: 'Order not found' })
+  @RequirePermissions(Permission.ORDERS_READ)
   async get(@Param('id') id: string): Promise<AdminOrderDetailDto> {
     return this.adminOrderService.getOrderDetail(id);
   }
@@ -118,6 +121,7 @@ export class AdminOrderController {
     status: 409,
     description: 'Invalid state transition (ORD-006)',
   })
+  @RequirePermissions(Permission.ORDERS_CANCEL)
   async cancel(
     @Param('id') id: string,
     @Body() body?: AdminCancelOrderDto,
@@ -132,6 +136,7 @@ export class AdminOrderController {
   @ApiResponse({ status: 200, type: AdminOrderDetailDto })
   @ApiResponse({ status: 404, description: 'No such order (ORD-002)' })
   @ApiResponse({ status: 409, description: 'Not CONFIRMED (ORD-006)' })
+  @RequirePermissions(Permission.ORDERS_UPDATE_STATUS)
   async ship(@Param('id') id: string): Promise<AdminOrderDetailDto> {
     return this.adminOrderService.shipOrder(id);
   }
@@ -143,6 +148,7 @@ export class AdminOrderController {
   @ApiResponse({ status: 200, type: AdminOrderDetailDto })
   @ApiResponse({ status: 404, description: 'No such order (ORD-002)' })
   @ApiResponse({ status: 409, description: 'Not SHIPPING (ORD-006)' })
+  @RequirePermissions(Permission.ORDERS_UPDATE_STATUS)
   async deliver(@Param('id') id: string): Promise<AdminOrderDetailDto> {
     return this.adminOrderService.deliverOrder(id);
   }

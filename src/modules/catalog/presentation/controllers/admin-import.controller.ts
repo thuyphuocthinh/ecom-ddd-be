@@ -25,12 +25,13 @@ import {
 } from '@nestjs/swagger';
 import {
   JwtAuthGuard,
-  RolesGuard,
-  Roles,
+  PermissionsGuard,
+  RequirePermissions,
+  Permission,
   CurrentUser,
   type ICurrentUser,
 } from '@/core/index.js';
-import { ImportResourceType, UserRole } from '@prisma/client';
+import { ImportResourceType } from '@prisma/client';
 import {
   UploadCsvImportDto,
   CsvImportAcceptedResponseDto,
@@ -49,8 +50,8 @@ interface UploadedFilePayload {
 @ApiTags('Admin - Bulk Imports')
 @ApiBearerAuth()
 @Controller('admin/imports')
-@UseGuards(JwtAuthGuard, RolesGuard)
-@Roles(UserRole.ADMIN)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
+@RequirePermissions(Permission.CATALOG_IMPORT)
 export class AdminImportController {
   constructor(
     private readonly commandBus: CommandBus,

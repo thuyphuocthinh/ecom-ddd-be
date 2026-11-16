@@ -9,6 +9,7 @@ export * from './domain/types/cursor-page.js';
 export * from './domain/types/numbered-page.js';
 export * from './domain/types/branded-id.js';
 export * from './domain/types/cursor-token.js';
+export * from './domain/types/permissions.js';
 
 // HTTP — web-layer framework glue (filters, interceptors, shared DTOs, logging)
 export * from './http/types/problem-details.js';
@@ -25,11 +26,13 @@ export * from './http/dtos/numbered-pagination-query.dto.js';
 export * from './http/logging/app.logger.js';
 export * from './http/guards/jwt-auth.guard.js';
 export * from './http/guards/roles.guard.js';
+export * from './http/guards/permissions.guard.js';
 export * from './http/guards/max-body-size.guard.js';
 export * from './http/decorators/rate-limit.decorator.js';
 export * from './http/decorators/current-user.decorator.js';
 export * from './http/decorators/client-info.decorator.js';
 export * from './http/decorators/roles.decorator.js';
+export * from './http/decorators/require-permissions.decorator.js';
 export * from './http/decorators/api-numbered-page-response.decorator.js';
 export * from './http/interfaces/authenticated-request.interface.js';
 

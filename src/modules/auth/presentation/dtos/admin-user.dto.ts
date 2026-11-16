@@ -49,8 +49,8 @@ export class AdminListUsersQueryDto
 export class AdminUpdateUserRoleDto {
   @ApiProperty({
     enum: UserRole,
-    description: 'New role for the user (ADMIN, CUSTOMER)',
-    example: UserRole.ADMIN,
+    description: 'New role to assign to the user',
+    example: UserRole.ORDER_PROCESSOR,
   })
   @IsNotEmpty()
   @IsEnum(UserRole)

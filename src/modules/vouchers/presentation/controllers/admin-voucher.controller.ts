@@ -18,11 +18,11 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
-import { UserRole } from '@prisma/client';
 import {
   JwtAuthGuard,
-  RolesGuard,
-  Roles,
+  PermissionsGuard,
+  RequirePermissions,
+  Permission,
   ApiNumberedPageResponse,
   type NumberedPage,
 } from '@/core/index.js';
@@ -39,8 +39,7 @@ import {
 @ApiTags('Admin - Vouchers')
 @ApiBearerAuth()
 @Controller('admin/vouchers')
-@UseGuards(JwtAuthGuard, RolesGuard)
-@Roles(UserRole.ADMIN)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
 export class AdminVoucherController {
   constructor(private readonly adminVoucherService: AdminVoucherService) {}
 
@@ -50,6 +49,7 @@ export class AdminVoucherController {
     summary: 'List all vouchers across platform with numbered pagination',
   })
   @ApiNumberedPageResponse(AdminVoucherResponseDto)
+  @RequirePermissions(Permission.VOUCHERS_READ)
   async list(
     @Query() query: AdminListVouchersQueryDto,
   ): Promise<NumberedPage<AdminVoucherResponseDto>> {
@@ -61,6 +61,7 @@ export class AdminVoucherController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Get overall voucher KPIs and discount statistics' })
   @ApiResponse({ status: 200, type: AdminVoucherKpisDto })
+  @RequirePermissions(Permission.VOUCHERS_READ)
   async kpis(): Promise<AdminVoucherKpisDto> {
     return this.adminVoucherService.getVoucherKpis();
   }
@@ -71,6 +72,7 @@ export class AdminVoucherController {
   @ApiParam({ name: 'id', description: 'Voucher ID' })
   @ApiResponse({ status: 200, type: AdminVoucherResponseDto })
   @ApiResponse({ status: 404, description: 'Voucher not found' })
+  @RequirePermissions(Permission.VOUCHERS_READ)
   async get(@Param('id') id: string): Promise<AdminVoucherResponseDto> {
     return this.adminVoucherService.getVoucherById(id);
   }
@@ -80,6 +82,7 @@ export class AdminVoucherController {
   @ApiOperation({ summary: 'Create a new voucher' })
   @ApiResponse({ status: 201, type: AdminVoucherResponseDto })
   @ApiResponse({ status: 409, description: 'Voucher code already exists' })
+  @RequirePermissions(Permission.VOUCHERS_CREATE)
   async create(
     @Body() body: AdminCreateVoucherDto,
   ): Promise<AdminVoucherResponseDto> {
@@ -92,6 +95,7 @@ export class AdminVoucherController {
   @ApiParam({ name: 'id', description: 'Voucher ID' })
   @ApiResponse({ status: 200, type: AdminVoucherResponseDto })
   @ApiResponse({ status: 404, description: 'Voucher not found' })
+  @RequirePermissions(Permission.VOUCHERS_UPDATE)
   async update(
     @Param('id') id: string,
     @Body() body: AdminUpdateVoucherDto,
@@ -105,6 +109,7 @@ export class AdminVoucherController {
   @ApiParam({ name: 'id', description: 'Voucher ID' })
   @ApiResponse({ status: 200, type: AdminVoucherResponseDto })
   @ApiResponse({ status: 404, description: 'Voucher not found' })
+  @RequirePermissions(Permission.VOUCHERS_UPDATE)
   async updateStatus(
     @Param('id') id: string,
     @Body() body: AdminUpdateVoucherStatusDto,
@@ -124,6 +129,7 @@ export class AdminVoucherController {
     description: 'Cannot delete voucher that has orders; disable it instead',
   })
   @ApiResponse({ status: 404, description: 'Voucher not found' })
+  @RequirePermissions(Permission.VOUCHERS_DELETE)
   async delete(@Param('id') id: string): Promise<void> {
     return this.adminVoucherService.deleteVoucher(id);
   }

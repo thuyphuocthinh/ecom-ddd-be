@@ -18,11 +18,11 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
-import { UserRole } from '@prisma/client';
 import {
   JwtAuthGuard,
-  RolesGuard,
-  Roles,
+  PermissionsGuard,
+  RequirePermissions,
+  Permission,
   ApiNumberedPageResponse,
   type NumberedPage,
 } from '@/core/index.js';
@@ -37,8 +37,7 @@ import {
 @ApiTags('Admin - Inventory')
 @ApiBearerAuth()
 @Controller('admin/inventory')
-@UseGuards(JwtAuthGuard, RolesGuard)
-@Roles(UserRole.ADMIN)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
 export class AdminInventoryController {
   constructor(private readonly adminInventoryService: AdminInventoryService) {}
 
@@ -48,6 +47,7 @@ export class AdminInventoryController {
     summary: 'List inventory status for all SKUs with numbered pagination',
   })
   @ApiNumberedPageResponse(AdminInventoryItemDto)
+  @RequirePermissions(Permission.INVENTORY_READ)
   async list(
     @Query() query: AdminListInventoryQueryDto,
   ): Promise<NumberedPage<AdminInventoryItemDto>> {
@@ -58,6 +58,7 @@ export class AdminInventoryController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Get overall inventory statistics and counts' })
   @ApiResponse({ status: 200, type: AdminInventoryStatsDto })
+  @RequirePermissions(Permission.INVENTORY_READ)
   async stats(): Promise<AdminInventoryStatsDto> {
     return this.adminInventoryService.getInventoryStats();
   }
@@ -66,6 +67,7 @@ export class AdminInventoryController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Export inventory as CSV (UTF-8 BOM)' })
   @ApiResponse({ status: 200, description: 'CSV file download' })
+  @RequirePermissions(Permission.INVENTORY_READ)
   async exportCsv(
     @Query() query: AdminListInventoryQueryDto,
     @Res() res: Response,
@@ -93,6 +95,7 @@ export class AdminInventoryController {
     description: 'Total stock is less than the quantity held for orders',
   })
   @ApiResponse({ status: 404, description: 'SKU not found' })
+  @RequirePermissions(Permission.INVENTORY_ADJUST)
   async adjust(
     @Param('skuId') skuId: string,
     @Body() body: AdminAdjustStockDto,

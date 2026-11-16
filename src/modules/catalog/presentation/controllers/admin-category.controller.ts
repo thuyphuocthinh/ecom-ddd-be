@@ -19,8 +19,12 @@ import {
   ApiHeader,
   ApiBearerAuth,
 } from '@nestjs/swagger';
-import { JwtAuthGuard, RolesGuard, Roles } from '@/core/index.js';
-import { UserRole } from '@prisma/client';
+import {
+  JwtAuthGuard,
+  PermissionsGuard,
+  RequirePermissions,
+  Permission,
+} from '@/core/index.js';
 import { CreateCategoryDto } from '../dtos/create-category.dto.js';
 import { MoveCategoryDto } from '../dtos/move-category.dto.js';
 import { UpdateCategoryDto } from '../dtos/update-category.dto.js';
@@ -45,8 +49,8 @@ import {
 @ApiTags('Admin - Catalog')
 @ApiBearerAuth()
 @Controller('admin/catalog/categories')
-@UseGuards(JwtAuthGuard, RolesGuard)
-@Roles(UserRole.ADMIN)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
+@RequirePermissions(Permission.CATEGORIES_WRITE)
 export class AdminCategoryController {
   constructor(
     private readonly commandBus: CommandBus,
