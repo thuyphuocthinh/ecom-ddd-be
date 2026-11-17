@@ -194,3 +194,45 @@ export class AdminUserDetailDto implements AdminUserDetail {
   @ApiProperty()
   updatedAt: string;
 }
+
+export class AdminRoleSummaryDto {
+  @ApiProperty({ description: 'Mã định danh vai trò' })
+  id: string;
+
+  @ApiProperty({ description: 'Tên vai trò (UPPER_SNAKE_CASE)' })
+  name: string;
+}
+
+export class AdminMeResponseDto {
+  @ApiProperty({ description: 'ID người dùng' })
+  id: string;
+
+  @ApiProperty({ description: 'Email tài khoản' })
+  email: string;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    type: String,
+    description: 'Tên hiển thị',
+  })
+  displayName: string | null;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    type: String,
+    description: 'URL ảnh đại diện',
+  })
+  avatarUrl: string | null;
+
+  @ApiProperty({
+    description: 'Danh sách vai trò được gán',
+    type: [AdminRoleSummaryDto],
+  })
+  roles: AdminRoleSummaryDto[];
+
+  @ApiProperty({
+    description: 'Danh sách toàn bộ quyền hạt nhân gộp từ các vai trò',
+    type: [String],
+  })
+  permissions: string[];
+}

@@ -31,6 +31,7 @@ export interface IRoleRepository {
   delete(id: string): Promise<void>;
   countUsersAssigned(roleId: string): Promise<number>;
   findRolePermissionIds(roleId: string): Promise<string[]>;
+  findRolesByUserId(userId: string): Promise<RoleData[]>;
 }
 
 export const ROLE_REPOSITORY = Symbol('ROLE_REPOSITORY');

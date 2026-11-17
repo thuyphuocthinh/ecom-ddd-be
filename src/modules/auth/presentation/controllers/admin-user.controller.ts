@@ -11,7 +11,7 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
-import { CommandBus } from '@nestjs/cqrs';
+import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import {
   ApiBearerAuth,
   ApiOperation,
@@ -35,6 +35,7 @@ import {
   ReinstateUserCommand,
   SuspendUserCommand,
   UpdateUserRoleCommand,
+  GetAdminMeQuery,
 } from '../../application/index.js';
 import { AdminUserService } from '../../application/services/admin-user.service.js';
 import {
@@ -42,6 +43,7 @@ import {
   AdminUpdateUserRoleDto,
   AdminUserDetailDto,
   AdminUserSummaryDto,
+  AdminMeResponseDto,
 } from '../dtos/admin-user.dto.js';
 
 @ApiTags('Admin - Users')
@@ -51,8 +53,29 @@ import {
 export class AdminUserController {
   constructor(
     private readonly commandBus: CommandBus,
+    private readonly queryBus: QueryBus,
     private readonly adminUserService: AdminUserService,
   ) {}
+
+  @Get('me')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Lấy hồ sơ quản trị viên hiện tại kèm vai trò và quyền hạt nhân',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Hồ sơ quản trị viên kèm danh sách vai trò và quyền hạt nhân',
+    type: AdminMeResponseDto,
+  })
+  @ApiResponse({
+    status: 401,
+    description: 'Chưa xác thực hoặc token không hợp lệ',
+  })
+  async getMe(
+    @CurrentUser() currentUser: ICurrentUser,
+  ): Promise<AdminMeResponseDto> {
+    return this.queryBus.execute(new GetAdminMeQuery(currentUser.id));
+  }
 
   @Get()
   @HttpCode(HttpStatus.OK)

@@ -48,6 +48,7 @@ import {
   ListPermissionsHandler,
   ListRolesHandler,
   GetRoleHandler,
+  GetAdminMeHandler,
   GoogleIdentityService,
   AccountMailer,
   AdminUserService,
@@ -103,6 +104,7 @@ const QueryHandlers = [
   ListPermissionsHandler,
   ListRolesHandler,
   GetRoleHandler,
+  GetAdminMeHandler,
 ];
 
 @Global()

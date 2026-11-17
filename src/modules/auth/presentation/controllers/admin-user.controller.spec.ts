@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { CommandBus } from '@nestjs/cqrs';
+import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { UserRole } from '@prisma/client';
 import type { ICurrentUser } from '@/core/index.js';
 import { AdminUserController } from './admin-user.controller.js';
@@ -8,11 +8,15 @@ import {
   ReinstateUserCommand,
   SuspendUserCommand,
   UpdateUserRoleCommand,
+  GetAdminMeQuery,
 } from '../../application/index.js';
 
 describe('AdminUserController', () => {
   let controller: AdminUserController;
   let commandBus: {
+    execute: ReturnType<typeof vi.fn>;
+  };
+  let queryBus: {
     execute: ReturnType<typeof vi.fn>;
   };
   let adminUserService: {
@@ -31,6 +35,9 @@ describe('AdminUserController', () => {
     commandBus = {
       execute: vi.fn(),
     };
+    queryBus = {
+      execute: vi.fn(),
+    };
     adminUserService = {
       listUsers: vi.fn(),
       getUserDetail: vi.fn(),
@@ -38,8 +45,28 @@ describe('AdminUserController', () => {
 
     controller = new AdminUserController(
       commandBus as unknown as CommandBus,
+      queryBus as unknown as QueryBus,
       adminUserService as unknown as AdminUserService,
     );
+  });
+
+  describe('getMe', () => {
+    it('executes GetAdminMeQuery with currentUser id', async () => {
+      const mockAdminMe = {
+        id: 'admin_1',
+        email: 'admin@ecom.local',
+        roles: [{ id: 'role-1', name: 'ADMIN' }],
+        permissions: ['system:users:read'],
+      };
+      queryBus.execute.mockResolvedValue(mockAdminMe);
+
+      const res = await controller.getMe(fakeAdmin);
+
+      expect(queryBus.execute).toHaveBeenCalledWith(
+        new GetAdminMeQuery('admin_1'),
+      );
+      expect(res).toBe(mockAdminMe);
+    });
   });
 
   describe('list', () => {

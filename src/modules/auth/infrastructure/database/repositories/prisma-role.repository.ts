@@ -142,4 +142,20 @@ export class PrismaRoleRepository implements IRoleRepository {
     });
     return rows.map((r) => r.permissionId);
   }
+
+  async findRolesByUserId(userId: string): Promise<RoleData[]> {
+    const rows = await this.prisma.userRoleAssignment.findMany({
+      where: { userId },
+      include: { role: true },
+    });
+    return rows.map((r) => ({
+      id: r.role.id,
+      code: r.role.code,
+      name: r.role.name,
+      description: r.role.description,
+      isSystem: r.role.isSystem,
+      createdAt: r.role.createdAt,
+      updatedAt: r.role.updatedAt,
+    }));
+  }
 }
