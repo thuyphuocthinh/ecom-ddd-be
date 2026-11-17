@@ -40,6 +40,8 @@ export const CACHE = {
     },
 
     KEYS: {
+      SITEMAP: `${GLOBAL_PREFIX}:${GLOBAL_VER}:catalog:v1:sitemap_data`,
+
       PRODUCT_DETAIL: (id: string): string =>
         `${GLOBAL_PREFIX}:${GLOBAL_VER}:catalog:${CACHE.CATALOG._VER}:product:id_${id}`,
 

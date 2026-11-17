@@ -82,7 +82,7 @@ export class AdminOrderController {
   @Get('export-csv')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
-    summary: 'Export orders matching filters as CSV (UTF-8 BOM)',
+    summary: 'Export orders matching filters as CSV (UTF-8 BOM Streaming)',
   })
   @ApiResponse({ status: 200, description: 'CSV file download' })
   @RequirePermissions(Permission.ORDERS_EXPORT)
@@ -90,9 +90,23 @@ export class AdminOrderController {
     @Query() query: AdminListOrdersQueryDto,
     @Res() res: Response,
   ): Promise<void> {
-    const csv = await this.adminOrderService.exportOrdersCsv(query);
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="orders.csv"');
+
+    // Streaming mode if createOrdersExportStream is available
+    if (typeof this.adminOrderService.createOrdersExportStream === 'function') {
+      res.write('\uFEFF');
+      const stream = this.adminOrderService.createOrdersExportStream(query);
+      stream.on('error', () => {
+        if (!res.writableEnded) {
+          res.end();
+        }
+      });
+      stream.pipe(res);
+      return;
+    }
+
+    const csv = await this.adminOrderService.exportOrdersCsv(query);
     res.send(csv);
   }
 

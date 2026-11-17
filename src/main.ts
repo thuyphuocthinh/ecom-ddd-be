@@ -10,6 +10,7 @@ import { LoggingInterceptor } from './core/http/interceptors/logging.interceptor
 import { AppLogger } from './core/http/logging/app.logger.js';
 
 import helmet from 'helmet';
+import compression from 'compression';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 
 async function bootstrap() {
@@ -18,6 +19,21 @@ async function bootstrap() {
     rawBody: true, // A webhook signature is checked against the exact bytes that arrived
   });
   app.useLogger(new AppLogger());
+
+  // Compression (fallback when not served behind Nginx or during direct local calls)
+  app.use(
+    compression({
+      threshold: 1024, // Only compress responses >= 1 KB
+      level: 6, // Balanced CPU vs compression ratio
+      filter: (req, res) => {
+        // Server-Sent Events (SSE) streams should not be buffered by compression
+        if (req.headers.accept === 'text/event-stream') {
+          return false;
+        }
+        return compression.filter(req, res);
+      },
+    }),
+  );
 
   // Security Headers
   app.use(helmet());

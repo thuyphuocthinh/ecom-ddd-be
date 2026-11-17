@@ -318,6 +318,7 @@ export class PrismaProductRepository implements IProductRepository {
       );
     }
     await this.redis.bumpVersion(CACHE.CATALOG.TRACKERS.SEARCH);
+    await this.redis.del(CACHE.CATALOG.KEYS.SITEMAP);
   }
 
   async findSkusByIds(skuIds: string[]): Promise<SkuLookupItem[]> {

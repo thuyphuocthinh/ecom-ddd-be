@@ -71,4 +71,53 @@ export class ProductMapper {
       inStock: skus.some((sku) => sku.inStock),
     };
   }
+
+  /**
+   * A product as the storefront listing sees it:
+   * Strips out heavy fields (description, images, SEO meta tags) to save ~80% payload,
+   * but keeps minimal SKU info (id, price, compareAtPrice, inStock) so frontend
+   * ProductCard and useProductAddToCart work seamlessly without code changes.
+   */
+  static toPublicListResponse(
+    entity: Product,
+    inStockSkuIds: ReadonlySet<string>,
+  ): ProductResponseDto {
+    const props = entity.getProps();
+    const skus = props.skus.map((sku: Sku) => {
+      const skuProps = sku.getProps();
+      return {
+        id: sku.id,
+        skuCode: '',
+        price: skuProps.price.amount,
+        compareAtPrice: sku.compareAtPrice?.amount ?? null,
+        discountPercent: sku.discountPercent,
+        inStock: inStockSkuIds.has(sku.id),
+        imageUrl: null,
+        attributes: {},
+      } as SkuResponseDto;
+    });
+
+    return {
+      id: entity.id,
+      categoryId: props.categoryId,
+      categoryName: props.categoryName ?? null,
+      name: props.name,
+      slug: entity.slug,
+      minPrice: entity.minPrice,
+      onSale: entity.onSale,
+      discountPercent: entity.discountPercent,
+      thumbnail: props.thumbnail,
+      status: props.status,
+      skus,
+      inStock: skus.some((sku) => sku.inStock),
+      createdAt: entity.createdAt,
+      updatedAt: entity.updatedAt,
+      description: null,
+      images: [],
+      metaTitle: null,
+      metaDescription: null,
+      ogImage: null,
+      canonicalUrl: null,
+    };
+  }
 }

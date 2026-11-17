@@ -97,6 +97,7 @@ export class PrismaCategoryRepository implements ICategoryRepository {
       );
     }
     await this.redis.bumpVersion(CACHE.CATALOG.TRACKERS.CATEGORIES);
+    await this.redis.del(CACHE.CATALOG.KEYS.SITEMAP);
   }
 
   async updatePathAndChildren(
@@ -171,5 +172,6 @@ export class PrismaCategoryRepository implements ICategoryRepository {
     });
     await this.redis.invalidateDetail(CACHE.CATALOG.KEYS.CATEGORY_DETAIL(id));
     await this.redis.bumpVersion(CACHE.CATALOG.TRACKERS.CATEGORIES);
+    await this.redis.del(CACHE.CATALOG.KEYS.SITEMAP);
   }
 }

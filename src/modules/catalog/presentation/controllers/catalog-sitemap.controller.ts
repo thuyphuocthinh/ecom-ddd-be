@@ -1,4 +1,5 @@
-import { Controller, Get, HttpCode, HttpStatus } from '@nestjs/common';
+import { Controller, Get, HttpCode, HttpStatus, Res } from '@nestjs/common';
+import type { Response } from 'express';
 import { QueryBus } from '@nestjs/cqrs';
 import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import {
@@ -22,7 +23,13 @@ export class CatalogSitemapController {
     status: 200,
     description: 'Sitemap data retrieved successfully',
   })
-  async getSitemapData(): Promise<SitemapEntry[]> {
+  async getSitemapData(
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<SitemapEntry[]> {
+    res.setHeader(
+      'Cache-Control',
+      'public, max-age=3600, stale-while-revalidate=86400',
+    );
     return this.queryBus.execute<GetCatalogSitemapQuery, SitemapEntry[]>(
       new GetCatalogSitemapQuery(),
     );

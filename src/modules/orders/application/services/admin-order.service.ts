@@ -1,5 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { CommandBus } from '@nestjs/cqrs';
+import { stringify } from 'csv-stringify';
+import { PassThrough, type Readable } from 'node:stream';
 import { Prisma, CredentialProvider } from '@prisma/client';
 import {
   PrismaService,
@@ -263,6 +265,86 @@ export class AdminOrderService {
     return this.getOrderDetail(orderId);
   }
 
+  /** At most CsvUtil.MAX_EXPORT_ROWS rows, streamed chunk by chunk. */
+  createOrdersExportStream(query: Partial<AdminOrderFilter> = {}): Readable {
+    const outputStream = new PassThrough();
+    const stringifier = stringify({
+      header: true,
+      columns: [
+        'Mã đơn hàng',
+        'Mã rút gọn',
+        'Khách hàng',
+        'Số điện thoại',
+        'Địa chỉ giao hàng',
+        'Phương thức thanh toán',
+        'Tổng tiền',
+        'Trạng thái',
+        'Ngày tạo',
+      ],
+    });
+
+    stringifier.pipe(outputStream);
+
+    (async () => {
+      try {
+        const BATCH_SIZE = 500;
+        let skip = 0;
+        let hasMore = true;
+
+        while (hasMore) {
+          const currentTake = Math.min(
+            BATCH_SIZE,
+            CsvUtil.MAX_EXPORT_ROWS - skip,
+          );
+          if (currentTake <= 0) {
+            break;
+          }
+
+          const orders = await this.prisma.order.findMany({
+            where: this.buildWhere(query),
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+            take: currentTake,
+            skip,
+            include: {
+              user: {
+                select: {
+                  displayName: true,
+                },
+              },
+            },
+          });
+
+          for (const order of orders) {
+            const addr = this.readAddress(order.shippingAddress);
+            const customerName = this.recipientOrAccountName(addr, order.user);
+            const address = this.oneLineAddress(addr);
+            stringifier.write([
+              order.id,
+              order.id.slice(0, 8),
+              this.sanitizeCsvFormula(customerName),
+              addr.phone || '',
+              this.sanitizeCsvFormula(address),
+              order.paymentMethod,
+              Number(order.total),
+              order.status,
+              order.createdAt.toISOString(),
+            ]);
+          }
+
+          skip += orders.length;
+          if (orders.length < currentTake || skip >= CsvUtil.MAX_EXPORT_ROWS) {
+            hasMore = false;
+          }
+        }
+        stringifier.end();
+      } catch (error) {
+        outputStream.destroy(error as Error);
+      }
+    })();
+
+    return outputStream;
+  }
+
   /** At most CsvUtil.MAX_EXPORT_ROWS rows, newest first. */
   async exportOrdersCsv(
     query: Partial<AdminOrderFilter> = {},
@@ -365,5 +447,12 @@ export class AdminOrderService {
     user: { displayName: string | null } | null,
   ): string {
     return addr.recipientName || user?.displayName || DEFAULT_CUSTOMER_NAME;
+  }
+
+  private sanitizeCsvFormula(val: string): string {
+    if (typeof val === 'string' && /^[=+\-@\t\r]/.test(val)) {
+      return `'${val}`;
+    }
+    return val;
   }
 }

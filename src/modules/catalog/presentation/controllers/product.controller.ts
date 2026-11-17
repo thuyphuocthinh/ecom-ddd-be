@@ -33,11 +33,9 @@ import {
   GetProductFacetsQuery,
   GetPublishedProductByIdQuery,
   SearchProductsQuery,
-  GetCatalogSitemapQuery,
   SuggestProductsQuery,
   type ProductSearchResult,
   type PublishedProductView,
-  type SitemapEntry,
 } from '../../application/index.js';
 import type {
   CategoryProductCount,
@@ -114,7 +112,7 @@ export class ProductController {
     );
     return {
       data: data.map((product) =>
-        ProductMapper.toPublicResponse(product, inStockSkuIds),
+        ProductMapper.toPublicListResponse(product, inStockSkuIds),
       ),
       meta,
     };
@@ -143,22 +141,6 @@ export class ProductController {
         inStock: dto.inStock === 'true' ? true : undefined,
         onSale: dto.onSale === 'true' ? true : undefined,
       }),
-    );
-  }
-
-  // Declared BEFORE `:identifier`, or "sitemap-data" would be taken for a product identifier
-  @Get('sitemap-data')
-  @HttpCode(HttpStatus.OK)
-  @ApiOperation({
-    summary: 'Get product sitemap data for SSR & search engine indexing',
-  })
-  @ApiResponse({
-    status: 200,
-    description: 'Sitemap data retrieved successfully',
-  })
-  async getSitemapData(): Promise<SitemapEntry[]> {
-    return this.queryBus.execute<GetCatalogSitemapQuery, SitemapEntry[]>(
-      new GetCatalogSitemapQuery(),
     );
   }
 
