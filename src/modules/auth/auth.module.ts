@@ -14,6 +14,7 @@ import {
 } from '@/core/index.js';
 import { authConfig } from './auth.config.js';
 import { googleConfig, type GoogleConfig } from './google.config.js';
+import { facebookConfig, type FacebookConfig } from './facebook.config.js';
 import type { AuthConfig } from './auth.config.js';
 import {
   RegisterHandler,
@@ -37,6 +38,7 @@ import {
   RequestPasswordResetJobHandler,
   PASSWORD_RESET_PAYLOAD_CIPHER,
   GoogleLoginHandler,
+  FacebookLoginHandler,
   LinkGoogleHandler,
   UnlinkGoogleHandler,
   SuspendUserHandler,
@@ -50,6 +52,7 @@ import {
   GetRoleHandler,
   GetAdminMeHandler,
   GoogleIdentityService,
+  FacebookIdentityService,
   AccountMailer,
   AdminUserService,
 } from './application/index.js';
@@ -67,6 +70,7 @@ import { PrismaPermissionRepository } from './infrastructure/database/repositori
 import { AuthController } from './presentation/index.js';
 import { SessionController } from './presentation/controllers/session.controller.js';
 import { GoogleAuthController } from './presentation/controllers/google-auth.controller.js';
+import { FacebookAuthController } from './presentation/controllers/facebook-auth.controller.js';
 import { AdminUserController } from './presentation/controllers/admin-user.controller.js';
 import { AdminRoleController } from './presentation/controllers/admin-role.controller.js';
 import {
@@ -89,6 +93,7 @@ const CommandHandlers = [
   ResetPasswordHandler,
   ChangePasswordHandler,
   GoogleLoginHandler,
+  FacebookLoginHandler,
   LinkGoogleHandler,
   UnlinkGoogleHandler,
   SuspendUserHandler,
@@ -115,6 +120,7 @@ const QueryHandlers = [
     ConfigModule.forFeature(authConfig),
     ConfigModule.forFeature(appConfig),
     ConfigModule.forFeature(googleConfig),
+    ConfigModule.forFeature(facebookConfig),
     JwtModule.registerAsync({
       imports: [ConfigModule.forFeature(authConfig)],
       inject: [authConfig.KEY],
@@ -128,6 +134,7 @@ const QueryHandlers = [
     AuthController,
     SessionController,
     GoogleAuthController,
+    FacebookAuthController,
     AdminUserController,
     AdminRoleController,
   ],
@@ -155,6 +162,7 @@ const QueryHandlers = [
     RolePermissionCacheService,
     GoogleTokenStore,
     GoogleIdentityService,
+    FacebookIdentityService,
     AccountMailer,
     AdminUserService,
     {

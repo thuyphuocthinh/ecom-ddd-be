@@ -13,4 +13,6 @@ export * from './change-password.dto.js';
 export * from './google-token.dto.js';
 export * from './google-login-response.dto.js';
 export * from './link-google.dto.js';
+export * from './facebook-token.dto.js';
+export * from './facebook-login-response.dto.js';
 export * from './admin-user.dto.js';

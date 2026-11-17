@@ -39,6 +39,7 @@ enum CredentialProvider {
   EMAIL
   GOOGLE
   PHONE
+  FACEBOOK
 }
 
 model Category {

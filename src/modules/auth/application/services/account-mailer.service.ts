@@ -6,6 +6,7 @@ import {
   type IEmailDispatcher,
 } from '@/core/index.js';
 import { buildGoogleLinkedEmail } from './google-linked-email.js';
+import { buildFacebookLinkedEmail } from './facebook-linked-email.js';
 
 /** Notices about changes to how an account can be logged in to. They only inform. */
 @Injectable()
@@ -29,6 +30,22 @@ export class AccountMailer {
     } catch (error) {
       this.logger.error(
         `Could not queue the Google-linked notice: ${(error as Error).name}`,
+      );
+    }
+  }
+
+  /**
+   * "A Facebook account was linked". The link already exists, so a failure to queue the notice is
+   * logged (without the address) and swallowed rather than undoing the login.
+   */
+  async sendFacebookLinked(email: string): Promise<void> {
+    try {
+      await this.dispatcher.dispatch(
+        buildFacebookLinkedEmail({ to: email, appName: this.app.name }),
+      );
+    } catch (error) {
+      this.logger.error(
+        `Could not queue the Facebook-linked notice: ${(error as Error).name}`,
       );
     }
   }

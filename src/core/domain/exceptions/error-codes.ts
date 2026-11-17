@@ -538,6 +538,27 @@ export const AuthErrorCodes = {
     message: 'No Google account is linked to this account',
     status: HttpStatus.NOT_FOUND,
   },
+  // Sign in with Facebook:
+  INVALID_FACEBOOK_TOKEN: {
+    code: 'AUTH-014',
+    message: 'Invalid Facebook sign-in token',
+    status: HttpStatus.UNAUTHORIZED,
+  },
+  FACEBOOK_ACCOUNT_CONFLICT: {
+    code: 'AUTH-016',
+    message: 'This account is linked to a different Facebook account',
+    status: HttpStatus.CONFLICT,
+  },
+  FACEBOOK_NOT_CONFIGURED: {
+    code: 'AUTH-018',
+    message: 'Sign in with Facebook is not enabled',
+    status: HttpStatus.SERVICE_UNAVAILABLE,
+  },
+  FACEBOOK_NOT_LINKED: {
+    code: 'AUTH-019',
+    message: 'No Facebook account is linked to this account',
+    status: HttpStatus.NOT_FOUND,
+  },
   // The person proved who they are, but the account is suspended
   ACCOUNT_SUSPENDED: {
     code: 'AUTH-020',
