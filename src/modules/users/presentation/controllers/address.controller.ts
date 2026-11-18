@@ -35,6 +35,7 @@ import {
   JwtAuthGuard,
   CurrentUser,
   RateLimit,
+  Idempotent,
   buildTTL,
 } from '@/core/index.js';
 import type { ICurrentUser } from '@/core/index.js';
@@ -68,6 +69,7 @@ export class AddressController {
   }
 
   @Post()
+  @Idempotent({ scope: 'users:address' })
   @RateLimit(WRITE_LIMIT)
   @ApiOperation({ summary: 'Add an address (at most 10)' })
   @ApiResponse({ status: 201, type: AddressResponseDto })

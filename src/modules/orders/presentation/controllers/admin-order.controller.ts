@@ -24,6 +24,7 @@ import {
   RequirePermissions,
   Permission,
   ApiNumberedPageResponse,
+  Idempotent,
   type NumberedPage,
   SetTimeout,
 } from '@/core/index.js';
@@ -124,6 +125,7 @@ export class AdminOrderController {
   }
 
   @Post(':id/cancel')
+  @Idempotent({ scope: 'admin:orders:cancel' })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Admin cancels an order before it ships (PENDING or CONFIRMED)',
@@ -146,6 +148,7 @@ export class AdminOrderController {
   }
 
   @Post(':id/ship')
+  @Idempotent({ scope: 'admin:orders:ship' })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'CONFIRMED to SHIPPING' })
   @ApiParam({ name: 'id' })
@@ -158,6 +161,7 @@ export class AdminOrderController {
   }
 
   @Post(':id/deliver')
+  @Idempotent({ scope: 'admin:orders:deliver' })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'SHIPPING to DELIVERED' })
   @ApiParam({ name: 'id' })

@@ -1,26 +1,17 @@
 import { Injectable, ConflictException, Logger } from '@nestjs/common';
-import { createHash } from 'crypto';
 import { RedisService } from '../redis.service.js';
+import {
+  IdempotencyRecord,
+  IdempotencyStatus,
+  IDEMPOTENCY_CONSTANTS,
+} from './idempotency.types.js';
+import {
+  buildIdempotencyKey,
+  computeIdempotencyFingerprint,
+} from './idempotency-key.util.js';
 
-interface IdempotencyRecord<T> {
-  status: 'processing' | 'completed';
-  // Hash of the request payload this key was first used with, so a retry
-  // that reuses the same key with a *different* payload is rejected
-  // instead of silently replaying the wrong cached response.
-  fingerprint: string;
-  response?: T;
-}
-
-// Short: bounds how long a crashed/never-finishing attempt (or a failed
-// "mark completed" write, see below) can block retries under this key.
-const PROCESSING_TTL_SECONDS = 5 * 60;
-// Long: how long a *finished* result stays replayable for a legitimate
-// client retry.
-const COMPLETED_TTL_SECONDS = 24 * 60 * 60;
-
-export function computeIdempotencyFingerprint(payload: unknown): string {
-  return createHash('sha256').update(JSON.stringify(payload)).digest('hex');
-}
+// Re-export for backwards compatibility
+export { computeIdempotencyFingerprint };
 
 @Injectable()
 export class IdempotencyService {
@@ -28,104 +19,143 @@ export class IdempotencyService {
 
   constructor(private readonly redis: RedisService) {}
 
-  private key(idempotencyKey: string): string {
-    return `idempotency:${idempotencyKey}`;
-  }
-
   /**
-   * Runs `action` at most once per idempotencyKey within the TTL window.
-   * A retry with the same key and the same requestFingerprint while the
-   * first attempt is still running is rejected (409); after it completed,
-   * it replays the saved response instead of re-running the command. A
-   * retry with the same key but a *different* requestFingerprint is
-   * rejected instead of silently replaying an unrelated response. No key
-   * means no idempotency check.
+   * Thực thi action đảm bảo tính Idempotent.
+   * @param idempotencyKey Khóa do client gửi từ header (bỏ trống = bypass)
+   * @param requestFingerprint Hash của payload để chống đổi tham số
+   * @param action Hàm nghiệp vụ cần thực thi
+   * @param scope Namespace cô lập theo nghiệp vụ/user (VD: 'admin:products' hoặc `${userId}:orders`)
    */
   async execute<T>(
     idempotencyKey: string | undefined,
     requestFingerprint: string,
     action: () => Promise<T>,
+    scope?: string,
   ): Promise<T> {
-    if (!idempotencyKey) {
-      return action();
+    if (!idempotencyKey) return action();
+
+    const key = buildIdempotencyKey(idempotencyKey, scope);
+
+    // 1. Thử claim lock độc quyền (SET NX)
+    const claimed = await this.tryClaimLock(key, requestFingerprint);
+    if (!claimed) {
+      // 2. Không claim được -> Replay kết quả cũ hoặc báo 409 Conflict
+      return this.handleExistingRequest<T>(key, requestFingerprint);
     }
 
-    const key = this.key(idempotencyKey);
-    const client = this.redis.getClient();
+    // 3. Thực thi hành động và lưu kết quả
+    return this.executeAndRecord(key, requestFingerprint, action);
+  }
 
-    let claimed: string | null;
+  // ============================================================
+  // CÁC HELPER CHUYÊN TRÁCH (Mỗi hàm làm 1 việc duy nhất)
+  // ============================================================
+
+  /**
+   * Chiếm lock bằng Redis SET ... NX EX.
+   * Nếu Redis lỗi -> Degrade graceful: cho action chạy bình thường.
+   */
+  private async tryClaimLock(
+    key: string,
+    fingerprint: string,
+  ): Promise<boolean> {
     try {
-      // Atomic claim: only the first request for this key gets NX to
-      // succeed. Bypasses RedisService's cache helpers (which swallow
-      // errors) because a failure here must be handled explicitly below.
-      claimed = await client.set(
-        key,
-        JSON.stringify({
-          status: 'processing',
-          fingerprint: requestFingerprint,
-        } satisfies IdempotencyRecord<T>),
-        'EX',
-        PROCESSING_TTL_SECONDS,
-        'NX',
-      );
-    } catch (err) {
-      // Redis unreachable/timed out (see commandTimeout on RedisService) —
-      // treat idempotency as best-effort infrastructure, not a hard
-      // dependency: run the action unprotected rather than failing (or
-      // hanging) the whole request over a duplicate-prevention nicety.
-      this.logger.warn(
-        `Idempotency claim failed for key ${idempotencyKey}, proceeding without protection: ${(err as Error).message}`,
-      );
-      return action();
-    }
-
-    if (claimed === null) {
-      const existingRaw = await client.get(key);
-      const existing = existingRaw
-        ? (JSON.parse(existingRaw) as IdempotencyRecord<T>)
-        : null;
-
-      if (existing && existing.fingerprint !== requestFingerprint) {
-        throw new ConflictException(
-          'This Idempotency-Key was already used with different request parameters',
+      const payload: IdempotencyRecord<never> = {
+        status: IdempotencyStatus.PROCESSING,
+        fingerprint,
+      };
+      const result = await this.redis
+        .getClient()
+        .set(
+          key,
+          JSON.stringify(payload),
+          'EX',
+          IDEMPOTENCY_CONSTANTS.PROCESSING_TTL_SECONDS,
+          'NX',
         );
-      }
-      if (existing?.status === 'completed') {
-        return existing.response as T;
-      }
+      return result !== null;
+    } catch (err: any) {
+      this.logger.warn(
+        `Redis error when claiming key ${key}: ${err.message}. Running action unprotected.`,
+      );
+      return true; // Best-effort fallback
+    }
+  }
+
+  /**
+   * Xử lý khi key đã tồn tại trong Redis: kiểm tra fingerprint & trạng thái
+   */
+  private async handleExistingRequest<T>(
+    key: string,
+    fingerprint: string,
+  ): Promise<T> {
+    const raw = await this.redis.getClient().get(key);
+    const existing = raw ? (JSON.parse(raw) as IdempotencyRecord<T>) : null;
+
+    if (existing && existing.fingerprint !== fingerprint) {
       throw new ConflictException(
-        'A request with this Idempotency-Key is already being processed',
+        'This Idempotency-Key was already used with different request parameters',
       );
     }
 
+    if (existing?.status === IdempotencyStatus.COMPLETED) {
+      return existing.response as T;
+    }
+
+    throw new ConflictException(
+      'A request with this Idempotency-Key is already being processed',
+    );
+  }
+
+  /**
+   * Thực thi action nghiệp vụ:
+   * - Thành công: Lưu response (completed) với TTL 24h
+   * - Thất bại: Xóa lock (DEL) để client có thể retry ngay lập tức
+   */
+  private async executeAndRecord<T>(
+    key: string,
+    fingerprint: string,
+    action: () => Promise<T>,
+  ): Promise<T> {
     try {
       const response = await action();
-      try {
-        await client.set(
-          key,
-          JSON.stringify({
-            status: 'completed',
-            fingerprint: requestFingerprint,
-            response,
-          } satisfies IdempotencyRecord<T>),
-          'EX',
-          COMPLETED_TTL_SECONDS,
-        );
-      } catch (err) {
-        // The action already succeeded — don't fail a successful response
-        // over bookkeeping. Logged loudly (not swallowed) because it means
-        // this key is stuck reporting "processing" until PROCESSING_TTL_
-        // SECONDS expires, after which a retry would re-run the action.
-        this.logger.error(
-          `Failed to record completion for idempotency key ${idempotencyKey}: ${(err as Error).message}`,
-        );
-      }
+      await this.markCompleted(key, fingerprint, response);
       return response;
     } catch (err) {
-      // Don't hold the claim for a failed attempt — a retry should be able
-      // to try again rather than being stuck behind a dead "processing".
-      await client.del(key).catch(() => undefined);
+      await this.redis
+        .getClient()
+        .del(key)
+        .catch(() => undefined);
       throw err;
+    }
+  }
+
+  /**
+   * Đánh dấu hoàn tất vào Redis với status COMPLETED
+   */
+  private async markCompleted<T>(
+    key: string,
+    fingerprint: string,
+    response: T,
+  ): Promise<void> {
+    try {
+      const payload: IdempotencyRecord<T> = {
+        status: IdempotencyStatus.COMPLETED,
+        fingerprint,
+        response,
+      };
+      await this.redis
+        .getClient()
+        .set(
+          key,
+          JSON.stringify(payload),
+          'EX',
+          IDEMPOTENCY_CONSTANTS.COMPLETED_TTL_SECONDS,
+        );
+    } catch (err: any) {
+      this.logger.error(
+        `Failed to record completion for key ${key}: ${err.message}`,
+      );
     }
   }
 }

@@ -28,6 +28,7 @@ import {
   CurrentUser,
   JwtAuthGuard,
   RateLimit,
+  Idempotent,
   SkipTimeout,
   buildTTL,
   type ICurrentUser,
@@ -239,6 +240,7 @@ export class OrderController {
   }
 
   @Post(':id/cancel')
+  @Idempotent({ scope: 'orders:cancel' })
   @HttpCode(HttpStatus.OK)
   @RateLimit(WRITE_LIMIT)
   @ApiOperation({

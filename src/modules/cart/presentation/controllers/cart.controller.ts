@@ -37,6 +37,7 @@ import {
   JwtAuthGuard,
   CurrentUser,
   RateLimit,
+  Idempotent,
   buildTTL,
 } from '@/core/index.js';
 import type { ICurrentUser } from '@/core/index.js';
@@ -71,6 +72,7 @@ export class CartController {
   }
 
   @Post('items')
+  @Idempotent({ scope: 'cart:add-item' })
   @RateLimit(LIMIT)
   @ApiOperation({
     summary:

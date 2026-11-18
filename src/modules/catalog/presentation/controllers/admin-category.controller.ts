@@ -3,7 +3,6 @@ import {
   Post,
   Body,
   Param,
-  Headers,
   HttpCode,
   HttpStatus,
   Delete,
@@ -16,7 +15,6 @@ import {
   ApiOperation,
   ApiResponse,
   ApiParam,
-  ApiHeader,
   ApiBearerAuth,
 } from '@nestjs/swagger';
 import {
@@ -37,10 +35,7 @@ import {
   UpdateCategoryCommand,
 } from '../../application/index.js';
 import { Category } from '../../domain/index.js';
-import {
-  IdempotencyService,
-  computeIdempotencyFingerprint,
-} from '@/core/index.js';
+import { Idempotent } from '@/core/index.js';
 
 /**
  * Everything an admin does with categories. The guards sit on the class, so no
@@ -52,20 +47,12 @@ import {
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 @RequirePermissions(Permission.CATEGORIES_WRITE)
 export class AdminCategoryController {
-  constructor(
-    private readonly commandBus: CommandBus,
-    private readonly idempotencyService: IdempotencyService,
-  ) {}
+  constructor(private readonly commandBus: CommandBus) {}
 
   @Post()
+  @Idempotent({ scope: 'admin:catalog:category' })
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Create a new category' })
-  @ApiHeader({
-    name: 'Idempotency-Key',
-    required: false,
-    description:
-      'Optional client-generated key. Retrying the same key within 24h replays the original response instead of creating a duplicate category.',
-  })
   @ApiResponse({
     status: 201,
     type: CategoryResponseDto,
@@ -76,22 +63,13 @@ export class AdminCategoryController {
     status: 409,
     description: 'A request with this Idempotency-Key is already in progress',
   })
-  async createCategory(
-    @Body() dto: CreateCategoryDto,
-    @Headers('idempotency-key') idempotencyKey?: string,
-  ) {
-    return this.idempotencyService.execute(
-      idempotencyKey,
-      computeIdempotencyFingerprint(dto),
-      async () => {
-        const command = new CreateCategoryCommand(dto.name, dto.parentId);
-        const category = await this.commandBus.execute<
-          CreateCategoryCommand,
-          Category
-        >(command);
-        return CategoryMapper.toResponse(category);
-      },
-    );
+  async createCategory(@Body() dto: CreateCategoryDto) {
+    const command = new CreateCategoryCommand(dto.name, dto.parentId);
+    const category = await this.commandBus.execute<
+      CreateCategoryCommand,
+      Category
+    >(command);
+    return CategoryMapper.toResponse(category);
   }
 
   @Patch(':id')

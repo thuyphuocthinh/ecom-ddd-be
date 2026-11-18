@@ -24,6 +24,7 @@ import {
   RequirePermissions,
   Permission,
   ApiNumberedPageResponse,
+  Idempotent,
   type NumberedPage,
 } from '@/core/index.js';
 import { AdminVoucherService } from '../../application/services/admin-voucher.service.js';
@@ -78,6 +79,7 @@ export class AdminVoucherController {
   }
 
   @Post()
+  @Idempotent({ scope: 'admin:voucher:create' })
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Create a new voucher' })
   @ApiResponse({ status: 201, type: AdminVoucherResponseDto })

@@ -1,9 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ConflictException } from '@nestjs/common';
-import {
-  IdempotencyService,
-  computeIdempotencyFingerprint,
-} from './idempotency.service.js';
+import { IdempotencyService } from './idempotency.service.js';
+import { IdempotencyStatus } from './idempotency.types.js';
 import type { RedisService } from '../redis.service.js';
 
 describe('IdempotencyService', () => {
@@ -35,7 +33,7 @@ describe('IdempotencyService', () => {
     expect(redisClient.set).not.toHaveBeenCalled();
   });
 
-  it('claims the key, runs the action once, and marks it completed', async () => {
+  it('claims the key, runs the action once, and marks it completed with IdempotencyStatus.COMPLETED', async () => {
     redisClient.set.mockResolvedValueOnce('OK');
     const action = vi.fn().mockResolvedValue({ id: '1' });
 
@@ -44,19 +42,44 @@ describe('IdempotencyService', () => {
     expect(result).toEqual({ id: '1' });
     expect(action).toHaveBeenCalledOnce();
     expect(redisClient.set).toHaveBeenCalledTimes(2);
+
+    // 1st call: Processing claim
+    const claimCall = redisClient.set.mock.calls[0];
+    expect(claimCall[0]).toBe('idempotency:key-1');
+    expect(JSON.parse(claimCall[1])).toMatchObject({
+      status: IdempotencyStatus.PROCESSING,
+      fingerprint: 'fp-1',
+    });
+
+    // 2nd call: Completed record
     const completedCall = redisClient.set.mock.calls[1];
+    expect(completedCall[0]).toBe('idempotency:key-1');
     expect(JSON.parse(completedCall[1])).toMatchObject({
-      status: 'completed',
+      status: IdempotencyStatus.COMPLETED,
       fingerprint: 'fp-1',
       response: { id: '1' },
     });
+  });
+
+  it('claims key with custom scope when scope parameter is provided', async () => {
+    redisClient.set.mockResolvedValueOnce('OK');
+    const action = vi.fn().mockResolvedValue({ success: true });
+
+    await service.execute('k-99', 'fp-1', action, 'admin:products:usr-1');
+
+    expect(redisClient.set.mock.calls[0][0]).toBe(
+      'idempotency:admin:products:usr-1:k-99',
+    );
+    expect(redisClient.set.mock.calls[1][0]).toBe(
+      'idempotency:admin:products:usr-1:k-99',
+    );
   });
 
   it('replays the cached response on retry with the same fingerprint after completion', async () => {
     redisClient.set.mockResolvedValueOnce(null); // NX claim fails: key already exists
     redisClient.get.mockResolvedValueOnce(
       JSON.stringify({
-        status: 'completed',
+        status: IdempotencyStatus.COMPLETED,
         fingerprint: 'fp-1',
         response: { id: '1' },
       }),
@@ -72,7 +95,10 @@ describe('IdempotencyService', () => {
   it('rejects a retry with the same key while still processing', async () => {
     redisClient.set.mockResolvedValueOnce(null);
     redisClient.get.mockResolvedValueOnce(
-      JSON.stringify({ status: 'processing', fingerprint: 'fp-1' }),
+      JSON.stringify({
+        status: IdempotencyStatus.PROCESSING,
+        fingerprint: 'fp-1',
+      }),
     );
     const action = vi.fn();
 
@@ -86,7 +112,7 @@ describe('IdempotencyService', () => {
     redisClient.set.mockResolvedValueOnce(null);
     redisClient.get.mockResolvedValueOnce(
       JSON.stringify({
-        status: 'completed',
+        status: IdempotencyStatus.COMPLETED,
         fingerprint: 'fp-1',
         response: { id: '1' },
       }),
@@ -109,6 +135,18 @@ describe('IdempotencyService', () => {
     expect(redisClient.del).toHaveBeenCalledWith('idempotency:key-1');
   });
 
+  it('deletes the scoped claim when action fails with scope', async () => {
+    redisClient.set.mockResolvedValueOnce('OK');
+    const action = vi.fn().mockRejectedValue(new Error('boom'));
+
+    await expect(
+      service.execute('key-1', 'fp-1', action, 'orders:checkout'),
+    ).rejects.toThrow('boom');
+    expect(redisClient.del).toHaveBeenCalledWith(
+      'idempotency:orders:checkout:key-1',
+    );
+  });
+
   it('runs the action unprotected if claiming the lock fails (Redis unavailable)', async () => {
     redisClient.set.mockRejectedValueOnce(new Error('ECONNREFUSED'));
     const action = vi.fn().mockResolvedValue('ok-anyway');
@@ -128,19 +166,5 @@ describe('IdempotencyService', () => {
     const result = await service.execute('key-1', 'fp-1', action);
 
     expect(result).toBe('done');
-  });
-});
-
-describe('computeIdempotencyFingerprint', () => {
-  it('produces the same hash for the same payload', () => {
-    expect(computeIdempotencyFingerprint({ a: 1 })).toBe(
-      computeIdempotencyFingerprint({ a: 1 }),
-    );
-  });
-
-  it('produces a different hash for a different payload', () => {
-    expect(computeIdempotencyFingerprint({ a: 1 })).not.toBe(
-      computeIdempotencyFingerprint({ a: 2 }),
-    );
   });
 });

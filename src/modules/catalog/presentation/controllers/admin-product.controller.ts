@@ -5,7 +5,6 @@ import {
   Get,
   Query,
   Param,
-  Headers,
   HttpCode,
   HttpStatus,
   Delete,
@@ -22,7 +21,6 @@ import {
   ApiOperation,
   ApiResponse,
   ApiParam,
-  ApiHeader,
   ApiExtraModels,
   getSchemaPath,
   ApiBearerAuth,
@@ -35,8 +33,7 @@ import {
   PermissionsGuard,
   RequirePermissions,
   Permission,
-  IdempotencyService,
-  computeIdempotencyFingerprint,
+  Idempotent,
   CursorPage,
   CursorPageResponseDto,
   SetTimeout,
@@ -100,7 +97,6 @@ export class AdminProductController {
   constructor(
     private readonly commandBus: CommandBus,
     private readonly queryBus: QueryBus,
-    private readonly idempotencyService: IdempotencyService,
   ) {}
 
   @Get()
@@ -173,46 +169,32 @@ export class AdminProductController {
   }
 
   @Post()
+  @Idempotent({ scope: 'admin:catalog:product' })
   @HttpCode(HttpStatus.CREATED)
   @RequirePermissions(Permission.PRODUCTS_CREATE)
   @ApiOperation({ summary: 'Create a new product' })
-  @ApiHeader({
-    name: 'Idempotency-Key',
-    required: false,
-    description:
-      'Optional client-generated key. Retrying the same key within 24h replays the original response instead of creating a duplicate product.',
-  })
   @ApiResponse({ status: 201, description: 'Product created successfully' })
   @ApiResponse({ status: 400, description: 'Bad Request / Validation Error' })
   @ApiResponse({
     status: 409,
     description: 'A request with this Idempotency-Key is already in progress',
   })
-  async createProduct(
-    @Body() dto: CreateProductDto,
-    @Headers('idempotency-key') idempotencyKey?: string,
-  ) {
-    return this.idempotencyService.execute(
-      idempotencyKey,
-      computeIdempotencyFingerprint(dto),
-      async () => {
-        const command = new CreateProductCommand(
-          dto.categoryId,
-          dto.name,
-          dto.description,
-          dto.thumbnail,
-          dto.skus,
-          undefined,
-          dto.images,
-        );
-
-        const product = await this.commandBus.execute<
-          CreateProductCommand,
-          Product
-        >(command);
-        return ProductMapper.toResponse(product);
-      },
+  async createProduct(@Body() dto: CreateProductDto) {
+    const command = new CreateProductCommand(
+      dto.categoryId,
+      dto.name,
+      dto.description,
+      dto.thumbnail,
+      dto.skus,
+      undefined,
+      dto.images,
     );
+
+    const product = await this.commandBus.execute<
+      CreateProductCommand,
+      Product
+    >(command);
+    return ProductMapper.toResponse(product);
   }
 
   @Patch(':id')
@@ -336,6 +318,7 @@ export class AdminProductController {
   // ================= SKUS =================
 
   @Post(':id/skus')
+  @Idempotent({ scope: 'admin:catalog:sku' })
   @HttpCode(HttpStatus.CREATED)
   @RequirePermissions(Permission.PRODUCTS_UPDATE)
   @ApiOperation({ summary: 'Add a SKU to a product' })
