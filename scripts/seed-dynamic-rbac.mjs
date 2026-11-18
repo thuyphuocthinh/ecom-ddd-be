@@ -1,10 +1,13 @@
 import pg from 'pg';
 import dotenv from 'dotenv';
 import crypto from 'crypto';
+import * as argon2 from 'argon2';
+import Redis from 'ioredis';
 
 dotenv.config();
 
 const DATABASE_URL = process.env.DATABASE_URL || 'postgresql://root:rootpassword@localhost:5432/ecom_db?schema=public';
+const REDIS_URL = process.env.REDIS_URL || 'redis://127.0.0.1:6379';
 const pool = new pg.Pool({ connectionString: DATABASE_URL });
 
 function generateId() {
@@ -46,6 +49,8 @@ const PERMISSIONS = [
   { code: 'roles:write', module: 'roles', name: 'Quản lý vai trò', description: 'Tạo, sửa và xóa vai trò tùy chỉnh' },
 ];
 
+const ALL_PERMISSION_CODES = PERMISSIONS.map((p) => p.code);
+
 const ROLES = [
   { code: 'SUPER_ADMIN', name: 'Quản trị viên Cấp cao', description: 'Toàn quyền quản trị hệ thống', isSystem: true },
   { code: 'ADMIN', name: 'Quản trị viên (Legacy)', description: 'Tương thích ngược với Super Admin', isSystem: true },
@@ -59,6 +64,8 @@ const ROLES = [
 ];
 
 const ROLE_PERMISSIONS = {
+  SUPER_ADMIN: ALL_PERMISSION_CODES,
+  ADMIN: ALL_PERMISSION_CODES,
   OPS_MANAGER: [
     'orders:read', 'orders:update_status', 'orders:cancel', 'orders:export',
     'products:read', 'products:create', 'products:update',
@@ -66,11 +73,13 @@ const ROLE_PERMISSIONS = {
     'inventory:read', 'inventory:adjust',
     'vouchers:read', 'vouchers:create', 'vouchers:update',
     'dashboard:read',
+    'users:read',
   ],
   CATALOG_MANAGER: [
     'products:read', 'products:create', 'products:update', 'products:delete',
     'categories:read', 'categories:write',
     'catalog:import',
+    'inventory:read',
   ],
   WAREHOUSE_STAFF: [
     'inventory:read', 'inventory:adjust',
@@ -93,6 +102,60 @@ const ROLE_PERMISSIONS = {
   ],
   CUSTOMER: [],
 };
+
+const DEMO_ACCOUNTS = [
+  {
+    email: 'superadmin@ecom.local',
+    displayName: 'Quản trị viên Cấp cao',
+    role: 'SUPER_ADMIN',
+  },
+  {
+    email: 'admin@ecom.local',
+    displayName: 'Quản trị viên Hệ thống',
+    role: 'SUPER_ADMIN',
+    alsoRole: 'ADMIN',
+  },
+  {
+    email: 'admin.legacy@ecom.local',
+    displayName: 'Quản trị viên (Legacy)',
+    role: 'ADMIN',
+  },
+  {
+    email: 'ops@ecom.local',
+    displayName: 'Quản lý Vận hành',
+    role: 'OPS_MANAGER',
+  },
+  {
+    email: 'catalog@ecom.local',
+    displayName: 'Quản lý Catalog',
+    role: 'CATALOG_MANAGER',
+  },
+  {
+    email: 'warehouse@ecom.local',
+    displayName: 'Thủ kho',
+    role: 'WAREHOUSE_STAFF',
+  },
+  {
+    email: 'orders@ecom.local',
+    displayName: 'Nhân viên Xử lý đơn',
+    role: 'ORDER_PROCESSOR',
+  },
+  {
+    email: 'marketing@ecom.local',
+    displayName: 'Nhân viên Marketing',
+    role: 'MARKETING_STAFF',
+  },
+  {
+    email: 'support@ecom.local',
+    displayName: 'Chăm sóc Khách hàng',
+    role: 'CUSTOMER_SUPPORT',
+  },
+  {
+    email: 'customer@ecom.local',
+    displayName: 'Khách hàng Tiêu chuẩn',
+    role: 'CUSTOMER',
+  },
+];
 
 async function main() {
   const client = await pool.connect();
@@ -164,8 +227,100 @@ async function main() {
     );
     console.log(`✅ Đã đồng bộ ${syncRes.rowCount} liên kết người dùng - vai trò.`);
 
+    // 5. Seed Demo Accounts for Each Role with Password "123456Aa"
+    console.log('🔑 Đang tạo tài khoản cho từng Role với mật khẩu "123456Aa"...');
+    const passwordHash = await argon2.hash('123456Aa', {
+      type: argon2.argon2id,
+      memoryCost: 19456,
+      timeCost: 2,
+      parallelism: 1,
+    });
+
+    for (const acc of DEMO_ACCOUNTS) {
+      const targetRoleId = roleIdMap.get(acc.role);
+      if (!targetRoleId) {
+        console.warn(`⚠️  Không tìm thấy role ${acc.role}`);
+        continue;
+      }
+
+      // Check if user credential exists
+      const credRes = await client.query(
+        `SELECT "userId" FROM "UserCredential" WHERE "provider" = 'EMAIL' AND "identifier" = $1;`,
+        [acc.email],
+      );
+
+      let userId;
+      if (credRes.rows.length > 0) {
+        userId = credRes.rows[0].userId;
+        // Update user
+        await client.query(
+          `UPDATE "User"
+           SET "displayName" = $1, "role" = $2::"UserRole", "status" = 'ACTIVE', "updatedAt" = CURRENT_TIMESTAMP
+           WHERE "id" = $3;`,
+          [acc.displayName, acc.role, userId],
+        );
+        // Update credential password
+        await client.query(
+          `UPDATE "UserCredential"
+           SET "secret" = $1, "updatedAt" = CURRENT_TIMESTAMP
+           WHERE "userId" = $2 AND "provider" = 'EMAIL';`,
+          [passwordHash, userId],
+        );
+      } else {
+        userId = crypto.randomUUID();
+        // Insert User
+        await client.query(
+          `INSERT INTO "User" ("id", "displayName", "role", "status", "createdAt", "updatedAt")
+           VALUES ($1, $2, $3::"UserRole", 'ACTIVE', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);`,
+          [userId, acc.displayName, acc.role],
+        );
+        // Insert UserCredential
+        await client.query(
+          `INSERT INTO "UserCredential" ("id", "userId", "provider", "identifier", "secret", "createdAt", "updatedAt")
+           VALUES ($1, $2, 'EMAIL', $3, $4, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);`,
+          [generateId(), userId, acc.email, passwordHash],
+        );
+      }
+
+      // Assign Role in user_roles
+      await client.query(
+        `INSERT INTO "user_roles" ("user_id", "role_id")
+         VALUES ($1, $2)
+         ON CONFLICT ("user_id", "role_id") DO NOTHING;`,
+        [userId, targetRoleId],
+      );
+
+      // If account also has a secondary role (e.g. admin@ecom.local having both SUPER_ADMIN and ADMIN)
+      if (acc.alsoRole) {
+        const alsoRoleId = roleIdMap.get(acc.alsoRole);
+        if (alsoRoleId) {
+          await client.query(
+            `INSERT INTO "user_roles" ("user_id", "role_id")
+             VALUES ($1, $2)
+             ON CONFLICT ("user_id", "role_id") DO NOTHING;`,
+            [userId, alsoRoleId],
+          );
+        }
+      }
+
+      console.log(`  👤 [${acc.role}] Email: ${acc.email} | Mật khẩu: 123456Aa`);
+    }
+
     await client.query('COMMIT');
-    console.log('🎉 Hoàn thành nạp dữ liệu Dynamic RBAC thành công!');
+    console.log('🎉 Hoàn thành nạp dữ liệu Dynamic RBAC và tài khoản thành công!');
+
+    // 6. Evict Redis Cache
+    try {
+      const redis = new Redis(REDIS_URL);
+      const keys = await redis.keys('*role_permissions*');
+      if (keys.length > 0) {
+        await redis.del(...keys);
+        console.log(`🧹 Đã xóa ${keys.length} cache keys role_permissions trên Redis.`);
+      }
+      await redis.quit();
+    } catch (redisErr) {
+      console.warn('⚠️  Không thể xóa Redis cache (có thể Redis không khả dụng):', redisErr.message);
+    }
   } catch (err) {
     await client.query('ROLLBACK');
     console.error('❌ Lỗi khi seed dữ liệu Dynamic RBAC:', err);

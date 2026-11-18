@@ -34,7 +34,7 @@ CREATE TABLE IF NOT EXISTS "role_permissions" (
 
 -- CreateTable: user_roles (M-N between User and Role)
 CREATE TABLE IF NOT EXISTS "user_roles" (
-    "user_id" VARCHAR(32) NOT NULL,
+    "user_id" VARCHAR(64) NOT NULL,
     "role_id" VARCHAR(32) NOT NULL,
     "assigned_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 

@@ -199,7 +199,10 @@ export class AdminRoleSummaryDto {
   @ApiProperty({ description: 'Mã định danh vai trò' })
   id: string;
 
-  @ApiProperty({ description: 'Tên vai trò (UPPER_SNAKE_CASE)' })
+  @ApiProperty({ description: 'Mã vai trò (UPPER_SNAKE_CASE)' })
+  code: string;
+
+  @ApiProperty({ description: 'Tên hiển thị vai trò' })
   name: string;
 }
 

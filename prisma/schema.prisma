@@ -644,7 +644,7 @@ model RolePermission {
 }
 
 model UserRoleAssignment {
-  userId     String   @map("user_id") @db.VarChar(32)
+  userId     String   @map("user_id") @db.VarChar(64)
   roleId     String   @map("role_id") @db.VarChar(32)
   assignedAt DateTime @default(now()) @map("assigned_at")
 

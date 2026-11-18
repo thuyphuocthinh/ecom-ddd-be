@@ -76,6 +76,7 @@ export class GetAdminMeHandler implements IQueryHandler<GetAdminMeQuery> {
       avatarUrl: user.avatarUrl,
       roles: roles.map((r) => ({
         id: r.id,
+        code: r.code,
         name: r.name,
       })),
       permissions: Array.from(combinedPermissions).sort(),

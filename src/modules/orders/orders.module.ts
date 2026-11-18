@@ -44,6 +44,7 @@ import {
 } from './infrastructure/index.js';
 import { ORDER_STATUS_FEED } from './domain/index.js';
 import { ordersConfig } from './orders.config.js';
+import { appConfig } from '@/core/index.js';
 import { AdminOrderController, OrderController } from './presentation/index.js';
 
 const CommandHandlers = [
@@ -80,6 +81,7 @@ const QueryHandlers = [
   imports: [
     CqrsModule,
     ConfigModule.forFeature(ordersConfig),
+    ConfigModule.forFeature(appConfig),
     CatalogModule, // SkuLookupService
     CartModule, // CartOrderingService
     InventoryModule, // the stock commands, through the command bus
