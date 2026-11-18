@@ -65,8 +65,14 @@ if (!place) {
 }
 const [provinceCode, provinceName, wardCode, wardName] = place.split("|");
 
-// Ids are made from the number, so running again does not make duplicates
-const uuid = (kind, expression) => `md5('load-${kind}-' || ${expression})::uuid::text`;
+// Ids are made from the number, formatted as valid RFC 4122 UUIDv4, so running again does not make duplicates
+const uuid = (kind, expression) => `(
+  substring(md5('load-${kind}-' || ${expression}) from 1 for 8) || '-' ||
+  substring(md5('load-${kind}-' || ${expression}) from 9 for 4) || '-4' ||
+  substring(md5('load-${kind}-' || ${expression}) from 14 for 3) || '-a' ||
+  substring(md5('load-${kind}-' || ${expression}) from 18 for 3) || '-' ||
+  substring(md5('load-${kind}-' || ${expression}) from 21 for 12)
+)::uuid::text`;
 psql(`
 INSERT INTO "User" ("id", "displayName", "role", "status", "createdAt", "updatedAt")
 SELECT ${uuid("user", "i")}, 'Load User ' || i, 'CUSTOMER', 'ACTIVE', now(), now() FROM generate_series(1, ${count}) i

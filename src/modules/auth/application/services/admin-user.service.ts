@@ -1,5 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma, CredentialProvider, OrderStatus } from '@prisma/client';
+import {
+  Prisma,
+  CredentialProvider,
+  OrderStatus,
+  UserRole,
+} from '@prisma/client';
 import {
   PrismaService,
   parseDefensivePagination,
@@ -16,7 +21,21 @@ import type {
   AdminUserRecentOrder,
   AdminUserSession,
   AdminUserSummary,
+  AdminStaffSummary,
+  AdminStaffDetail,
 } from '../admin-user.types.js';
+
+export const ROLE_NAMES: Record<UserRole, string> = {
+  SUPER_ADMIN: 'Quản trị viên Cấp cao',
+  ADMIN: 'Quản trị viên (Legacy)',
+  OPS_MANAGER: 'Quản lý Vận hành',
+  CATALOG_MANAGER: 'Quản lý Catalog',
+  WAREHOUSE_STAFF: 'Thủ kho',
+  ORDER_PROCESSOR: 'Nhân viên Xử lý đơn',
+  MARKETING_STAFF: 'Nhân viên Marketing',
+  CUSTOMER_SUPPORT: 'Chăm sóc Khách hàng',
+  CUSTOMER: 'Khách hàng',
+};
 
 /** Shown when the user has no display name and no email to show instead */
 const DEFAULT_USER_NAME = 'Người dùng';
@@ -112,6 +131,185 @@ export class AdminUserService {
 
     // 2. Đóng gói trang kết quả kèm trần Capped Count tự động bằng tiện ích dùng chung
     return toCappedNumberedPage(data, { page, limit, total });
+  }
+
+  async listCustomers(
+    query: AdminUserFilter,
+  ): Promise<NumberedPage<AdminUserSummary>> {
+    return this.listUsers({ ...query, role: UserRole.CUSTOMER });
+  }
+
+  async listStaff(
+    query: AdminUserFilter,
+  ): Promise<NumberedPage<AdminStaffSummary>> {
+    const { page, limit, skip } = parseDefensivePagination(query);
+
+    const where: Prisma.UserWhereInput = {
+      role:
+        query.role && query.role !== UserRole.CUSTOMER
+          ? query.role
+          : { not: UserRole.CUSTOMER },
+    };
+
+    if (query.status) {
+      where.status = query.status;
+    }
+
+    if (query.q) {
+      const search = query.q.trim();
+      where.AND = [
+        {
+          OR: [
+            { id: { contains: search, mode: 'insensitive' } },
+            { displayName: { contains: search, mode: 'insensitive' } },
+            {
+              credentials: {
+                some: { identifier: { contains: search, mode: 'insensitive' } },
+              },
+            },
+          ],
+        },
+      ];
+    }
+
+    const [staffList, total] = await Promise.all([
+      this.prisma.user.findMany({
+        where,
+        skip,
+        take: limit,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        include: {
+          credentials: CREDENTIAL_IDENTIFIERS,
+        },
+      }),
+      this.prisma.user.count({ where }),
+    ]);
+
+    const data: AdminStaffSummary[] = staffList.map((u) => {
+      const { email, phone } = this.contactOf(u.credentials);
+      return {
+        id: toUserId(u.id),
+        name: this.nameOf(u.displayName, email),
+        displayName: u.displayName,
+        email,
+        phone,
+        role: u.role,
+        roleName: ROLE_NAMES[u.role] || u.role,
+        status: u.status,
+        createdAt: u.createdAt.toISOString(),
+        updatedAt: u.updatedAt.toISOString(),
+      };
+    });
+
+    return toCappedNumberedPage(data, { page, limit, total });
+  }
+
+  async getStaffDetail(id: string): Promise<AdminStaffDetail> {
+    const userId = toUserId(id);
+
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      include: {
+        credentials: CREDENTIAL_IDENTIFIERS,
+        userRoles: {
+          include: {
+            role: {
+              include: {
+                permissions: {
+                  include: {
+                    permission: true,
+                  },
+                },
+              },
+            },
+          },
+        },
+        sessions: {
+          where: {
+            revokedAt: null,
+            expiresAt: { gt: new Date() },
+          },
+          orderBy: { createdAt: 'desc' },
+          take: 10,
+        },
+      },
+    });
+
+    if (!user) {
+      throw new UserDomainException(
+        UserErrorCodes.USER_NOT_FOUND,
+        `User ${id} not found`,
+      );
+    }
+
+    if (user.role === UserRole.CUSTOMER && user.userRoles.length === 0) {
+      throw new UserDomainException(
+        UserErrorCodes.USER_NOT_FOUND,
+        `Staff ${id} not found`,
+      );
+    }
+
+    const { email, phone } = this.contactOf(user.credentials);
+
+    let roles = user.userRoles.map((ur) => ({
+      id: ur.role.id,
+      code: ur.role.code,
+      name: ur.role.name,
+      permissions: ur.role.permissions.map((p) => p.permission.code),
+    }));
+
+    if (roles.length === 0 && user.role) {
+      const legacyRole = await this.prisma.role.findUnique({
+        where: { code: user.role },
+        include: {
+          permissions: {
+            include: {
+              permission: true,
+            },
+          },
+        },
+      });
+      if (legacyRole) {
+        roles = [
+          {
+            id: legacyRole.id,
+            code: legacyRole.code,
+            name: legacyRole.name,
+            permissions: legacyRole.permissions.map((p) => p.permission.code),
+          },
+        ];
+      }
+    }
+
+    const permissionSet = new Set<string>();
+    for (const r of roles) {
+      for (const p of r.permissions) {
+        permissionSet.add(p);
+      }
+    }
+
+    return {
+      id: toUserId(user.id),
+      name: this.nameOf(user.displayName, email),
+      displayName: user.displayName,
+      avatarUrl: user.avatarUrl,
+      email,
+      phone,
+      role: user.role,
+      roleName: ROLE_NAMES[user.role] || user.role,
+      status: user.status,
+      roles: roles.map((r) => ({ id: r.id, code: r.code, name: r.name })),
+      permissions: Array.from(permissionSet).sort(),
+      sessions: user.sessions.map((s) => ({
+        id: s.id,
+        userAgent: s.deviceName,
+        ipAddress: s.ipAddress,
+        createdAt: s.createdAt.toISOString(),
+        expiresAt: s.expiresAt.toISOString(),
+      })),
+      createdAt: user.createdAt.toISOString(),
+      updatedAt: user.updatedAt.toISOString(),
+    };
   }
 
   async getUserDetail(id: string): Promise<AdminUserDetail> {

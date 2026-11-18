@@ -205,4 +205,48 @@ describe('AdminUserService', () => {
       await expect(service.getUserDetail('invalid-uuid')).rejects.toThrow();
     });
   });
+
+  describe('listCustomers', () => {
+    it('always restricts query to role = CUSTOMER', async () => {
+      prisma.user.findMany.mockResolvedValue([fakeUserRow]);
+      prisma.user.count.mockResolvedValue(1);
+
+      const result = await service.listCustomers({ page: 1, limit: 10 });
+
+      expect(prisma.user.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            role: UserRole.CUSTOMER,
+          }),
+        }),
+      );
+      expect(result.data).toHaveLength(1);
+    });
+  });
+
+  describe('listStaff', () => {
+    it('restricts query to role != CUSTOMER and includes roleName', async () => {
+      const staffRow = {
+        ...fakeUserRow,
+        id: '660e8400-e29b-41d4-a716-446655440001',
+        displayName: 'Nguyễn Văn Staff',
+        role: UserRole.OPS_MANAGER,
+      };
+      prisma.user.findMany.mockResolvedValue([staffRow]);
+      prisma.user.count.mockResolvedValue(1);
+
+      const result = await service.listStaff({ page: 1, limit: 10 });
+
+      expect(prisma.user.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            role: { not: UserRole.CUSTOMER },
+          }),
+        }),
+      );
+      expect(result.data).toHaveLength(1);
+      expect(result.data[0].role).toBe(UserRole.OPS_MANAGER);
+      expect(result.data[0].roleName).toBe('Quản lý Vận hành');
+    });
+  });
 });

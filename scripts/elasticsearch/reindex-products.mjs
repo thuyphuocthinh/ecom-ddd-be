@@ -96,19 +96,19 @@ async function main() {
     process.exit(1);
   }
 
-  // Check / create index
+  // Recreate index to remove any orphan documents from past tests or resets
   const indexExists = await esClient.indices.exists({ index: ELASTICSEARCH_PRODUCT_INDEX });
   if (indexExists) {
-    console.log(`[Reindex] Index '${ELASTICSEARCH_PRODUCT_INDEX}' already exists.`);
-  } else {
-    console.log(`[Reindex] Creating index '${ELASTICSEARCH_PRODUCT_INDEX}' with Vietnamese analyzers...`);
-    await esClient.indices.create({
-      index: ELASTICSEARCH_PRODUCT_INDEX,
-      settings: PRODUCT_INDEX_MAPPING.settings,
-      mappings: PRODUCT_INDEX_MAPPING.mappings,
-    });
-    console.log(`[Reindex] Index '${ELASTICSEARCH_PRODUCT_INDEX}' created successfully.`);
+    console.log(`[Reindex] Deleting existing index '${ELASTICSEARCH_PRODUCT_INDEX}' to prevent orphan documents...`);
+    await esClient.indices.delete({ index: ELASTICSEARCH_PRODUCT_INDEX });
   }
+  console.log(`[Reindex] Creating index '${ELASTICSEARCH_PRODUCT_INDEX}' with Vietnamese analyzers...`);
+  await esClient.indices.create({
+    index: ELASTICSEARCH_PRODUCT_INDEX,
+    settings: PRODUCT_INDEX_MAPPING.settings,
+    mappings: PRODUCT_INDEX_MAPPING.mappings,
+  });
+  console.log(`[Reindex] Index '${ELASTICSEARCH_PRODUCT_INDEX}' created successfully.`);
 
   console.log('[Reindex] Connecting to PostgreSQL...');
   const pool = new pg.Pool({ connectionString: DATABASE_URL });

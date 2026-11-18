@@ -44,6 +44,8 @@ import {
   AdminUserDetailDto,
   AdminUserSummaryDto,
   AdminMeResponseDto,
+  AdminStaffSummaryDto,
+  AdminStaffDetailDto,
 } from '../dtos/admin-user.dto.js';
 
 @ApiTags('Admin - Users')
@@ -75,6 +77,45 @@ export class AdminUserController {
     @CurrentUser() currentUser: ICurrentUser,
   ): Promise<AdminMeResponseDto> {
     return this.queryBus.execute(new GetAdminMeQuery(currentUser.id));
+  }
+
+  @Get('customers')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'List customers only (role = CUSTOMER) with numbered pagination',
+  })
+  @ApiNumberedPageResponse(AdminUserSummaryDto)
+  @RequirePermissions(Permission.USERS_READ)
+  async listCustomers(
+    @Query() query: AdminListUsersQueryDto,
+  ): Promise<NumberedPage<AdminUserSummaryDto>> {
+    return this.adminUserService.listCustomers(query);
+  }
+
+  @Get('staff')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'List internal staff and admin accounts (excluding CUSTOMER)',
+  })
+  @ApiNumberedPageResponse(AdminStaffSummaryDto)
+  @RequirePermissions(Permission.ROLES_READ)
+  async listStaff(
+    @Query() query: AdminListUsersQueryDto,
+  ): Promise<NumberedPage<AdminStaffSummaryDto>> {
+    return this.adminUserService.listStaff(query);
+  }
+
+  @Get('staff/:id')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Get full detail of an internal staff member' })
+  @ApiParam({ name: 'id', description: 'Staff user id' })
+  @ApiResponse({ status: 200, type: AdminStaffDetailDto })
+  @ApiResponse({ status: 404, description: 'Staff member not found' })
+  @RequirePermissions(Permission.ROLES_READ)
+  async getStaffDetail(
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<AdminStaffDetailDto> {
+    return this.adminUserService.getStaffDetail(id);
   }
 
   @Get()

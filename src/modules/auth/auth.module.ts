@@ -51,6 +51,7 @@ import {
   ListRolesHandler,
   GetRoleHandler,
   GetAdminMeHandler,
+  AdminLoginHandler,
   GoogleIdentityService,
   FacebookIdentityService,
   AccountMailer,
@@ -73,6 +74,9 @@ import { GoogleAuthController } from './presentation/controllers/google-auth.con
 import { FacebookAuthController } from './presentation/controllers/facebook-auth.controller.js';
 import { AdminUserController } from './presentation/controllers/admin-user.controller.js';
 import { AdminRoleController } from './presentation/controllers/admin-role.controller.js';
+import { AdminAuthController } from './presentation/controllers/admin-auth.controller.js';
+import { AdminStaffController } from './presentation/controllers/admin-staff.controller.js';
+import { AdminCustomerController } from './presentation/controllers/admin-customer.controller.js';
 import {
   GOOGLE_TOKEN_VERIFIER,
   ROLE_REPOSITORY,
@@ -102,6 +106,7 @@ const CommandHandlers = [
   CreateRoleHandler,
   UpdateRoleHandler,
   DeleteRoleHandler,
+  AdminLoginHandler,
 ];
 
 const QueryHandlers = [
@@ -132,10 +137,13 @@ const QueryHandlers = [
   ],
   controllers: [
     AuthController,
+    AdminAuthController,
     SessionController,
     GoogleAuthController,
     FacebookAuthController,
     AdminUserController,
+    AdminCustomerController,
+    AdminStaffController,
     AdminRoleController,
   ],
   providers: [

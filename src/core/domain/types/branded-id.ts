@@ -26,9 +26,9 @@ export type UserId = Brand<string, 'UserId'>;
 /** Mã định danh biến thể sản phẩm / SKU (chuỗi viết hoa, số và gạch ngang) */
 export type SkuCode = Brand<string, 'SkuCode'>;
 
-// Regex chuẩn kiểm tra UUID (8-4-4-4-12 hex)
+// Regex kiểm tra UUID định dạng chuẩn 8-4-4-4-12 hex (tương thích toàn diện PostgreSQL UUID)
 const UUID_REGEX =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-7][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // Regex chuẩn kiểm tra SkuCode
 const SKU_CODE_REGEX = /^[A-Z0-9_-]{3,100}$/;

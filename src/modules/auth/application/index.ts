@@ -64,3 +64,5 @@ export * from './commands/delete-role.command.js';
 export * from './commands/delete-role.handler.js';
 export * from './queries/get-admin-me.query.js';
 export * from './queries/get-admin-me.handler.js';
+export * from './commands/admin-login.command.js';
+export * from './commands/admin-login.handler.js';

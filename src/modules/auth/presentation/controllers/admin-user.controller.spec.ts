@@ -40,6 +40,9 @@ describe('AdminUserController', () => {
     };
     adminUserService = {
       listUsers: vi.fn(),
+      listCustomers: vi.fn(),
+      listStaff: vi.fn(),
+      getStaffDetail: vi.fn(),
       getUserDetail: vi.fn(),
     };
 
@@ -89,6 +92,44 @@ describe('AdminUserController', () => {
 
       expect(adminUserService.listUsers).toHaveBeenCalledWith(query);
       expect(res).toBe(mockResult);
+    });
+  });
+
+  describe('listCustomers', () => {
+    it('delegates to adminUserService.listCustomers with query', async () => {
+      const mockResult = { data: [], meta: {} };
+      adminUserService.listCustomers.mockResolvedValue(mockResult);
+
+      const query = { page: 1, limit: 10 };
+      const res = await controller.listCustomers(query);
+
+      expect(adminUserService.listCustomers).toHaveBeenCalledWith(query);
+      expect(res).toBe(mockResult);
+    });
+  });
+
+  describe('listStaff', () => {
+    it('delegates to adminUserService.listStaff with query', async () => {
+      const mockResult = { data: [], meta: {} };
+      adminUserService.listStaff.mockResolvedValue(mockResult);
+
+      const query = { page: 1, limit: 10 };
+      const res = await controller.listStaff(query);
+
+      expect(adminUserService.listStaff).toHaveBeenCalledWith(query);
+      expect(res).toBe(mockResult);
+    });
+  });
+
+  describe('getStaffDetail', () => {
+    it('delegates to adminUserService.getStaffDetail with id', async () => {
+      const mockStaff = { id: 'staff_1', name: 'Staff One' };
+      adminUserService.getStaffDetail.mockResolvedValue(mockStaff);
+
+      const res = await controller.getStaffDetail('staff_1');
+
+      expect(adminUserService.getStaffDetail).toHaveBeenCalledWith('staff_1');
+      expect(res).toBe(mockStaff);
     });
   });
 

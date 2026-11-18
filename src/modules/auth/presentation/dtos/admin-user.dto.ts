@@ -15,6 +15,8 @@ import type {
   AdminUserRecentOrder,
   AdminUserSession,
   AdminUserSummary,
+  AdminStaffSummary,
+  AdminStaffDetail,
 } from '../../application/admin-user.types.js';
 
 export class AdminListUsersQueryDto
@@ -238,4 +240,80 @@ export class AdminMeResponseDto {
     type: [String],
   })
   permissions: string[];
+}
+
+export class AdminStaffSummaryDto implements AdminStaffSummary {
+  @ApiProperty()
+  id: string;
+
+  @ApiProperty()
+  name: string;
+
+  @ApiPropertyOptional({ nullable: true, type: String })
+  displayName: string | null;
+
+  @ApiProperty()
+  email: string;
+
+  @ApiProperty()
+  phone: string;
+
+  @ApiProperty({ enum: UserRole })
+  role: UserRole;
+
+  @ApiProperty({ description: 'Tên hiển thị vai trò tiếng Việt' })
+  roleName: string;
+
+  @ApiProperty({ enum: UserStatus })
+  status: UserStatus;
+
+  @ApiProperty({ description: 'ISO 8601 string' })
+  createdAt: string;
+
+  @ApiProperty({ description: 'ISO 8601 string' })
+  updatedAt: string;
+}
+
+export class AdminStaffDetailDto implements AdminStaffDetail {
+  @ApiProperty()
+  id: string;
+
+  @ApiProperty()
+  name: string;
+
+  @ApiPropertyOptional({ nullable: true, type: String })
+  displayName: string | null;
+
+  @ApiPropertyOptional({ nullable: true, type: String })
+  avatarUrl: string | null;
+
+  @ApiProperty()
+  email: string;
+
+  @ApiProperty()
+  phone: string;
+
+  @ApiProperty({ enum: UserRole })
+  role: UserRole;
+
+  @ApiProperty()
+  roleName: string;
+
+  @ApiProperty({ enum: UserStatus })
+  status: UserStatus;
+
+  @ApiProperty({ type: [AdminRoleSummaryDto] })
+  roles: AdminRoleSummaryDto[];
+
+  @ApiProperty({ type: [String] })
+  permissions: string[];
+
+  @ApiProperty({ type: [AdminUserSessionDto] })
+  sessions: AdminUserSessionDto[];
+
+  @ApiProperty()
+  createdAt: string;
+
+  @ApiProperty()
+  updatedAt: string;
 }

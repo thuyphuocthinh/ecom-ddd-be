@@ -71,3 +71,33 @@ export interface AdminUserDetail {
   createdAt: string;
   updatedAt: string;
 }
+
+export interface AdminStaffSummary {
+  id: UserId | string;
+  name: string;
+  displayName: string | null;
+  email: string;
+  phone: string;
+  role: UserRole;
+  roleName: string;
+  status: UserStatus;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminStaffDetail {
+  id: UserId | string;
+  name: string;
+  displayName: string | null;
+  avatarUrl: string | null;
+  email: string;
+  phone: string;
+  role: UserRole;
+  roleName: string;
+  status: UserStatus;
+  roles: Array<{ id: string; code: string; name: string }>;
+  permissions: string[];
+  sessions: AdminUserSession[];
+  createdAt: string;
+  updatedAt: string;
+}
