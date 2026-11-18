@@ -53,6 +53,19 @@ describe('ResponseInterceptor (AC-10)', () => {
     expect(run(Controller.prototype.download, file)).toBe(file);
   });
 
+  it('does not wrap 204 No Content responses', () => {
+    const context = {
+      getHandler: () => Controller.prototype.plain,
+      switchToHttp: () => ({ getResponse: () => ({ statusCode: 204 }) }),
+    } as unknown as ExecutionContext;
+    const next: CallHandler = { handle: () => of(undefined) };
+    let result: unknown = 'initial';
+    new ResponseInterceptor()
+      .intercept(context, next)
+      .subscribe((value) => (result = value));
+    expect(result).toBeUndefined();
+  });
+
   it('still wraps the other routes', () => {
     expect(run(Controller.prototype.plain, { id: 1 })).toEqual({
       statusCode: 200,

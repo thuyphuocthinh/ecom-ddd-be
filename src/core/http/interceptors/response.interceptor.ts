@@ -43,6 +43,12 @@ export class ResponseInterceptor<T> implements NestInterceptor<
 
         const statusCode = context.switchToHttp().getResponse().statusCode;
 
+        // HTTP 204 No Content MUST NOT contain a message body (RFC 7231 / RFC 9110).
+        // Wrapping into JSON violates HTTP standards and causes client parsing errors.
+        if (statusCode === 204) {
+          return result as any;
+        }
+
         if (
           result &&
           typeof result === 'object' &&

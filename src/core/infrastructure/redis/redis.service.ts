@@ -62,7 +62,7 @@ export class RedisService implements OnModuleDestroy {
   }
 
   private deserialize<T>(value: string | null): T | null {
-    if (!value) return null;
+    if (value === null || value === undefined || value === '') return null;
     try {
       return JSON.parse(value) as T;
     } catch {
@@ -120,7 +120,7 @@ export class RedisService implements OnModuleDestroy {
   ): Promise<T> {
     // 1. Check cache
     const cached = await this.get<T>(key);
-    if (cached) return cached;
+    if (cached !== null && cached !== undefined) return cached;
 
     // 2. Singleflight
     if (this.inFlightRequests.has(key)) {
@@ -133,7 +133,7 @@ export class RedisService implements OnModuleDestroy {
     // 3. Perform fetch
     const fetchPromise = fetcher()
       .then(async (data) => {
-        if (data) {
+        if (data !== null && data !== undefined) {
           await this.set(key, data, ttl);
         }
         this.inFlightRequests.delete(key);
@@ -158,7 +158,7 @@ export class RedisService implements OnModuleDestroy {
     if (cachedStr === this.NULLABLE_SENTINEL) return null;
 
     const cached = this.deserialize<T>(cachedStr);
-    if (cached) return cached;
+    if (cached !== null && cached !== undefined) return cached;
 
     if (this.inFlightRequests.has(key)) {
       return this.inFlightRequests.get(key);

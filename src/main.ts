@@ -21,6 +21,10 @@ async function bootstrap() {
   });
   app.useLogger(new AppLogger());
 
+  // Trust reverse proxy (Nginx, AWS ALB, Cloudflare) so Express correctly resolves
+  // client IP (req.ip) and protocol (req.protocol) from X-Forwarded-* headers
+  app.set('trust proxy', 1);
+
   // Compression (fallback when not served behind Nginx or during direct local calls)
   app.use(
     compression({
@@ -84,7 +88,7 @@ async function bootstrap() {
   app.useGlobalFilters(new AllExceptionsFilter(clsService));
   app.useGlobalInterceptors(
     new TimeoutInterceptor(reflector),
-    new LoggingInterceptor(),
+    new LoggingInterceptor(clsService),
     new ResponseInterceptor(),
   );
 
