@@ -25,6 +25,7 @@ import {
   Permission,
   ApiNumberedPageResponse,
   type NumberedPage,
+  SetTimeout,
 } from '@/core/index.js';
 import { AdminInventoryService } from '../../application/services/admin-inventory.service.js';
 import {
@@ -64,6 +65,7 @@ export class AdminInventoryController {
   }
 
   @Get('export-csv')
+  @SetTimeout(60_000)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Export inventory as CSV (UTF-8 BOM)' })
   @ApiResponse({ status: 200, description: 'CSV file download' })

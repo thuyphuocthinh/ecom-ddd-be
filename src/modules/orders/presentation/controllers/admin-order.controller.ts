@@ -25,6 +25,7 @@ import {
   Permission,
   ApiNumberedPageResponse,
   type NumberedPage,
+  SetTimeout,
 } from '@/core/index.js';
 import { AdminOrderService } from '../../application/index.js';
 import {
@@ -80,6 +81,7 @@ export class AdminOrderController {
 
   // Declared BEFORE `:id` to prevent route collision
   @Get('export-csv')
+  @SetTimeout(60_000)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Export orders matching filters as CSV (UTF-8 BOM Streaming)',

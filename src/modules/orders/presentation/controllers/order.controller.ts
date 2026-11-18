@@ -28,6 +28,7 @@ import {
   CurrentUser,
   JwtAuthGuard,
   RateLimit,
+  SkipTimeout,
   buildTTL,
   type ICurrentUser,
   type CursorPage,
@@ -196,6 +197,7 @@ export class OrderController {
   }
 
   @Sse(':id/events')
+  @SkipTimeout()
   @RateLimit(STREAM_LIMIT)
   @ApiOperation({
     summary:

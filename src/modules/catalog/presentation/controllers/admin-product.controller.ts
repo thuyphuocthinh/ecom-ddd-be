@@ -39,6 +39,7 @@ import {
   computeIdempotencyFingerprint,
   CursorPage,
   CursorPageResponseDto,
+  SetTimeout,
 } from '@/core/index.js';
 import { ProductStatus } from '@prisma/client';
 import { CreateProductDto } from '../dtos/create-product.dto.js';
@@ -305,6 +306,7 @@ export class AdminProductController {
   }
 
   @Post('upload-images')
+  @SetTimeout(45_000)
   @HttpCode(HttpStatus.OK)
   @RequirePermissions(Permission.PRODUCTS_UPDATE)
   @ApiOperation({

@@ -30,6 +30,7 @@ import {
   Permission,
   CurrentUser,
   type ICurrentUser,
+  SetTimeout,
 } from '@/core/index.js';
 import { ImportResourceType } from '@prisma/client';
 import {
@@ -59,6 +60,7 @@ export class AdminImportController {
   ) {}
 
   @Post(':resourceType')
+  @SetTimeout(60_000)
   @HttpCode(HttpStatus.ACCEPTED)
   @UseInterceptors(
     FileInterceptor('file', {
@@ -143,6 +145,7 @@ export class AdminImportController {
   }
 
   @Get(':id/errors')
+  @SetTimeout(60_000)
   @ApiOperation({
     summary: 'Tải file CSV báo cáo chi tiết các dòng bị lỗi (Admin Only)',
   })

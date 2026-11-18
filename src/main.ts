@@ -1,4 +1,4 @@
-import { NestFactory } from '@nestjs/core';
+import { NestFactory, Reflector } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module.js';
 import { ValidationPipe } from '@nestjs/common';
@@ -7,6 +7,7 @@ import { AllExceptionsFilter } from './core/http/filters/all-exceptions.filter.j
 import { createValidationExceptionFactory } from './core/index.js';
 import { ResponseInterceptor } from './core/http/interceptors/response.interceptor.js';
 import { LoggingInterceptor } from './core/http/interceptors/logging.interceptor.js';
+import { TimeoutInterceptor } from './core/http/interceptors/timeout.interceptor.js';
 import { AppLogger } from './core/http/logging/app.logger.js';
 
 import helmet from 'helmet';
@@ -53,12 +54,19 @@ async function bootstrap() {
 
   // Graceful Shutdown
   app.enableShutdownHooks();
+  const server = app.getHttpServer();
+  server.on('close', () => {
+    if (typeof server.closeIdleConnections === 'function') {
+      server.closeIdleConnections();
+    }
+  });
 
   // Global Prefix
   app.setGlobalPrefix('api/v1');
 
   // Validation & Filters & Interceptors
   const clsService = app.get(ClsService);
+  const reflector = app.get(Reflector);
 
   // Body size limit — reject oversized payloads before they hit any handler
   // Prevents naive DoS via huge JSON body. 1 MB is generous for an API.
@@ -75,6 +83,7 @@ async function bootstrap() {
   );
   app.useGlobalFilters(new AllExceptionsFilter(clsService));
   app.useGlobalInterceptors(
+    new TimeoutInterceptor(reflector),
     new LoggingInterceptor(),
     new ResponseInterceptor(),
   );

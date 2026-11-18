@@ -33,6 +33,7 @@ import {
   type NumberedPage,
   DomainException,
   BackupErrorCodes,
+  SkipTimeout,
 } from '@/core/index.js';
 import { BackupTriggerType } from '@prisma/client';
 import { TriggerBackupDto } from '../dtos/trigger-backup.dto.js';
@@ -163,6 +164,7 @@ export class AdminBackupController {
   }
 
   @Get(':id/file')
+  @SkipTimeout()
   @RequirePermissions(Permission.BACKUPS_READ)
   @ApiOperation({
     summary: 'Stream file sao lưu nhị phân (.dump) cho lưu trữ cục bộ Local',
