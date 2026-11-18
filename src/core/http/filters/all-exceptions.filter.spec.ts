@@ -4,6 +4,7 @@ import {
   BadRequestException,
   HttpStatus,
   NotFoundException,
+  RequestTimeoutException,
 } from '@nestjs/common';
 import type { ClsService } from 'nestjs-cls';
 import { AllExceptionsFilter } from './all-exceptions.filter.js';
@@ -198,6 +199,45 @@ describe('AllExceptionsFilter', () => {
       const { status: s } = respond(new Error('MulterError'));
 
       expect(s).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
+    });
+  });
+
+  describe('syntax and timeout errors', () => {
+    it('formats SyntaxError from body-parser as 400 Bad Request with MALFORMED_JSON_PAYLOAD', () => {
+      const syntaxError = Object.assign(
+        new SyntaxError('Unexpected token in JSON at position 10'),
+        { body: '{ malformed_json: ' },
+      );
+
+      const { status: s, body } = respond(syntaxError);
+
+      expect(s).toBe(HttpStatus.BAD_REQUEST);
+      expect(body).toMatchObject({
+        type: buildErrorTypeUri('MALFORMED_JSON_PAYLOAD'),
+        title: 'Bad Request',
+        status: HttpStatus.BAD_REQUEST,
+        detail: 'Định dạng payload JSON không hợp lệ',
+        code: 'MALFORMED_JSON_PAYLOAD',
+        statusCode: HttpStatus.BAD_REQUEST,
+      });
+    });
+
+    it('formats RequestTimeoutException as 408 Request Timeout', () => {
+      const timeoutException = new RequestTimeoutException(
+        'Yêu cầu vượt quá thời gian xử lý cho phép (15000ms)',
+      );
+
+      const { status: s, body } = respond(timeoutException);
+
+      expect(s).toBe(HttpStatus.REQUEST_TIMEOUT);
+      expect(body).toMatchObject({
+        type: buildErrorTypeUri('HTTP_408'),
+        title: 'Request Timeout',
+        status: HttpStatus.REQUEST_TIMEOUT,
+        detail: 'Yêu cầu vượt quá thời gian xử lý cho phép (15000ms)',
+        code: 'HTTP_408',
+        statusCode: HttpStatus.REQUEST_TIMEOUT,
+      });
     });
   });
 });

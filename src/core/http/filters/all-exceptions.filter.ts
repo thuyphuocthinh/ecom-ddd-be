@@ -24,6 +24,7 @@ function getHttpStatusTitle(status: number): string {
     [HttpStatus.UNAUTHORIZED]: 'Unauthorized',
     [HttpStatus.FORBIDDEN]: 'Forbidden',
     [HttpStatus.NOT_FOUND]: 'Not Found',
+    [HttpStatus.REQUEST_TIMEOUT]: 'Request Timeout',
     [HttpStatus.CONFLICT]: 'Conflict',
     [HttpStatus.UNPROCESSABLE_ENTITY]: 'Unprocessable Content',
     [HttpStatus.TOO_MANY_REQUESTS]: 'Too Many Requests',
@@ -120,6 +121,10 @@ export class AllExceptionsFilter implements ExceptionFilter {
       invalidParams = [
         { name: 'file', reason: exception.message, code: exception.code },
       ];
+    } else if (exception instanceof SyntaxError && 'body' in exception) {
+      status = HttpStatus.BAD_REQUEST;
+      message = 'Định dạng payload JSON không hợp lệ';
+      code = 'MALFORMED_JSON_PAYLOAD';
     }
 
     // Ghi log lỗi an toàn
