@@ -7,13 +7,16 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { Observable, of, firstValueFrom } from 'rxjs';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 import {
   IDEMPOTENT_KEY,
   IdempotentOptions,
 } from '../decorators/idempotent.decorator.js';
 import { IdempotencyService } from '../../infrastructure/redis/idempotency/idempotency.service.js';
-import { computeIdempotencyFingerprint } from '../../infrastructure/redis/idempotency/idempotency-key.util.js';
+import {
+  computeIdempotencyFingerprint,
+  isValidIdempotencyKey,
+} from '../../infrastructure/redis/idempotency/idempotency-key.util.js';
 import type { ICurrentUser } from '../decorators/current-user.decorator.js';
 
 @Injectable()
@@ -53,6 +56,14 @@ export class IdempotencyInterceptor implements NestInterceptor {
       return next.handle();
     }
 
+    if (!isValidIdempotencyKey(idempotencyKey)) {
+      throw new BadRequestException(
+        'Invalid Idempotency-Key header: must be 8 to 128 characters [A-Za-z0-9_-]',
+      );
+    }
+
+    const response = http.getResponse<Response>();
+
     const fingerprint = computeIdempotencyFingerprint({
       body: request.body,
       params: request.params,
@@ -70,6 +81,9 @@ export class IdempotencyInterceptor implements NestInterceptor {
       fingerprint,
       () => firstValueFrom(next.handle()),
       userScope,
+      () => {
+        response.setHeader?.('Idempotency-Replayed', 'true');
+      },
     );
 
     return of(result);

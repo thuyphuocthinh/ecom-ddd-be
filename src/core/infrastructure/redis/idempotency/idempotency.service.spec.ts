@@ -167,4 +167,28 @@ describe('IdempotencyService', () => {
 
     expect(result).toBe('done');
   });
+
+  it('triggers onReplay callback on retry with completed response', async () => {
+    redisClient.set.mockResolvedValueOnce(null);
+    redisClient.get.mockResolvedValueOnce(
+      JSON.stringify({
+        status: IdempotencyStatus.COMPLETED,
+        fingerprint: 'fp-1',
+        response: { id: 'replayed' },
+      }),
+    );
+    const action = vi.fn();
+    const onReplay = vi.fn();
+
+    const result = await service.execute(
+      'key-1',
+      'fp-1',
+      action,
+      undefined,
+      onReplay,
+    );
+
+    expect(result).toEqual({ id: 'replayed' });
+    expect(onReplay).toHaveBeenCalledOnce();
+  });
 });

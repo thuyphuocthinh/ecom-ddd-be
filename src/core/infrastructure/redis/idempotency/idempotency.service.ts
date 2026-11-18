@@ -31,6 +31,7 @@ export class IdempotencyService {
     requestFingerprint: string,
     action: () => Promise<T>,
     scope?: string,
+    onReplay?: () => void,
   ): Promise<T> {
     if (!idempotencyKey) return action();
 
@@ -40,7 +41,12 @@ export class IdempotencyService {
     const claimed = await this.tryClaimLock(key, requestFingerprint);
     if (!claimed) {
       // 2. Không claim được -> Replay kết quả cũ hoặc báo 409 Conflict
-      return this.handleExistingRequest<T>(key, requestFingerprint);
+      const result = await this.handleExistingRequest<T>(
+        key,
+        requestFingerprint,
+      );
+      onReplay?.();
+      return result;
     }
 
     // 3. Thực thi hành động và lưu kết quả

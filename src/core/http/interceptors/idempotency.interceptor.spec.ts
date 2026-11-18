@@ -137,7 +137,7 @@ describe('IdempotencyInterceptor', () => {
 
     const context = createMockContext({
       decoratorOptions: { scope: 'public:webhook', isolateByUser: false },
-      headers: { 'idempotency-key': 'wh-001' },
+      headers: { 'idempotency-key': 'wh-webhook-001' },
       user: { id: 'usr-999' },
     });
     const next: CallHandler = { handle: () => of({ done: true }) };
@@ -187,12 +187,62 @@ describe('IdempotencyInterceptor', () => {
 
     const context = createMockContext({
       decoratorOptions: { scope: 'test' },
-      headers: { 'idempotency-key': 'valid-key' },
+      headers: { 'idempotency-key': 'valid-key-001' },
     });
     const next: CallHandler = { handle: () => of({}) };
 
     await expect(interceptor.intercept(context, next)).rejects.toThrow(
       'Conflict or validation failure',
     );
+  });
+
+  it('throws BadRequestException when Idempotency-Key format is invalid', async () => {
+    const context = createMockContext({
+      decoratorOptions: { scope: 'test' },
+      headers: { 'idempotency-key': 'short' }, // < 8 characters
+    });
+    const next: CallHandler = { handle: () => of({}) };
+
+    await expect(interceptor.intercept(context, next)).rejects.toThrow(
+      BadRequestException,
+    );
+    expect(idempotencyService.execute).not.toHaveBeenCalled();
+  });
+
+  it('sets Idempotency-Replayed header when request is replayed from cache', async () => {
+    idempotencyService.execute.mockImplementation(
+      async (key, fp, action, scope, onReplay) => {
+        onReplay?.();
+        return { replayedData: true };
+      },
+    );
+
+    const setHeaderSpy = vi.fn();
+    const context = {
+      getHandler: () => () => {},
+      getClass: () => () => {},
+      switchToHttp: () => ({
+        getRequest: () => ({
+          headers: { 'idempotency-key': 'valid-key-001' },
+          body: {},
+          params: {},
+          method: 'POST',
+          path: '/test',
+          route: { path: '/test' },
+        }),
+        getResponse: () => ({
+          setHeader: setHeaderSpy,
+        }),
+      }),
+    } as unknown as ExecutionContext;
+    vi.spyOn(reflector, 'getAllAndOverride').mockReturnValue({ scope: 'test' });
+    const next: CallHandler = { handle: () => of({}) };
+
+    const observable = await interceptor.intercept(context, next);
+    let result: any;
+    observable.subscribe((val) => (result = val));
+
+    expect(result).toEqual({ replayedData: true });
+    expect(setHeaderSpy).toHaveBeenCalledWith('Idempotency-Replayed', 'true');
   });
 });
