@@ -4,3 +4,13 @@ allowBuilds:
   argon2: true
   esbuild: true
   prisma: true
+
+overrides:
+  body-parser: '>=1.20.3'
+  qs: '>=6.14.0'
+  undici: '>=6.24.0'
+  source-map-js: '>=1.2.1'
+  tmp: '>=0.2.3'
+  multer: '>=2.5.0'
+  deepmerge-ts: '>=8.0.0'
+  mysql2: '>=3.22.0'

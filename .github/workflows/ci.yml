@@ -7,6 +7,23 @@ on:
     branches: [ "main" ]
 
 jobs:
+  security-scan:
+    name: Security Vulnerability Scan (Aqua Trivy)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run Trivy vulnerability scanner (Filesystem SCA)
+        uses: aquasecurity/trivy-action@master
+        with:
+          scan-type: 'fs'
+          scan-ref: '.'
+          format: 'table'
+          exit-code: '1'
+          ignore-unfixed: true
+          severity: 'CRITICAL,HIGH'
+
   test:
     runs-on: ubuntu-latest
 
