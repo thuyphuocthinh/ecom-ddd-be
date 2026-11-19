@@ -30,6 +30,28 @@ describe('HashUtil', () => {
     expect(token.length).toBe(32);
   });
 
+  describe('generateRandomPassword', () => {
+    it('generates a password of default 16 characters', () => {
+      const password = HashUtil.generateRandomPassword();
+      expect(password).toHaveLength(16);
+      expect(typeof password).toBe('string');
+    });
+
+    it('generates a password of requested custom length', () => {
+      expect(HashUtil.generateRandomPassword(24)).toHaveLength(24);
+      expect(HashUtil.generateRandomPassword(12)).toHaveLength(12);
+    });
+
+    it('only contains allowed character set', () => {
+      const allowedChars =
+        /^[ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$%^&*]+$/;
+      for (let i = 0; i < 50; i++) {
+        const password = HashUtil.generateRandomPassword(16);
+        expect(password).toMatch(allowedChars);
+      }
+    });
+  });
+
   it('should generate OTP with correct length, digits only', () => {
     for (let i = 0; i < 200; i++) {
       expect(HashUtil.generateOTP(6)).toMatch(/^\d{6}$/);

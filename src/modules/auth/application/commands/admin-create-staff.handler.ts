@@ -49,8 +49,8 @@ export class AdminCreateStaffHandler implements ICommandHandler<
       );
     }
 
-    // 2. Tự động sinh mật khẩu ngẫu nhiên an toàn (16 ký tự)
-    const temporaryPassword = this.generateRandomPassword();
+    // 2. Tự động sinh mật khẩu ngẫu nhiên an toàn (16 ký tự) bằng HashUtil
+    const temporaryPassword = HashUtil.generateRandomPassword(16);
     const passwordHash = await HashUtil.hashPassword(temporaryPassword);
 
     const userId = crypto.randomUUID();
@@ -84,16 +84,5 @@ export class AdminCreateStaffHandler implements ICommandHandler<
 
     const staff = await this.adminUserService.getStaffSummaryById(userId);
     return { staff, temporaryPassword };
-  }
-
-  private generateRandomPassword(): string {
-    const chars =
-      'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$%^&*';
-    const bytes = crypto.randomBytes(16);
-    let pass = '';
-    for (let i = 0; i < 16; i++) {
-      pass += chars[bytes[i] % chars.length];
-    }
-    return pass;
   }
 }

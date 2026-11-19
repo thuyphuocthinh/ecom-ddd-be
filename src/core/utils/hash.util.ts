@@ -58,6 +58,21 @@ export class HashUtil {
     return randomBytes(length).toString('hex');
   }
 
+  /**
+   * Sinh mật khẩu ngẫu nhiên an toàn bằng CSPRNG (mặc định 16 ký tự).
+   * Bao gồm chữ hoa, chữ thường, chữ số và ký tự đặc biệt.
+   */
+  static generateRandomPassword(length = 16): string {
+    const chars =
+      'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$%^&*';
+    const bytes = randomBytes(length);
+    let pass = '';
+    for (let i = 0; i < length; i++) {
+      pass += chars[bytes[i] % chars.length];
+    }
+    return pass;
+  }
+
   /** Keyed hex digest: unlike a plain hash, it can't be brute-forced offline without the key. */
   static hmacSha256(key: string | Buffer, value: string): string {
     return createHmac('sha256', key).update(value).digest('hex');
