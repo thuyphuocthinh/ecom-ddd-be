@@ -66,8 +66,8 @@ describe('GetAdminMeHandler', () => {
       displayName: 'Admin User',
       avatarUrl: 'https://example.com/avatar.png',
       roles: [
-        { id: 'role-1', name: 'Order Manager' },
-        { id: 'role-2', name: 'Catalog Manager' },
+        { id: 'role-1', code: 'ORDER_MANAGER', name: 'Order Manager' },
+        { id: 'role-2', code: 'CATALOG_MANAGER', name: 'Catalog Manager' },
       ],
       // Deduplicated & sorted permissions
       permissions: [
@@ -102,7 +102,9 @@ describe('GetAdminMeHandler', () => {
     const result = await handler.execute(new GetAdminMeQuery('usr-2'));
 
     expect(roleRepo.findByCode).toHaveBeenCalledWith('SUPER_ADMIN');
-    expect(result.roles).toEqual([{ id: 'role-super', name: 'Super Admin' }]);
+    expect(result.roles).toEqual([
+      { id: 'role-super', code: 'SUPER_ADMIN', name: 'Super Admin' },
+    ]);
     expect(result.permissions).toEqual(['system:manage']);
   });
 
