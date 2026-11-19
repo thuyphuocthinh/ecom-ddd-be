@@ -56,3 +56,6 @@ export function orderStatusChangedEvent(
     payload: { orderId: order.id, userId: order.userId, from, to },
   };
 }
+
+export * from './order-shipped.event.js';
+export * from './order-delivered.event.js';

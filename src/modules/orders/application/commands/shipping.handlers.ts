@@ -5,6 +5,8 @@ import {
   type IOrderRepository,
   type Order,
 } from '../../domain/index.js';
+import { OrderShippedEvent } from '../../domain/events/order-shipped.event.js';
+import { OrderDeliveredEvent } from '../../domain/events/order-delivered.event.js';
 import { moveOrder } from '../order-move.js';
 import { DeliverOrderCommand, ShipOrderCommand } from './shipping-commands.js';
 
@@ -18,7 +20,13 @@ export class ShipOrderHandler implements ICommandHandler<
   ) {}
 
   execute({ orderId }: ShipOrderCommand): Promise<Order> {
-    return moveOrder(this.orders, orderId, OrderStatus.SHIPPING);
+    return moveOrder(
+      this.orders,
+      orderId,
+      OrderStatus.SHIPPING,
+      undefined,
+      (order) => new OrderShippedEvent(order.id, order.userId),
+    );
   }
 }
 
@@ -32,6 +40,12 @@ export class DeliverOrderHandler implements ICommandHandler<
   ) {}
 
   execute({ orderId }: DeliverOrderCommand): Promise<Order> {
-    return moveOrder(this.orders, orderId, OrderStatus.DELIVERED);
+    return moveOrder(
+      this.orders,
+      orderId,
+      OrderStatus.DELIVERED,
+      undefined,
+      (order) => new OrderDeliveredEvent(order.id, order.userId),
+    );
   }
 }

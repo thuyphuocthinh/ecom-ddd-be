@@ -312,6 +312,22 @@ export class AdminUserService {
     };
   }
 
+  async getStaffSummaryById(id: string): Promise<AdminStaffSummary> {
+    const detail = await this.getStaffDetail(id);
+    return {
+      id: detail.id,
+      name: detail.name,
+      displayName: detail.displayName,
+      email: detail.email,
+      phone: detail.phone,
+      role: detail.role,
+      roleName: detail.roleName,
+      status: detail.status,
+      createdAt: detail.createdAt,
+      updatedAt: detail.updatedAt,
+    };
+  }
+
   async getUserDetail(id: string): Promise<AdminUserDetail> {
     const userId = toUserId(id);
 

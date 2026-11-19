@@ -313,7 +313,7 @@ export class PrismaOrderRepository implements IOrderRepository {
     orderId: string,
     from: OrderStatus,
     to: OrderStatus,
-    event: OutboxEventDraft,
+    events: OutboxEventDraft | OutboxEventDraft[],
     options: TransitionOptions = {},
   ): Promise<Order | null> {
     const updatedOrder = await this.prisma.$transaction(async (tx) => {
@@ -343,7 +343,10 @@ export class PrismaOrderRepository implements IOrderRepository {
         RETURNING "id"`;
       if (changed.length === 0) return null;
 
-      await this.writeEvent(tx, event);
+      const eventList = Array.isArray(events) ? events : [events];
+      for (const ev of eventList) {
+        await this.writeEvent(tx, ev);
+      }
       const row = await tx.order.findUniqueOrThrow({
         where: { id: orderId },
         include: { items: true },

@@ -66,3 +66,7 @@ export * from './queries/get-admin-me.query.js';
 export * from './queries/get-admin-me.handler.js';
 export * from './commands/admin-login.command.js';
 export * from './commands/admin-login.handler.js';
+export * from './commands/admin-create-staff.command.js';
+export * from './commands/admin-create-staff.handler.js';
+export * from './commands/admin-reset-staff-password.command.js';
+export * from './commands/admin-reset-staff-password.handler.js';

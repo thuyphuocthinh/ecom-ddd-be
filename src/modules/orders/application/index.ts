@@ -26,3 +26,5 @@ export * from './ports/customer-contact.port.js';
 export * from './services/order-email.template.js';
 export * from './services/order-mailer.service.js';
 export * from './listeners/order-created-notification.listener.js';
+export * from './listeners/order-shipped-notification.listener.js';
+export * from './listeners/order-delivered-notification.listener.js';

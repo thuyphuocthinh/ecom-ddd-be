@@ -7,6 +7,8 @@ import {
 } from '@/core/index.js';
 import {
   buildOrderConfirmationEmail,
+  buildOrderShippingEmail,
+  buildOrderDeliveredEmail,
   type OrderItemEmailSnapshot,
 } from './order-email.template.js';
 
@@ -44,6 +46,54 @@ export class OrderMailer {
     await this.dispatcher.dispatch(message);
     this.logger.log(
       `Order confirmation email queued for order #${input.orderId} -> ${input.toEmail}`,
+    );
+  }
+
+  async sendOrderShipping(input: {
+    toEmail: string;
+    recipientName: string;
+    orderId: string;
+    carrier?: string;
+    trackingCode?: string;
+    shippingAddress?: string;
+    total?: number;
+    items?: Array<{ productName: string; quantity: number; lineTotal: number }>;
+  }): Promise<void> {
+    const message = buildOrderShippingEmail({
+      to: input.toEmail,
+      recipientName: input.recipientName,
+      appName: this.app.name,
+      orderId: input.orderId,
+      carrier: input.carrier,
+      trackingCode: input.trackingCode,
+      shippingAddress: input.shippingAddress,
+      total: input.total,
+      items: input.items,
+    });
+
+    await this.dispatcher.dispatch(message);
+    this.logger.log(
+      `Order shipping email queued for order #${input.orderId} -> ${input.toEmail}`,
+    );
+  }
+
+  async sendOrderDelivered(input: {
+    toEmail: string;
+    recipientName: string;
+    orderId: string;
+    total?: number;
+  }): Promise<void> {
+    const message = buildOrderDeliveredEmail({
+      to: input.toEmail,
+      recipientName: input.recipientName,
+      appName: this.app.name,
+      orderId: input.orderId,
+      total: input.total,
+    });
+
+    await this.dispatcher.dispatch(message);
+    this.logger.log(
+      `Order delivered email queued for order #${input.orderId} -> ${input.toEmail}`,
     );
   }
 }

@@ -1,0 +1,86 @@
+name: Production Deployment
+
+on:
+  push:
+    branches: [ "main" ] # Tự động chạy khi merge code vào main
+  workflow_dispatch:      # Hoặc kích hoạt thủ công khi cần bảo trì
+    inputs:
+      maintenance_mode:
+        description: 'Bật chế độ bảo trì trong khi deploy? (Dành cho migration DB lớn)'
+        required: true
+        type: boolean
+        default: false
+
+jobs:
+  build-and-test:
+    name: Build & Test Validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: pnpm/action-setup@v3
+        with:
+          version: 10
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Run Tests
+        run: pnpm test
+      - name: Check TypeScript Build
+        run: pnpm build
+
+  deploy:
+    name: Zero-Downtime Deployment
+    needs: build-and-test
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    steps:
+      - name: Deploy to Server via SSH
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          script: |
+            set -e
+            cd /opt/ecom/backend/ecom-api
+
+            # ==========================================================
+            # KỊCH BẢN 1: BẬT CỜ BẢO TRÌ NẾU ĐƯỢC CHỈ ĐỊNH (MIGRATION LỚN)
+            # ==========================================================
+            if [ "${{ inputs.maintenance_mode }}" = "true" ]; then
+              echo ">>> Kích hoạt chế độ bảo trì: Bật cờ /tmp/maintenance.flag..."
+              docker exec ecom_nginx touch /tmp/maintenance.flag
+            fi
+
+            # ==========================================================
+            # KỊCH BẢN 2: TRIỂN KHAI MÃ NGUỒN MỚI
+            # ==========================================================
+            echo ">>> Kéo code mới nhất..."
+            git pull origin main
+
+            echo ">>> Cài đặt dependencies production..."
+            pnpm install --frozen-lockfile --prod=false
+
+            echo ">>> Áp dụng Prisma Database Migration..."
+            npx prisma migrate deploy
+
+            echo ">>> Build ứng dụng NestJS (Chỉ build 1 lần duy nhất cho 4 instances)..."
+            pnpm build
+
+            echo ">>> Thực hiện Zero-Downtime Rolling Reload với PM2..."
+            pm2 reload ecosystem.config.cjs
+
+            # ==========================================================
+            # KỊCH BẢN 3: TẮT CỜ BẢO TRÌ & HEALTH CHECK
+            # ==========================================================
+            if [ "${{ inputs.maintenance_mode }}" = "true" ]; then
+              echo ">>> Nâng cấp hoàn tất: Tắt cờ bảo trì..."
+              docker exec ecom_nginx rm /tmp/maintenance.flag
+            fi
+
+            echo ">>> Kiểm tra cổng Health Check của Load Balancer..."
+            curl -f http://localhost/health || exit 1
+
+            echo ">>> DEPLOY THÀNH CÔNG VÀ AN TOÀN!"

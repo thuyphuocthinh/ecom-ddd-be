@@ -34,6 +34,8 @@ import {
   CUSTOMER_CONTACT_PORT,
   OrderMailer,
   OrderCreatedNotificationListener,
+  OrderShippedNotificationListener,
+  OrderDeliveredNotificationListener,
 } from './application/index.js';
 import {
   OutboxPublisher,
@@ -96,6 +98,8 @@ const QueryHandlers = [
     { provide: CUSTOMER_CONTACT_PORT, useClass: UsersContactAdapter },
     OrderMailer,
     OrderCreatedNotificationListener,
+    OrderShippedNotificationListener,
+    OrderDeliveredNotificationListener,
     OrderStatusFeedListener,
     OrderStatusStreamService,
     OutboxPublisher,

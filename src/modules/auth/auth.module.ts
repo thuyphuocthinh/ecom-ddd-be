@@ -52,6 +52,8 @@ import {
   GetRoleHandler,
   GetAdminMeHandler,
   AdminLoginHandler,
+  AdminCreateStaffHandler,
+  AdminResetStaffPasswordHandler,
   GoogleIdentityService,
   FacebookIdentityService,
   AccountMailer,
@@ -107,6 +109,8 @@ const CommandHandlers = [
   UpdateRoleHandler,
   DeleteRoleHandler,
   AdminLoginHandler,
+  AdminCreateStaffHandler,
+  AdminResetStaffPasswordHandler,
 ];
 
 const QueryHandlers = [

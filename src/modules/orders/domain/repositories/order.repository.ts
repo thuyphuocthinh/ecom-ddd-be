@@ -69,7 +69,7 @@ export interface IOrderRepository {
     orderId: string,
     from: OrderStatus,
     to: OrderStatus,
-    event: OutboxEventDraft,
+    events: OutboxEventDraft | OutboxEventDraft[],
     options?: TransitionOptions,
   ): Promise<Order | null>;
 

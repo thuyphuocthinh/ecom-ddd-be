@@ -32,6 +32,8 @@ import {
   type NumberedPage,
 } from '@/core/index.js';
 import {
+  AdminCreateStaffCommand,
+  AdminResetStaffPasswordCommand,
   ReinstateUserCommand,
   SuspendUserCommand,
   UpdateUserRoleCommand,
@@ -43,6 +45,12 @@ import {
   AdminStaffSummaryDto,
   AdminStaffDetailDto,
 } from '../dtos/admin-user.dto.js';
+import {
+  AdminCreateStaffDto,
+  AdminCreateStaffResponseDto,
+  AdminResetStaffPasswordDto,
+  AdminResetStaffPasswordResponseDto,
+} from '../dtos/admin-staff.dto.js';
 
 @ApiTags('Admin - Staff')
 @ApiBearerAuth()
@@ -121,5 +129,47 @@ export class AdminStaffController {
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<void> {
     await this.commandBus.execute(new ReinstateUserCommand(id, admin.id));
+  }
+
+  @Post()
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({
+    summary: 'Tạo tài khoản nhân viên mới (Hệ thống tự sinh mật khẩu tạm)',
+  })
+  @ApiResponse({ status: 201, type: AdminCreateStaffResponseDto })
+  @RequirePermissions(Permission.USERS_ASSIGN_ROLE)
+  async createStaff(
+    @Body() body: AdminCreateStaffDto,
+    @CurrentUser() admin: ICurrentUser,
+  ): Promise<AdminCreateStaffResponseDto> {
+    const result = await this.commandBus.execute(
+      new AdminCreateStaffCommand(
+        body.email,
+        body.displayName,
+        body.role,
+        admin.id,
+      ),
+    );
+    return result;
+  }
+
+  @Post(':id/reset-password')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      'Admin đặt lại mật khẩu cho nhân viên (Revoke toàn bộ phiên đăng nhập)',
+  })
+  @ApiParam({ name: 'id', description: 'Staff user id' })
+  @ApiResponse({ status: 200, type: AdminResetStaffPasswordResponseDto })
+  @RequirePermissions(Permission.USERS_ASSIGN_ROLE)
+  async resetPassword(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: AdminResetStaffPasswordDto,
+    @CurrentUser() admin: ICurrentUser,
+  ): Promise<AdminResetStaffPasswordResponseDto> {
+    await this.commandBus.execute(
+      new AdminResetStaffPasswordCommand(id, body.newPassword, admin.id),
+    );
+    return { message: 'Đặt lại mật khẩu nhân viên thành công' };
   }
 }

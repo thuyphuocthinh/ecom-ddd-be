@@ -17,3 +17,4 @@ export * from './facebook-token.dto.js';
 export * from './facebook-login-response.dto.js';
 export * from './admin-user.dto.js';
 export * from './admin-auth.dto.js';
+export * from './admin-staff.dto.js';

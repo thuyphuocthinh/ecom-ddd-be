@@ -1,6 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import {
   buildOrderConfirmationEmail,
+  buildOrderShippingEmail,
+  renderOrderShippedEmail,
+  buildOrderDeliveredEmail,
+  renderOrderDeliveredEmail,
   formatVnd,
 } from './order-email.template.js';
 
@@ -56,5 +60,43 @@ describe('order-email.template', () => {
 
     expect(email.text).toContain('Thanh toán khi nhận hàng (COD)');
     expect(email.text).not.toContain('giữ kho trong 15 phút');
+  });
+
+  describe('shipping and delivered email templates', () => {
+    it('buildOrderShippingEmail and renderOrderShippedEmail format correct subject and content', () => {
+      const email = buildOrderShippingEmail({
+        to: 'shipping@example.com',
+        recipientName: 'Lê Văn A',
+        appName: 'Ecom Store',
+        orderId: 'c1d2e3f4-1234-5678-90ab-cdef12345678',
+        shippingAddress: '123 Đường Láng, Hà Nội',
+        carrier: 'Giao Hàng Tiết Kiệm',
+        trackingCode: 'GHTK12345',
+        total: 500000,
+        items: [{ productName: 'Áo Thun', quantity: 1, lineTotal: 500000 }],
+      });
+
+      expect(email.to).toBe('shipping@example.com');
+      expect(email.subject).toContain('đang trên đường giao đến bạn');
+      expect(email.html).toContain('Lê Văn A');
+      expect(email.html).toContain('Giao Hàng Tiết Kiệm');
+      expect(email.html).toContain('GHTK12345');
+      expect(email.text).toContain('GHTK12345');
+    });
+
+    it('buildOrderDeliveredEmail and renderOrderDeliveredEmail format delivered success message', () => {
+      const email = buildOrderDeliveredEmail({
+        to: 'delivered@example.com',
+        recipientName: 'Phạm Thị C',
+        appName: 'Ecom Store',
+        orderId: 'e1f2a3b4-1234-5678-90ab-cdef12345678',
+        total: 750000,
+      });
+
+      expect(email.to).toBe('delivered@example.com');
+      expect(email.subject).toContain('đã được giao thành công');
+      expect(email.html).toContain('Phạm Thị C');
+      expect(email.text).toContain('Giao Hàng Thành Công');
+    });
   });
 });

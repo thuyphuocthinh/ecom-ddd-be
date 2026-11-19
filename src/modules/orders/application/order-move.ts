@@ -6,6 +6,7 @@ import {
   type IOrderRepository,
   type Order,
   type TransitionOptions,
+  type OutboxEventDraft,
 } from '../domain/index.js';
 
 /**
@@ -20,17 +21,27 @@ export async function moveOrder(
   orderId: string,
   to: OrderStatus,
   options?: TransitionOptions,
+  domainEventFactory?: (order: Order) => OutboxEventDraft,
 ): Promise<Order> {
   const order = await orders.findById(orderId);
   if (!order) throw new OrderDomainException(OrderErrorCodes.NOT_FOUND);
   if (!order.canMoveTo(to)) {
     throw new OrderDomainException(OrderErrorCodes.INVALID_STATE_TRANSITION);
   }
+
+  // Luôn phát status_changed cho SSE feed; nếu handler có truyền domain event đặc thù thì phát kèm
+  const events: OutboxEventDraft[] = [
+    orderStatusChangedEvent(order, order.status, to),
+  ];
+  if (domainEventFactory) {
+    events.push(domainEventFactory(order));
+  }
+
   const moved = await orders.transition(
     orderId,
     order.status,
     to,
-    orderStatusChangedEvent(order, order.status, to),
+    events,
     options,
   );
   if (!moved) {
