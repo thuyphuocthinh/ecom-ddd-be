@@ -18,11 +18,13 @@ import {
   AdminAuthResponseDto,
   RefreshTokenDto,
   LogoutDto,
+  ChangePasswordDto,
 } from '../dtos/index.js';
 import {
   AdminLoginCommand,
   RefreshTokenCommand,
   LogoutCommand,
+  ChangePasswordCommand,
 } from '../../application/index.js';
 import {
   JwtAuthGuard,
@@ -90,5 +92,35 @@ export class AdminAuthController {
     @Body() _dto: LogoutDto,
   ): Promise<void> {
     await this.commandBus.execute(new LogoutCommand(user.sid, user.id));
+  }
+
+  @Post('change-password')
+  @UseGuards(JwtAuthGuard)
+  @RateLimit({ limit: 5, window: buildTTL('MINUTE', 15), key: 'user' })
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Change password for logged-in admin / staff account',
+    description:
+      'Requires current password. Automatically revokes sessions on other devices while preserving current session.',
+  })
+  @ApiResponse({ status: HttpStatus.NO_CONTENT })
+  @ApiResponse({
+    status: HttpStatus.BAD_REQUEST,
+    description:
+      'Mật khẩu hiện tại không đúng hoặc mật khẩu mới quá yếu / trùng mật khẩu cũ',
+  })
+  async changePassword(
+    @CurrentUser() user: ICurrentUser,
+    @Body() dto: ChangePasswordDto,
+  ): Promise<void> {
+    await this.commandBus.execute(
+      new ChangePasswordCommand(
+        user.id,
+        user.sid,
+        dto.currentPassword,
+        dto.newPassword,
+      ),
+    );
   }
 }

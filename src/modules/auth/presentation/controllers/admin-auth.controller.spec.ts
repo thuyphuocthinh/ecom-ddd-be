@@ -1,11 +1,16 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { CommandBus } from '@nestjs/cqrs';
 import { AdminAuthController } from './admin-auth.controller.js';
-import { AdminLoginDto, RefreshTokenDto } from '../dtos/index.js';
+import {
+  AdminLoginDto,
+  RefreshTokenDto,
+  ChangePasswordDto,
+} from '../dtos/index.js';
 import {
   AdminLoginCommand,
   RefreshTokenCommand,
   LogoutCommand,
+  ChangePasswordCommand,
 } from '../../application/index.js';
 import type { IClientInfo, ICurrentUser } from '@/core/index.js';
 
@@ -77,5 +82,24 @@ describe('AdminAuthController', () => {
     await controller.logout(currentUser, {});
 
     expect(commandBus.execute).toHaveBeenCalledWith(expect.any(LogoutCommand));
+  });
+
+  it('dispatches ChangePasswordCommand on POST /admin/auth/change-password', async () => {
+    const dto: ChangePasswordDto = {
+      currentPassword: 'old-password-123',
+      newPassword: 'new-password-456@XYZ',
+    };
+    commandBus.execute.mockResolvedValue(undefined);
+
+    await controller.changePassword(currentUser, dto);
+
+    expect(commandBus.execute).toHaveBeenCalledWith(
+      new ChangePasswordCommand(
+        currentUser.id,
+        currentUser.sid,
+        dto.currentPassword,
+        dto.newPassword,
+      ),
+    );
   });
 });
