@@ -1,10 +1,13 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsEnum,
+  IsInt,
   IsOptional,
   IsString,
   Matches,
+  Max,
   MaxLength,
+  Min,
 } from 'class-validator';
 import { NumberedPaginationQueryDto } from '@/core/index.js';
 import { OrderStatus, PaymentMethod } from '../../domain/index.js';
@@ -176,6 +179,12 @@ export class AdminOrderDetailDto implements AdminOrderDetail {
   @ApiProperty({ description: 'Discount amount as number' })
   discountAmount: number;
 
+  @ApiPropertyOptional({
+    description: 'Shipping fee as number',
+    example: 35000,
+  })
+  shippingFee?: number;
+
   @ApiPropertyOptional({ nullable: true, type: String })
   voucherCode: string | null;
 
@@ -188,6 +197,9 @@ export class AdminOrderDetailDto implements AdminOrderDetail {
   @ApiProperty({ type: ShippingAddressResponseDto })
   shippingAddress: ShippingAddressResponseDto;
 
+  @ApiPropertyOptional({ description: 'Shipment info from carrier' })
+  shipment?: any;
+
   @ApiPropertyOptional({ nullable: true, type: Date })
   expiresAt: Date | null;
 
@@ -199,4 +211,41 @@ export class AdminOrderDetailDto implements AdminOrderDetail {
 
   @ApiProperty()
   updatedAt: Date;
+}
+
+export class AdminShipOrderDto {
+  @ApiPropertyOptional({ description: 'Weight in grams', example: 500 })
+  @IsOptional()
+  @IsInt()
+  @Min(50)
+  @Max(50000)
+  weightInGrams?: number;
+
+  @ApiPropertyOptional({ description: 'Length in cm', example: 20 })
+  @IsOptional()
+  @IsInt()
+  length?: number;
+
+  @ApiPropertyOptional({ description: 'Width in cm', example: 15 })
+  @IsOptional()
+  @IsInt()
+  width?: number;
+
+  @ApiPropertyOptional({ description: 'Height in cm', example: 10 })
+  @IsOptional()
+  @IsInt()
+  height?: number;
+
+  @ApiPropertyOptional({ description: 'Note for delivery' })
+  @IsOptional()
+  @IsString()
+  note?: string;
+
+  @ApiPropertyOptional({
+    enum: ['CHOXEMHANGKHONGTHU', 'CHOTHUBANG', 'KHONGCHOXEMHANG'],
+    description: 'Inspection policy',
+  })
+  @IsOptional()
+  @IsEnum(['CHOXEMHANGKHONGTHU', 'CHOTHUBANG', 'KHONGCHOXEMHANG'])
+  requiredNote?: 'CHOXEMHANGKHONGTHU' | 'CHOTHUBANG' | 'KHONGCHOXEMHANG';
 }

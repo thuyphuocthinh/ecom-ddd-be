@@ -197,9 +197,34 @@ describe('Order.create with a voucher (AC-24)', () => {
       discountAmount: 0,
       voucherReturnPending: false,
       total: 8179000.5,
+      shippingFee: 0,
     });
     expect(order.subtotal).toBe(order.total);
   });
+
+  it('adds shipping fee to total correctly', () => {
+    const order = make({ shippingFee: 30_000 });
+
+    expect(order.shippingFee).toBe(30_000);
+    expect(order.subtotal).toBe(8179000.5);
+    expect(order.total).toBe(8209000.5);
+  });
+
+  it('calculates total with both voucher discount and shipping fee', () => {
+    const order = make({ voucher: voucher(50_000), shippingFee: 25_000 });
+
+    expect(order.subtotal).toBe(8179000.5);
+    expect(order.discountAmount).toBe(50_000);
+    expect(order.shippingFee).toBe(25_000);
+    expect(order.total).toBe(8154000.5); // 8179000.5 - 50000 + 25000
+  });
+
+  it.each([[-1], [-1000], [Number.NaN], [Number.POSITIVE_INFINITY]])(
+    'refuses negative or invalid shipping fee %s (ORD-000)',
+    (fee) => {
+      expect(failure(() => make({ shippingFee: fee })).code).toBe('ORD-000');
+    },
+  );
 
   it.each([[0], [-1], [Number.NaN], [Number.POSITIVE_INFINITY]])(
     'refuses a voucher that takes %s off (ORD-000)',
@@ -252,8 +277,28 @@ describe('Order.create with a voucher (AC-24)', () => {
       voucherCode: null,
       discountAmount: 0,
       voucherReturnPending: false,
+      shippingFee: 0,
     });
     expect(old.subtotal).toBe(100);
+
+    const withFee = Order.restore({
+      id: 'o2',
+      userId: 'u',
+      idempotencyKey: 'k2',
+      paymentMethod: PaymentMethod.ONLINE,
+      status: OrderStatus.PENDING,
+      version: 1,
+      stockReturnPending: false,
+      total: 130,
+      shippingFee: 30,
+      shippingAddress: ADDRESS,
+      items: [],
+      expiresAt: new Date(),
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    expect(withFee.shippingFee).toBe(30);
+    expect(withFee.subtotal).toBe(100);
   });
 
   it('order.created tells what the voucher took off, and still nothing personal', () => {

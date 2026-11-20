@@ -79,6 +79,45 @@ describe('HashUtil', () => {
     expect(HashUtil.hmacSha256('key-a', 'value')).not.toBe(
       HashUtil.hmacSha256('key-b', 'value'),
     );
+    // Buffer input and base64url encoding
+    const b64url = HashUtil.hmacSha256(
+      'secret',
+      Buffer.from('payload'),
+      'base64url',
+    );
+    expect(typeof b64url).toBe('string');
+    expect(b64url).not.toContain('+');
+    expect(b64url).not.toContain('/');
+  });
+
+  describe('timingSafeEqual', () => {
+    it('returns true when two strings match identically', () => {
+      expect(
+        HashUtil.timingSafeEqual('my-secret-token', 'my-secret-token'),
+      ).toBe(true);
+    });
+
+    it('returns false when string lengths or contents differ', () => {
+      expect(HashUtil.timingSafeEqual('short', 'longer-string')).toBe(false);
+      expect(HashUtil.timingSafeEqual('token-a', 'token-b')).toBe(false);
+    });
+
+    it('supports Buffer comparison in constant time', () => {
+      const bufA = Buffer.from('test-signature');
+      const bufB = Buffer.from('test-signature');
+      const bufC = Buffer.from('diff-signature');
+      expect(HashUtil.timingSafeEqual(bufA, bufB)).toBe(true);
+      expect(HashUtil.timingSafeEqual(bufA, bufC)).toBe(false);
+    });
+
+    it('returns false safely for invalid non-string non-buffer inputs', () => {
+      // @ts-expect-error test invalid inputs
+      expect(HashUtil.timingSafeEqual(null, 'test')).toBe(false);
+      // @ts-expect-error test invalid inputs
+      expect(HashUtil.timingSafeEqual('test', undefined)).toBe(false);
+      // @ts-expect-error test invalid inputs
+      expect(HashUtil.timingSafeEqual(12345, 12345)).toBe(false);
+    });
   });
 
   describe('md5', () => {

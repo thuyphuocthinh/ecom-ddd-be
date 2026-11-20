@@ -6,6 +6,7 @@ import { CartModule } from '../cart/cart.module.js';
 import { InventoryModule } from '../inventory/inventory.module.js';
 import { UsersModule } from '../users/users.module.js';
 import { VouchersModule } from '../vouchers/vouchers.module.js';
+import { ShippingModule } from '../shipping/shipping.module.js';
 import {
   CancelOrderHandler,
   ConfirmOrderHandler,
@@ -89,6 +90,7 @@ const QueryHandlers = [
     InventoryModule, // the stock commands, through the command bus
     UsersModule, // the address query, through the query bus
     VouchersModule, // check and take a voucher use, give it back, through the buses
+    ShippingModule,
   ],
   controllers: [OrderController, AdminOrderController],
   providers: [

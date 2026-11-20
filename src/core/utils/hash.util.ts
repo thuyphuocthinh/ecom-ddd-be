@@ -1,5 +1,11 @@
 import * as argon2 from 'argon2';
-import { createHash, createHmac, randomBytes, randomInt } from 'crypto';
+import {
+  createHash,
+  createHmac,
+  randomBytes,
+  randomInt,
+  timingSafeEqual,
+} from 'node:crypto';
 
 export class HashUtil {
   /** Deterministic hex digest for high-entropy values (tokens), where a slow password hash isn't needed. */
@@ -73,9 +79,32 @@ export class HashUtil {
     return pass;
   }
 
-  /** Keyed hex digest: unlike a plain hash, it can't be brute-forced offline without the key. */
-  static hmacSha256(key: string | Buffer, value: string): string {
-    return createHmac('sha256', key).update(value).digest('hex');
+  /** Keyed digest: unlike a plain hash, it can't be brute-forced offline without the key. */
+  static hmacSha256(
+    key: string | Buffer,
+    value: string | Buffer,
+    encoding: 'hex' | 'base64' | 'base64url' = 'hex',
+  ): string {
+    return createHmac('sha256', key).update(value).digest(encoding);
+  }
+
+  /**
+   * So sánh an toàn hai chuỗi hoặc Buffers trong thời gian hằng số (constant time)
+   * nhằm chống lại hình thức tấn công Timing Attack khi kiểm tra chữ ký số, OTP hoặc Token.
+   */
+  static timingSafeEqual(
+    expected: string | Buffer,
+    actual: string | Buffer,
+  ): boolean {
+    if (typeof expected !== 'string' && !Buffer.isBuffer(expected))
+      return false;
+    if (typeof actual !== 'string' && !Buffer.isBuffer(actual)) return false;
+    const bufExpected =
+      typeof expected === 'string' ? Buffer.from(expected, 'utf8') : expected;
+    const bufActual =
+      typeof actual === 'string' ? Buffer.from(actual, 'utf8') : actual;
+    if (bufExpected.length !== bufActual.length) return false;
+    return timingSafeEqual(bufExpected, bufActual);
   }
 
   /**

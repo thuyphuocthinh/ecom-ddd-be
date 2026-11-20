@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { HashUtil } from '@/core/index.js';
 
 /**
  * Turns an object into the text PayOS signs: the keys in alphabetical order, as `key1=value1&key2=value2`.
@@ -22,18 +22,22 @@ function textOf(value: unknown): string {
 
 /** The HMAC-SHA256 of `data` with `secretKey`, as hex. */
 export function computeHmacSha256(data: string, secretKey: string): string {
-  return createHmac('sha256', secretKey).update(data, 'utf8').digest('hex');
+  return HashUtil.hmacSha256(secretKey, data);
 }
 
 /** Compares two strings in constant time, so the time taken does not tell how much of a signature was right. */
 export function verifyTimingSafe(expected: string, actual: string): boolean {
-  if (typeof expected !== 'string' || typeof actual !== 'string') {
-    return false;
-  }
-  const expectedBuf = Buffer.from(expected, 'utf8');
-  const actualBuf = Buffer.from(actual, 'utf8');
-  if (expectedBuf.length !== actualBuf.length) {
-    return false;
-  }
-  return timingSafeEqual(expectedBuf, actualBuf);
+  return HashUtil.timingSafeEqual(expected, actual);
+}
+
+// PayOS gives the time of a transaction as Vietnam time ("2026-10-20 18:25:00"), without a zone
+export const PAYOS_LOCAL_TIME = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/;
+
+/** The time PayOS wrote (Vietnam time without a zone, or a full ISO time), or null when it is not one. */
+export function parsePayosTime(value: unknown): Date | null {
+  if (typeof value !== 'string') return null;
+  const parsed = new Date(
+    PAYOS_LOCAL_TIME.test(value) ? `${value.replace(' ', 'T')}+07:00` : value,
+  );
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
 }

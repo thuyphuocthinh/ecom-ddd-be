@@ -3,6 +3,7 @@ import {
   computeHmacSha256,
   sortObjToQueryStr,
   verifyTimingSafe,
+  parsePayosTime,
 } from './payos-crypto.util.js';
 
 describe('payos-crypto.util', () => {
@@ -84,6 +85,31 @@ describe('payos-crypto.util', () => {
       expect(verifyTimingSafe(null, 'abc')).toBe(false);
       // @ts-expect-error test invalid inputs
       expect(verifyTimingSafe('abc', undefined)).toBe(false);
+    });
+  });
+
+  describe('parsePayosTime', () => {
+    it('returns null for non-string or empty inputs', () => {
+      expect(parsePayosTime(null)).toBeNull();
+      expect(parsePayosTime(undefined)).toBeNull();
+      expect(parsePayosTime(123456789)).toBeNull();
+      expect(parsePayosTime('')).toBeNull();
+    });
+
+    it('returns null for invalid date strings', () => {
+      expect(parsePayosTime('not-a-date')).toBeNull();
+    });
+
+    it('parses PayOS local Vietnam time with +07:00 zone', () => {
+      const date = parsePayosTime('2026-10-20 18:25:00');
+      expect(date).toBeInstanceOf(Date);
+      expect(date?.toISOString()).toBe('2026-10-20T11:25:00.000Z');
+    });
+
+    it('parses full ISO date string accurately', () => {
+      const date = parsePayosTime('2026-10-20T12:00:00.000Z');
+      expect(date).toBeInstanceOf(Date);
+      expect(date?.toISOString()).toBe('2026-10-20T12:00:00.000Z');
     });
   });
 });

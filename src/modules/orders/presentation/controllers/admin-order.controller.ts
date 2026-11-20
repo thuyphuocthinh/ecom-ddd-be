@@ -34,6 +34,7 @@ import {
   AdminListOrdersQueryDto,
   AdminOrderDetailDto,
   AdminOrderSummaryDto,
+  AdminShipOrderDto,
 } from '../dtos/admin-order.dto.js';
 
 /**
@@ -156,8 +157,13 @@ export class AdminOrderController {
   @ApiResponse({ status: 404, description: 'No such order (ORD-002)' })
   @ApiResponse({ status: 409, description: 'Not CONFIRMED (ORD-006)' })
   @RequirePermissions(Permission.ORDERS_UPDATE_STATUS)
-  async ship(@Param('id') id: string): Promise<AdminOrderDetailDto> {
-    return this.adminOrderService.shipOrder(id);
+  async ship(
+    @Param('id') id: string,
+    @Body() body?: AdminShipOrderDto,
+  ): Promise<AdminOrderDetailDto> {
+    return body !== undefined
+      ? this.adminOrderService.shipOrder(id, body)
+      : this.adminOrderService.shipOrder(id);
   }
 
   @Post(':id/deliver')

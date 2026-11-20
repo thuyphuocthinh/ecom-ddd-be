@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from 'crypto';
+import { HashUtil } from '@/core/index.js';
 import { InvalidWebhookSignature } from '../ports/payment-gateway.port.js';
 
 /**
@@ -60,17 +60,14 @@ export function verifyWebhookSignature(
   } catch {
     received = Buffer.alloc(0);
   }
-  // timingSafeEqual needs equal lengths; a wrong length is wrong without comparing anything secret
-  if (
-    received.length !== expected.length ||
-    !timingSafeEqual(received, expected)
-  ) {
+  if (!HashUtil.timingSafeEqual(received, expected)) {
     throw new InvalidWebhookSignature('the signature does not match');
   }
 }
 
 function macOf(secret: string, t: number, rawBody: Buffer): string {
-  return createHmac('sha256', secret)
-    .update(Buffer.concat([Buffer.from(`${t}.`), rawBody]))
-    .digest('hex');
+  return HashUtil.hmacSha256(
+    secret,
+    Buffer.concat([Buffer.from(`${t}.`), rawBody]),
+  );
 }

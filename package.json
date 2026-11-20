@@ -23,6 +23,7 @@
     "postinstall": "prisma skills sync || exit 0",
     "seed:admin": "node scripts/seed-admin.mjs",
     "seed:es": "node scripts/elasticsearch/reindex-products.mjs",
+    "sync:ghn": "node scripts/sync-ghn-locations.mjs",
     "prepare": "husky"
   },
   "dependencies": {

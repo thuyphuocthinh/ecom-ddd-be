@@ -84,6 +84,7 @@ export class Order {
     /** Cancelled after its stock was taken out of the warehouse, and the stock is not back yet. */
     public readonly stockReturnPending: boolean,
     public readonly total: number,
+    public readonly shippingFee: number = 0,
     public readonly shippingAddress: ShippingAddress,
     public readonly items: readonly OrderItem[],
     /** Online: when the time to pay runs out (the stock hold expires then too). */
@@ -113,6 +114,7 @@ export class Order {
     items: ReadonlyArray<NewOrderItem>;
     expiresAt: Date;
     voucher?: OrderVoucher;
+    shippingFee?: number;
     now?: Date;
   }): Order {
     if (!isValidIdempotencyKey(params.idempotencyKey)) {
@@ -162,7 +164,12 @@ export class Order {
     const subtotal = computeTotal(items);
     if (subtotal > MAX_ORDER_TOTAL) refuse('The total is too large');
 
-    // The total is what the customer pays: the goods minus the voucher's discount
+    const shippingFee = params.shippingFee ?? 0;
+    if (!Number.isFinite(shippingFee) || shippingFee < 0) {
+      refuse('Shipping fee cannot be negative');
+    }
+
+    // The total is what the customer pays: the goods minus the voucher's discount plus shipping fee
     const voucher = params.voucher;
     let total = subtotal;
     if (voucher) {
@@ -177,6 +184,7 @@ export class Order {
       }
       total = fromCents(toCents(subtotal) - toCents(voucher.discountAmount));
     }
+    total = fromCents(toCents(total) + toCents(shippingFee));
 
     const now = params.now ?? new Date();
     return new Order(
@@ -188,6 +196,7 @@ export class Order {
       1,
       false,
       total,
+      shippingFee,
       params.shippingAddress,
       items,
       params.expiresAt,
@@ -211,6 +220,7 @@ export class Order {
     version: number;
     stockReturnPending: boolean;
     total: number;
+    shippingFee?: number;
     shippingAddress: ShippingAddress;
     items: OrderItem[];
     expiresAt: Date;
@@ -231,6 +241,7 @@ export class Order {
       data.version,
       data.stockReturnPending,
       data.total,
+      data.shippingFee ?? 0,
       data.shippingAddress,
       data.items,
       data.expiresAt,
@@ -255,7 +266,11 @@ export class Order {
 
   /** The goods before any voucher: what `total` is when no voucher was used. */
   get subtotal(): number {
-    return fromCents(toCents(this.total) + toCents(this.discountAmount));
+    return fromCents(
+      toCents(this.total) +
+        toCents(this.discountAmount) -
+        toCents(this.shippingFee),
+    );
   }
 
   get itemCount(): number {

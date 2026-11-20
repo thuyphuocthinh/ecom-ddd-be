@@ -4,7 +4,7 @@ import {
   ICommandHandler,
   QueryBus,
 } from '@nestjs/cqrs';
-import { Inject, Logger } from '@nestjs/common';
+import { Inject, Logger, Optional } from '@nestjs/common';
 import {
   DomainException,
   InventoryErrorCodes,
@@ -27,6 +27,7 @@ import {
   type RedeemVoucherResult,
 } from '../../../vouchers/application/index.js';
 import type { AddressSnapshot } from '../../../users/domain/index.js';
+import { ShippingService } from '../../../shipping/application/services/shipping.service.js';
 import {
   Order,
   OrderAlreadyExistsError,
@@ -91,6 +92,7 @@ export class PlaceOrderHandler implements ICommandHandler<
     private readonly lock: LockService,
     private readonly commandBus: CommandBus,
     private readonly queryBus: QueryBus,
+    @Optional() private readonly shippingService?: ShippingService,
   ) {}
 
   async execute(command: PlaceOrderCommand): Promise<PlaceOrderResult> {
@@ -177,6 +179,23 @@ export class PlaceOrderHandler implements ICommandHandler<
       ? await this.redeem(orderId, userId, code, subtotal)
       : undefined;
 
+    // 3c. Ước tính cước vận chuyển GHN cho đơn hàng
+    let shippingFee = 0;
+    if (this.shippingService) {
+      try {
+        const feeRes = await this.shippingService.estimateFeeForUser({
+          userId,
+          addressId,
+          wardCode: address.wardCode,
+        });
+        shippingFee = feeRes.shippingFee;
+      } catch (err: any) {
+        this.logger.warn(
+          `Không thể lấy cước GHN khi tạo đơn: ${err.message}. Tạm tính 0.`,
+        );
+      }
+    }
+
     // 4. Save the order
     let order: Order;
     try {
@@ -191,6 +210,7 @@ export class PlaceOrderHandler implements ICommandHandler<
         items,
         expiresAt: hold.expiresAt,
         voucher,
+        shippingFee,
       });
       await this.orders.create(order, orderCreatedEvent(order));
     } catch (error) {

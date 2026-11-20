@@ -158,6 +158,22 @@ describe('the voucher in the detail of an order (AC-24)', () => {
       discountAmount: 0,
       voucherCode: null,
       total: 1000,
+      shippingFee: 0,
+    });
+  });
+
+  it('shows shipping fee in the detail of an order', () => {
+    const orderWithShipping = Order.restore({
+      ...orderWith([item(1)]),
+      total: 1030,
+      shippingFee: 30,
+    } as never);
+    const detail = OrderViewMapper.toDetail(orderWithShipping);
+
+    expect(detail).toMatchObject({
+      subtotal: 1000,
+      shippingFee: 30,
+      total: 1030,
     });
   });
 

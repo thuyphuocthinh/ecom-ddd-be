@@ -233,9 +233,13 @@ export class OrderResponseDto {
   voucherCode: string | null;
 
   @ApiProperty({
-    description: 'What the customer pays: the subtotal minus the discount',
+    description:
+      'What the customer pays: the subtotal minus the discount plus shipping',
   })
   total: number;
+
+  @ApiProperty({ description: 'Shipping fee charged for carrier delivery' })
+  shippingFee: number;
 
   @ApiProperty({ type: [OrderItemResponseDto] })
   items: OrderItemResponseDto[];

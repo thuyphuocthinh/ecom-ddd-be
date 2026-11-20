@@ -27,6 +27,7 @@ export class OrderMapper {
       discountAmount: Number(row.discountAmount),
       voucherReturnPending: row.voucherReturnPending,
       total: Number(row.total),
+      shippingFee: Number(row.shippingFee ?? 0),
       shippingAddress: row.shippingAddress as unknown as ShippingAddress,
       // The same order every time we read it, whatever order Postgres returns the rows in
       items: [...row.items]

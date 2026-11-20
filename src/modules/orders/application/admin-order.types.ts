@@ -82,6 +82,26 @@ export interface OrderTimelineView {
   expiredAt: Date | null;
 }
 
+export interface ShipmentView {
+  carrier: string;
+  trackingCode: string;
+  shippingFee: number;
+  codAmount: number;
+  weightInGrams: number;
+  printToken?: string | null;
+  expectedDeliveryAt?: Date | null;
+  dispatchedAt?: Date | null;
+}
+
+export interface AdminShipOrderPayload {
+  weightInGrams?: number;
+  length?: number;
+  width?: number;
+  height?: number;
+  note?: string;
+  requiredNote?: 'CHOXEMHANGKHONGTHU' | 'CHOTHUBANG' | 'KHONGCHOXEMHANG';
+}
+
 export interface AdminOrderDetail {
   id: OrderId | string;
   shortCode: string;
@@ -91,10 +111,12 @@ export interface AdminOrderDetail {
   paymentMethod: PaymentMethod;
   subtotal: number;
   discountAmount: number;
+  shippingFee?: number;
   voucherCode: string | null;
   total: number;
   items: OrderItemView[];
   shippingAddress: ShippingAddressView;
+  shipment?: ShipmentView | null;
   expiresAt: Date | null;
   timeline: OrderTimelineView;
   createdAt: Date;

@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { HashUtil } from './hash.util.js';
 import type {
   CursorPayload,
   CursorAnchor,
@@ -41,10 +41,7 @@ export class CursorTokenUtil {
     }
 
     const serialized = JSON.stringify(sortedEntries);
-    return createHmac('sha256', secretKey)
-      .update(serialized)
-      .digest('hex')
-      .slice(0, 8);
+    return HashUtil.hmacSha256(secretKey, serialized).slice(0, 8);
   }
 
   /**
@@ -63,9 +60,7 @@ export class CursorTokenUtil {
       JSON.stringify(fullPayload),
       'utf8',
     ).toString('base64url');
-    const signature = createHmac('sha256', secretKey)
-      .update(payloadB64)
-      .digest('base64url');
+    const signature = HashUtil.hmacSha256(secretKey, payloadB64, 'base64url');
 
     return `${payloadB64}.${signature}`;
   }
@@ -99,17 +94,9 @@ export class CursorTokenUtil {
     const [payloadB64, signature] = parts;
 
     // 1. Kiểm tra chữ ký HMAC (chống can thiệp / tamper-proof)
-    const expectedSig = createHmac('sha256', secretKey)
-      .update(payloadB64)
-      .digest('base64url');
+    const expectedSig = HashUtil.hmacSha256(secretKey, payloadB64, 'base64url');
 
-    const sigBuf = Buffer.from(signature, 'utf8');
-    const expectedSigBuf = Buffer.from(expectedSig, 'utf8');
-
-    if (
-      sigBuf.length !== expectedSigBuf.length ||
-      !timingSafeEqual(sigBuf, expectedSigBuf)
-    ) {
+    if (!HashUtil.timingSafeEqual(signature, expectedSig)) {
       throw new DomainException(
         CoreErrorCodes.VALIDATION_ERROR,
         'Mã con trỏ (cursor) không hợp lệ hoặc đã bị thay đổi',

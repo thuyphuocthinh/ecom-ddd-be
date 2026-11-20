@@ -20,7 +20,9 @@ import {
   computeHmacSha256,
   sortObjToQueryStr,
   verifyTimingSafe,
+  parsePayosTime,
 } from './payos-crypto.util.js';
+import { sendThirdPartyRequest, ThirdPartyHttpError } from '@/core/index.js';
 
 export interface PayosGatewayOptions {
   clientId: string;
@@ -54,8 +56,6 @@ interface PayosPaymentInfo {
 
 const DEFAULT_BASE_URL = 'https://api-merchant.payos.vn';
 const DEFAULT_TIMEOUT_MS = 10_000;
-// PayOS gives the time of a transaction as Vietnam time ("2026-10-20 18:25:00"), without a zone
-const PAYOS_LOCAL_TIME = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/;
 
 /**
  * Derives a deterministic positive integer orderCode for PayOS from paymentId (UUIDv5).
@@ -225,7 +225,7 @@ export class PayosPaymentGateway implements IPaymentGateway {
       providerRef: orderCode,
       status: code === '00' ? 'PAID' : 'FAILED',
       amount,
-      occurredAt: this.timeOf(data.transactionDateTime) ?? now,
+      occurredAt: parsePayosTime(data.transactionDateTime) ?? now,
     };
   }
 
@@ -264,45 +264,31 @@ export class PayosPaymentGateway implements IPaymentGateway {
     body: object | undefined,
     fallbackReason: string,
   ): Promise<T> {
-    let response: Response;
-    try {
-      response = await fetch(`${this.baseUrl}${path}`, {
-        method,
-        headers: {
-          'x-client-id': this.options.clientId,
-          'x-api-key': this.options.apiKey,
-          ...(body ? { 'Content-Type': 'application/json' } : {}),
-        },
-        ...(body ? { body: JSON.stringify(body) } : {}),
-        signal: AbortSignal.timeout(this.timeoutMs),
-      });
-    } catch (error) {
-      throw new GatewayUnavailable(
-        `Failed to reach PayOS: ${(error as Error).message}`,
-      );
-    }
-    if (response.status >= 500) {
-      throw new GatewayUnavailable(`PayOS failed with HTTP ${response.status}`);
-    }
-
     let envelope: PayosEnvelope<T>;
     try {
-      envelope = (await response.json()) as PayosEnvelope<T>;
-    } catch {
-      throw new GatewayUnavailable('Failed to parse the PayOS answer as JSON');
+      envelope = await sendThirdPartyRequest<PayosEnvelope<T>>(
+        'PayOS',
+        `${this.baseUrl}${path}`,
+        {
+          method,
+          headers: {
+            'x-client-id': this.options.clientId,
+            'x-api-key': this.options.apiKey,
+          },
+          body,
+          timeoutMs: this.timeoutMs,
+        },
+      );
+    } catch (error) {
+      if (error instanceof ThirdPartyHttpError) {
+        throw new GatewayUnavailable(error.message);
+      }
+      throw error;
     }
+
     if (envelope.code !== '00' || !envelope.data) {
       throw new GatewayRejected(envelope.desc ?? fallbackReason);
     }
     return envelope.data;
-  }
-
-  /** The time PayOS wrote (Vietnam time without a zone, or a full ISO time), or null when it is not one. */
-  private timeOf(value: unknown): Date | null {
-    if (typeof value !== 'string') return null;
-    const parsed = new Date(
-      PAYOS_LOCAL_TIME.test(value) ? `${value.replace(' ', 'T')}+07:00` : value,
-    );
-    return Number.isNaN(parsed.getTime()) ? null : parsed;
   }
 }

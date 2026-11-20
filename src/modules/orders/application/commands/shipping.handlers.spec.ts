@@ -1,7 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ShipOrderHandler, DeliverOrderHandler } from './shipping.handlers.js';
 import { ShipOrderCommand, DeliverOrderCommand } from './shipping-commands.js';
-import { OrderStatus, type IOrderRepository } from '../../domain/index.js';
+import {
+  OrderStatus,
+  PaymentMethod,
+  type IOrderRepository,
+} from '../../domain/index.js';
 import {
   ORDER_SHIPPED,
   ORDER_DELIVERED,
@@ -19,6 +23,24 @@ describe('Shipping Handlers (ShipOrderHandler & DeliverOrderHandler)', () => {
     id: 'ord_123',
     userId: 'user_456',
     status: OrderStatus.CONFIRMED,
+    paymentMethod: PaymentMethod.COD,
+    total: 350000,
+    shippingAddress: {
+      recipientName: 'Anh Long',
+      phone: '0987654321',
+      street: '123 Le Loi',
+      wardName: 'Phuong Ben Nghe',
+      provinceName: 'TP Ho Chi Minh',
+      wardCode: '21012',
+    },
+    items: [
+      {
+        skuId: 'sku-1',
+        productName: 'Ao thun',
+        quantity: 2,
+        unitPrice: 100000,
+      },
+    ],
     canMoveTo: vi.fn().mockReturnValue(true),
   };
 
@@ -54,6 +76,28 @@ describe('Shipping Handlers (ShipOrderHandler & DeliverOrderHandler)', () => {
         }),
       ]),
       undefined,
+    );
+  });
+
+  it('ShipOrderHandler gọi shippingService.createShipment khi có shippingService', async () => {
+    const mockShippingService = {
+      createShipment: vi.fn().mockResolvedValue({ trackingCode: 'GHN123' }),
+    };
+    const handlerWithService = new ShipOrderHandler(
+      ordersRepo as unknown as IOrderRepository,
+      undefined,
+      mockShippingService as any,
+    );
+    const cmd = new ShipOrderCommand('ord_123', { weightInGrams: 700 });
+    const result = await handlerWithService.execute(cmd);
+
+    expect(result.status).toBe(OrderStatus.SHIPPING);
+    expect(mockShippingService.createShipment).toHaveBeenCalledWith(
+      expect.objectContaining({
+        orderId: 'ord_123',
+        carrier: 'GHN',
+        parcel: expect.objectContaining({ weightInGrams: 700 }),
+      }),
     );
   });
 

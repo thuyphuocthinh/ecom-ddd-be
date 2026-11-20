@@ -41,6 +41,7 @@ export * from './http/decorators/api-numbered-page-response.decorator.js';
 export * from './http/interfaces/authenticated-request.interface.js';
 
 // Infrastructure — external systems (DB, cache, message broker, idempotency)
+export * from './infrastructure/http/third-party-http.util.js';
 export * from './infrastructure/redis/cache.constants.js';
 export * from './infrastructure/database/prisma.service.js';
 export * from './infrastructure/database/database.module.js';

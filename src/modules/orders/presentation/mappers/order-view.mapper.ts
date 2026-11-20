@@ -23,6 +23,7 @@ export class OrderViewMapper {
       discountAmount: order.discountAmount,
       voucherCode: order.voucherCode,
       total: order.total,
+      shippingFee: order.shippingFee,
       items: order.items.map((item) => ({
         skuId: item.skuId,
         productName: item.productName,

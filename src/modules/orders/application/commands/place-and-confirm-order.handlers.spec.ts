@@ -249,6 +249,53 @@ describe('PlaceOrderHandler', () => {
     expect(calls).not.toContain('order.confirm');
   });
 
+  it('estimates shipping fee and adds it to order total when shippingService is provided', async () => {
+    const shippingService = {
+      estimateFeeForUser: vi.fn().mockResolvedValue({ shippingFee: 29_000 }),
+    };
+    const s = setup();
+    const handler = new PlaceOrderHandler(
+      s.orders as any,
+      s.cart as any,
+      s.lookup as any,
+      s.lock as any,
+      s.commandBus as any,
+      s.queryBus as any,
+      shippingService as any,
+    );
+
+    const result = await handler.execute(place(PaymentMethod.ONLINE));
+
+    expect(shippingService.estimateFeeForUser).toHaveBeenCalledWith({
+      userId: USER,
+      addressId: 'address-1',
+      wardCode: ADDRESS.wardCode,
+    });
+    expect(result.order.shippingFee).toBe(29_000);
+    expect(result.order.total).toBe(29_200); // 200 subtotal + 29000 shipping fee
+  });
+
+  it('falls back to 0 shipping fee when shippingService throws an error', async () => {
+    const shippingService = {
+      estimateFeeForUser: vi.fn().mockRejectedValue(new Error('GHN timeout')),
+    };
+    const s = setup();
+    const handler = new PlaceOrderHandler(
+      s.orders as any,
+      s.cart as any,
+      s.lookup as any,
+      s.lock as any,
+      s.commandBus as any,
+      s.queryBus as any,
+      shippingService as any,
+    );
+
+    const result = await handler.execute(place(PaymentMethod.ONLINE));
+
+    expect(result.order.shippingFee).toBe(0);
+    expect(result.order.total).toBe(200); // 200 subtotal + 0 shipping fee
+  });
+
   it('takes the price from the catalog now, the address from the address book, and holds exactly the quantities', async () => {
     const { handler, orders, commandBus } = setup({
       lines: [

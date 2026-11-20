@@ -686,3 +686,54 @@ export const BackupErrorCodes = {
     status: HttpStatus.UNPROCESSABLE_ENTITY,
   },
 };
+
+export const ShippingErrorCodes = {
+  DOMAIN_EXCEPTION: {
+    code: 'SHP-000',
+    message: 'Shipping domain exception',
+    status: HttpStatus.BAD_REQUEST,
+  },
+  INVALID_RECIPIENT_ADDRESS: {
+    code: 'SHP-001',
+    message: 'Địa chỉ người nhận không hợp lệ hoặc thiếu thông tin phường/xã',
+    status: HttpStatus.BAD_REQUEST,
+  },
+  CARRIER_REJECTED: {
+    code: 'SHP-002',
+    message: 'Hãng vận chuyển từ chối yêu cầu tạo vận đơn',
+    status: HttpStatus.UNPROCESSABLE_ENTITY,
+  },
+  GATEWAY_UNAVAILABLE: {
+    code: 'SHP-003',
+    message:
+      'Cổng dịch vụ giao vận tạm thời không phản hồi, vui lòng thử lại sau',
+    status: HttpStatus.SERVICE_UNAVAILABLE,
+  },
+  RATE_LIMITED: {
+    code: 'SHP-004',
+    message:
+      'Hệ thống giao vận bị quá tải tần suất, vui lòng thử lại sau giây lát',
+    status: HttpStatus.TOO_MANY_REQUESTS,
+  },
+  SHIPMENT_ALREADY_EXISTS: {
+    code: 'SHP-005',
+    message: 'Đơn hàng này đã có vận đơn được khởi tạo trên hệ thống',
+    status: HttpStatus.CONFLICT,
+  },
+  LOCATION_UNRESOLVED: {
+    code: 'SHP-006',
+    message: 'Không tìm thấy bưu cục chuyển phát cho địa bàn đã chọn',
+    status: HttpStatus.UNPROCESSABLE_ENTITY,
+  },
+  PRINT_SERVICE_FAILED: {
+    code: 'SHP-007',
+    message: 'Không thể tạo mã in tem vận đơn từ nhà vận chuyển',
+    status: HttpStatus.BAD_GATEWAY,
+  },
+  INVALID_PARCEL_SPECS: {
+    code: 'SHP-008',
+    message:
+      'Kích thước hoặc trọng lượng kiện hàng vượt quá giới hạn của nhà vận chuyển',
+    status: HttpStatus.BAD_REQUEST,
+  },
+};

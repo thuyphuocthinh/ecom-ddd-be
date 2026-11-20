@@ -266,6 +266,7 @@ export class PrismaOrderRepository implements IOrderRepository {
             discountAmount: order.discountAmount,
             voucherReturnPending: order.voucherReturnPending,
             total: order.total,
+            shippingFee: order.shippingFee,
             shippingAddress:
               order.shippingAddress as unknown as Prisma.InputJsonValue,
             expiresAt: order.expiresAt,

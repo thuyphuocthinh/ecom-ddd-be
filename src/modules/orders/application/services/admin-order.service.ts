@@ -20,6 +20,7 @@ import type {
   AdminOrderDetail,
   AdminOrderFilter,
   AdminOrderSummary,
+  AdminShipOrderPayload,
   OrderItemView,
   ShippingAddressView,
 } from '../admin-order.types.js';
@@ -159,6 +160,7 @@ export class AdminOrderService {
       include: {
         items: true,
         user: CUSTOMER_ACCOUNT,
+        shipment: true,
       },
     });
 
@@ -218,10 +220,23 @@ export class AdminOrderService {
       paymentMethod: order.paymentMethod as PaymentMethod,
       subtotal,
       discountAmount: Number(order.discountAmount),
+      shippingFee: Number(order.shippingFee ?? 0),
       voucherCode: order.voucherCode,
       total: Number(order.total),
       items,
       shippingAddress,
+      shipment: order.shipment
+        ? {
+            carrier: order.shipment.carrier,
+            trackingCode: order.shipment.trackingCode,
+            shippingFee: Number(order.shipment.shippingFee),
+            codAmount: Number(order.shipment.codAmount),
+            weightInGrams: order.shipment.weightInGrams,
+            printToken: order.shipment.printToken,
+            expectedDeliveryAt: order.shipment.expectedDeliveryAt,
+            dispatchedAt: order.shipment.dispatchedAt,
+          }
+        : null,
       expiresAt: order.expiresAt,
       timeline: {
         placedAt: order.createdAt,
@@ -248,10 +263,13 @@ export class AdminOrderService {
   }
 
   /** CONFIRMED to SHIPPING. Answers with the order as the admin sees it, like `cancelOrder`. */
-  async shipOrder(id: string): Promise<AdminOrderDetail> {
+  async shipOrder(
+    id: string,
+    payload?: AdminShipOrderPayload,
+  ): Promise<AdminOrderDetail> {
     const orderId = toOrderId(id);
     await this.commandBus.execute<ShipOrderCommand, Order>(
-      new ShipOrderCommand(orderId),
+      new ShipOrderCommand(orderId, payload),
     );
     return this.getOrderDetail(orderId);
   }
