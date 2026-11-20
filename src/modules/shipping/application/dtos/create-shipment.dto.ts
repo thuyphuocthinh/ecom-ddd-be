@@ -18,6 +18,7 @@ export interface ShipmentAddressInput {
 
 export interface CreateShipmentInput {
   orderId: string;
+  orderNumber?: string;
   carrier?: ShippingCarrier;
   codAmount: number;
   address: ShipmentAddressInput;

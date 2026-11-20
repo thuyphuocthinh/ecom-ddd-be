@@ -113,4 +113,41 @@ describe('GhnShippingGateway', () => {
       expect(token).toBe('print-token-abc');
     });
   });
+
+  describe('verifyWebhook', () => {
+    it('quăng ShippingDomainException SHP-009 nếu chưa cấu hình GHN_WEBHOOK_TOKEN', () => {
+      const emptyConfig = new ConfigService({});
+      const unconfiguredGateway = new GhnShippingGateway(emptyConfig);
+
+      expect(() =>
+        unconfiguredGateway.verifyWebhook('some-token'),
+      ).toThrowError(
+        expect.objectContaining({
+          error: core.ShippingErrorCodes.WEBHOOK_NOT_CONFIGURED,
+        }),
+      );
+    });
+
+    it('quăng ShippingDomainException SHP-010 nếu token gửi lên không khớp', () => {
+      const validConfig = new ConfigService({
+        GHN_WEBHOOK_TOKEN: 'secret-123',
+      });
+      const webhookGateway = new GhnShippingGateway(validConfig);
+
+      expect(() => webhookGateway.verifyWebhook('wrong-token')).toThrowError(
+        expect.objectContaining({
+          error: core.ShippingErrorCodes.INVALID_WEBHOOK_SIGNATURE,
+        }),
+      );
+    });
+
+    it('không ném lỗi nếu token gửi lên khớp chính xác', () => {
+      const validConfig = new ConfigService({
+        GHN_WEBHOOK_TOKEN: 'secret-123',
+      });
+      const webhookGateway = new GhnShippingGateway(validConfig);
+
+      expect(() => webhookGateway.verifyWebhook('secret-123')).not.toThrow();
+    });
+  });
 });

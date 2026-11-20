@@ -210,6 +210,33 @@ describe('Order.create with a voucher (AC-24)', () => {
     expect(order.total).toBe(8209000.5);
   });
 
+  it('calculates totalWeightInGrams from all order items with custom weight or default 500g', () => {
+    const order = make({
+      items: [
+        {
+          skuId: 'sku-1',
+          productName: 'Item 1',
+          thumbnail: null,
+          attributes: {},
+          unitPrice: 100_000,
+          quantity: 2,
+          weightInGrams: 300,
+        },
+        {
+          skuId: 'sku-2',
+          productName: 'Item 2',
+          thumbnail: null,
+          attributes: {},
+          unitPrice: 200_000,
+          quantity: 1,
+          weightInGrams: 700,
+        },
+      ],
+    });
+
+    expect(order.totalWeightInGrams).toBe(2 * 300 + 1 * 700); // 1300g
+  });
+
   it('calculates total with both voucher discount and shipping fee', () => {
     const order = make({ voucher: voucher(50_000), shippingFee: 25_000 });
 

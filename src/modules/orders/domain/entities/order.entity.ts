@@ -44,6 +44,7 @@ export interface OrderItem {
   unitPrice: number;
   quantity: number;
   lineTotal: number;
+  weightInGrams?: number;
 }
 
 export interface NewOrderItem {
@@ -53,6 +54,17 @@ export interface NewOrderItem {
   attributes: Record<string, string>;
   unitPrice: number;
   quantity: number;
+  weightInGrams?: number;
+}
+
+/** Domain Helper tính tổng khối lượng của danh sách items (mặc định 500g nếu chưa có) */
+export function computeTotalWeight(
+  items: readonly { weightInGrams?: number; quantity: number }[],
+): number {
+  return items.reduce(
+    (sum, item) => sum + (item.weightInGrams ?? 500) * item.quantity,
+    0,
+  );
 }
 
 /** The voucher an order was placed with, once one of its uses has been taken for the order. */
@@ -158,6 +170,7 @@ export class Order {
         unitPrice: item.unitPrice,
         quantity: item.quantity,
         lineTotal: lineTotal(item.unitPrice, item.quantity),
+        weightInGrams: item.weightInGrams ?? 500,
       };
     });
 
@@ -275,5 +288,10 @@ export class Order {
 
   get itemCount(): number {
     return this.items.length;
+  }
+
+  /** Tổng khối lượng kiện hàng (gram) tính chuẩn từ toàn bộ items của đơn */
+  get totalWeightInGrams(): number {
+    return computeTotalWeight(this.items);
   }
 }

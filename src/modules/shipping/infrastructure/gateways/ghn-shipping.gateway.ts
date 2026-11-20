@@ -108,6 +108,7 @@ export class GhnShippingGateway implements IShippingGateway {
       method: 'POST',
       headers: { Token: this.token, ShopId: this.shopId },
       body: {
+        client_order_code: params.clientOrderCode,
         payment_type_id: 1, // Người gửi trả cước
         note: params.note,
         required_note: params.requiredNote,
@@ -180,5 +181,19 @@ export class GhnShippingGateway implements IShippingGateway {
       );
     }
     return envelope.data.token;
+  }
+
+  verifyWebhook(incomingToken?: string): void {
+    const configuredToken = this.config.get<string>('GHN_WEBHOOK_TOKEN');
+    if (!configuredToken) {
+      throw new ShippingDomainException(
+        ShippingErrorCodes.WEBHOOK_NOT_CONFIGURED,
+      );
+    }
+    if (!incomingToken || incomingToken !== configuredToken) {
+      throw new ShippingDomainException(
+        ShippingErrorCodes.INVALID_WEBHOOK_SIGNATURE,
+      );
+    }
   }
 }

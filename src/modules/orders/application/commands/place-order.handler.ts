@@ -34,6 +34,7 @@ import {
   OrderDomainException,
   PaymentMethod,
   computeTotal,
+  computeTotalWeight,
   deriveOrderId,
   isValidIdempotencyKey,
   orderCreatedEvent,
@@ -156,6 +157,7 @@ export class PlaceOrderHandler implements ICommandHandler<
           // The price NOW, not the one the customer saw when putting it in the cart
           unitPrice: sku.price,
           quantity: line.quantity,
+          weightInGrams: (sku as any).weightInGrams ?? 500,
         };
       })
       .sort((a, b) => a.skuId.localeCompare(b.skuId));
@@ -179,7 +181,8 @@ export class PlaceOrderHandler implements ICommandHandler<
       ? await this.redeem(orderId, userId, code, subtotal)
       : undefined;
 
-    // 3c. Ước tính cước vận chuyển GHN cho đơn hàng
+    // 3c. Ước tính cước vận chuyển GHN cho đơn hàng theo khối lượng thực tế (tính từ Domain)
+    const totalWeightInGrams = computeTotalWeight(items);
     let shippingFee = 0;
     if (this.shippingService) {
       try {
@@ -187,6 +190,7 @@ export class PlaceOrderHandler implements ICommandHandler<
           userId,
           addressId,
           wardCode: address.wardCode,
+          weightInGrams: totalWeightInGrams,
         });
         shippingFee = feeRes.shippingFee;
       } catch (err: any) {

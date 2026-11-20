@@ -736,4 +736,14 @@ export const ShippingErrorCodes = {
       'Kích thước hoặc trọng lượng kiện hàng vượt quá giới hạn của nhà vận chuyển',
     status: HttpStatus.BAD_REQUEST,
   },
+  WEBHOOK_NOT_CONFIGURED: {
+    code: 'SHP-009',
+    message: 'Dịch vụ webhook giao vận chưa được cấu hình hoặc chưa kích hoạt',
+    status: HttpStatus.NOT_FOUND,
+  },
+  INVALID_WEBHOOK_SIGNATURE: {
+    code: 'SHP-010',
+    message: 'Chữ ký hoặc mã xác thực webhook giao vận không hợp lệ',
+    status: HttpStatus.UNAUTHORIZED,
+  },
 };

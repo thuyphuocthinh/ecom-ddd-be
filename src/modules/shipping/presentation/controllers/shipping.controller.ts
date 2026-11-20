@@ -44,6 +44,7 @@ export class ShippingController {
       userId: user.id,
       addressId: dto.addressId,
       wardCode: dto.wardCode,
+      weightInGrams: dto.weightInGrams,
     });
   }
 }

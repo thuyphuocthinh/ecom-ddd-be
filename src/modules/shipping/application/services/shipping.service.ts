@@ -1,6 +1,11 @@
 import { Injectable, Inject, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { PrismaService, ShippingErrorCodes } from '@/core/index.js';
+import {
+  PrismaService,
+  ShippingErrorCodes,
+  TieredCacheService,
+  CACHE,
+} from '@/core/index.js';
 import {
   SHIPPING_GATEWAY,
   type IShippingGateway,
@@ -14,6 +19,7 @@ export interface EstimateFeeParams {
   userId: string;
   addressId?: string;
   wardCode?: string;
+  weightInGrams?: number;
 }
 
 export interface ResolvedCarrierLocation {
@@ -30,85 +36,94 @@ export class ShippingService {
     @Inject(SHIPPING_GATEWAY)
     private readonly shippingGateway: IShippingGateway,
     private readonly config: ConfigService,
+    private readonly cache: TieredCacheService,
   ) {}
 
   /**
    * Tra cứu mã bưu cục của Hãng (GHN) từ mã wardCode nội bộ hệ thống.
-   * Cơ chế an toàn 3 tầng:
-   * 1. Tra cứu chính xác từ CarrierLocationMapping (được sync tự động từ API GHN).
-   * 2. Nếu xã/phường chưa có mapping: Fallback về bưu cục trung tâm của Tỉnh đó.
-   * 3. Nếu vẫn không có: Fallback về bưu cục mặc định Sandbox (Quận 1 TP.HCM - 1454 / 21012).
+   * Cơ chế an toàn 3 tầng kết hợp TieredCache (L1 RAM 5 phút + L2 Redis 7 ngày).
    */
   async resolveCarrierLocation(
     wardCode: string,
     carrier: ShippingCarrier | string = ShippingCarrier.GHN,
   ): Promise<ResolvedCarrierLocation> {
-    // 1. Tra cứu chính xác từ bảng CarrierLocationMapping
-    const mapping = await this.prisma.carrierLocationMapping.findUnique({
-      where: {
-        carrier_wardCode: {
-          carrier: String(carrier),
-          wardCode,
-        },
-      },
-    });
+    const key = CACHE.SHIPPING.KEYS.LOCATION(String(carrier), wardCode);
 
-    if (mapping?.carrierDistrictId && mapping?.carrierWardCode) {
-      return {
-        districtId: Number(mapping.carrierDistrictId),
-        wardCode: mapping.carrierWardCode,
-      };
-    }
-
-    // 2. Fallback theo bưu cục trung tâm của Tỉnh (nếu có cấu hình)
-    const ward = await this.prisma.ward.findUnique({
-      where: { code: wardCode },
-      select: { provinceCode: true },
-    });
-
-    if (ward?.provinceCode) {
-      const provinceFallback =
-        await this.prisma.carrierLocationMapping.findFirst({
+    return this.cache.getOrSet<ResolvedCarrierLocation>(
+      key,
+      async () => {
+        // 1. Tra cứu chính xác từ bảng CarrierLocationMapping
+        const mapping = await this.prisma.carrierLocationMapping.findUnique({
           where: {
-            carrier: String(carrier),
-            carrierProvinceId: ward.provinceCode,
+            carrier_wardCode: {
+              carrier: String(carrier),
+              wardCode,
+            },
           },
         });
-      if (
-        provinceFallback?.carrierDistrictId &&
-        provinceFallback?.carrierWardCode
-      ) {
-        this.logger.warn(
-          `Sử dụng fallback bưu cục tỉnh [${ward.provinceCode}] cho phường [${wardCode}]`,
+
+        if (mapping?.carrierDistrictId && mapping?.carrierWardCode) {
+          return {
+            districtId: Number(mapping.carrierDistrictId),
+            wardCode: mapping.carrierWardCode,
+          };
+        }
+
+        // 2. Fallback theo bưu cục trung tâm của Tỉnh (nếu có cấu hình)
+        const ward = await this.prisma.ward.findUnique({
+          where: { code: wardCode },
+          select: { provinceCode: true },
+        });
+
+        if (ward?.provinceCode) {
+          const provinceFallback =
+            await this.prisma.carrierLocationMapping.findFirst({
+              where: {
+                carrier: String(carrier),
+                carrierProvinceId: ward.provinceCode,
+              },
+            });
+          if (
+            provinceFallback?.carrierDistrictId &&
+            provinceFallback?.carrierWardCode
+          ) {
+            this.logger.warn(
+              `Sử dụng fallback bưu cục tỉnh [${ward.provinceCode}] cho phường [${wardCode}]`,
+            );
+            return {
+              districtId: Number(provinceFallback.carrierDistrictId),
+              wardCode: provinceFallback.carrierWardCode,
+            };
+          }
+        }
+
+        // 3. Fallback an toàn cho môi trường Dev / Sandbox (Mặc định Quận 1, TP.HCM)
+        const defaultDistrictId = Number(
+          this.config.get<number>('GHN_DEFAULT_TO_DISTRICT_ID', 1454),
         );
+        const defaultWardCode = this.config.get<string>(
+          'GHN_DEFAULT_TO_WARD_CODE',
+          '21012',
+        );
+
+        this.logger.warn(
+          `Không tìm thấy mapping cho phường [${wardCode}], fallback Sandbox: District=${defaultDistrictId}, Ward=${defaultWardCode}`,
+        );
+
         return {
-          districtId: Number(provinceFallback.carrierDistrictId),
-          wardCode: provinceFallback.carrierWardCode,
+          districtId: defaultDistrictId,
+          wardCode: defaultWardCode,
         };
-      }
-    }
-
-    // 3. Fallback an toàn cho môi trường Dev / Sandbox (Mặc định Quận 1, TP.HCM)
-    const defaultDistrictId = Number(
-      this.config.get<number>('GHN_DEFAULT_TO_DISTRICT_ID', 1454),
+      },
+      {
+        l1TtlMs: 300_000, // L1 RAM: 5 phút (< 0.005ms)
+        l2TtlSec: CACHE.SHIPPING.SETTINGS.LOCATION_TTL, // L2 Redis: 7 ngày
+      },
     );
-    const defaultWardCode = this.config.get<string>(
-      'GHN_DEFAULT_TO_WARD_CODE',
-      '21012',
-    );
-
-    this.logger.warn(
-      `Không tìm thấy mapping cho phường [${wardCode}], fallback Sandbox: District=${defaultDistrictId}, Ward=${defaultWardCode}`,
-    );
-
-    return {
-      districtId: defaultDistrictId,
-      wardCode: defaultWardCode,
-    };
   }
 
   /**
-   * Tính phí ship ước tính cho giỏ hàng của User tại màn Checkout.
+   * Tính phí ship ước tính cho giỏ hàng của User tại màn Checkout (TieredCache L1 RAM 30s + L2 Redis 30 phút).
    */
   async estimateFeeForUser(
     params: EstimateFeeParams,
@@ -143,12 +158,32 @@ export class ShippingService {
       ShippingCarrier.GHN,
     );
 
-    // 3. Gọi Gateway tính phí với khối lượng tiêu chuẩn (mặc định 500g nếu giỏ hàng thời trang cơ bản)
-    const fee = await this.shippingGateway.calculateFee({
-      toDistrictId: location.districtId,
-      toWardCode: location.wardCode,
-      weightInGrams: 500,
-    });
+    const weight = params.weightInGrams ?? 500;
+    const fromDistrictId = Number(
+      this.config.get<number>('GHN_FROM_DISTRICT_ID', 1531),
+    );
+    const key = CACHE.SHIPPING.KEYS.FEE(
+      ShippingCarrier.GHN,
+      fromDistrictId,
+      location.districtId,
+      location.wardCode,
+      weight,
+    );
+
+    // 3. Cache cước vận chuyển 1 luồng duy nhất
+    const fee = await this.cache.getOrSet<number>(
+      key,
+      () =>
+        this.shippingGateway.calculateFee({
+          toDistrictId: location.districtId,
+          toWardCode: location.wardCode,
+          weightInGrams: weight,
+        }),
+      {
+        l1TtlMs: 30_000, // L1 RAM: 30s
+        l2TtlSec: CACHE.SHIPPING.SETTINGS.FEE_TTL, // L2 Redis: 30 phút
+      },
+    );
 
     return { shippingFee: fee };
   }
@@ -170,6 +205,7 @@ export class ShippingService {
 
     // 2. Gọi Gateway: Không nuốt lỗi, để Gateway ném ShippingDomainException chuẩn
     const ghnOrder = await this.shippingGateway.createShippingOrder({
+      clientOrderCode: input.orderNumber ?? input.orderId,
       toDistrictId: location.districtId,
       toWardCode: location.wardCode,
       recipientName: input.address.recipientName,

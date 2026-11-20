@@ -221,6 +221,25 @@ export const CACHE = {
         `${GLOBAL_PREFIX}:${GLOBAL_VER}:user:${CACHE.USER._VER}:profile:${userId}`,
     },
   },
+  SHIPPING: {
+    _VER: 'v1',
+    SETTINGS: {
+      FEE_TTL: buildTTL('MINUTE', 30),
+      LOCATION_TTL: buildTTL('DAY', 7),
+    },
+    KEYS: {
+      FEE: (
+        carrier: string,
+        fromDist: number,
+        toDist: number,
+        toWard: string,
+        weight: number,
+      ): string =>
+        `${GLOBAL_PREFIX}:${GLOBAL_VER}:shipping:${CACHE.SHIPPING._VER}:fee:${carrier}:${fromDist}_${toDist}_${toWard}_${weight}`,
+      LOCATION: (carrier: string, wardCode: string): string =>
+        `${GLOBAL_PREFIX}:${GLOBAL_VER}:shipping:${CACHE.SHIPPING._VER}:loc:${carrier}:${wardCode}`,
+    },
+  },
 } as const;
 
 /*

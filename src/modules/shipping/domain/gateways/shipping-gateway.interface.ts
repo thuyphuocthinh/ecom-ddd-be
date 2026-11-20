@@ -13,6 +13,7 @@ export interface ShippingFeeEstimateParams {
 }
 
 export interface CreateShippingOrderParams {
+  clientOrderCode?: string;
   toDistrictId: number;
   toWardCode: string;
   recipientName: string;
@@ -44,4 +45,5 @@ export interface IShippingGateway {
     params: CreateShippingOrderParams,
   ): Promise<ShippingOrderResult>;
   getPrintToken(trackingCodes: string[]): Promise<string>;
+  verifyWebhook(incomingToken?: string): void;
 }

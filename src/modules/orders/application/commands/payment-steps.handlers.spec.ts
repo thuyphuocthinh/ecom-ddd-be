@@ -98,13 +98,15 @@ describe('the order steps of an online payment (AC-20)', () => {
         'O1',
         OrderStatus.PENDING,
         OrderStatus.PAYMENT_PROCESSING,
-        expect.objectContaining({
-          type: 'order.status_changed',
-          payload: expect.objectContaining({
-            from: 'PENDING',
-            to: 'PAYMENT_PROCESSING',
+        [
+          expect.objectContaining({
+            type: 'order.status_changed',
+            payload: expect.objectContaining({
+              from: 'PENDING',
+              to: 'PAYMENT_PROCESSING',
+            }),
           }),
-        }),
+        ],
         { expiresAt },
       );
     });

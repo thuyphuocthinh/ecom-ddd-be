@@ -270,6 +270,7 @@ describe('PlaceOrderHandler', () => {
       userId: USER,
       addressId: 'address-1',
       wardCode: ADDRESS.wardCode,
+      weightInGrams: 1000,
     });
     expect(result.order.shippingFee).toBe(29_000);
     expect(result.order.total).toBe(29_200); // 200 subtotal + 29000 shipping fee

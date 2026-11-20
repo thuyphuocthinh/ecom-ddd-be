@@ -14,6 +14,7 @@ describe('ShippingService', () => {
   let mockPrisma: any;
   let mockGateway: Partial<IShippingGateway>;
   let mockConfig: ConfigService;
+  let mockCache: any;
 
   beforeEach(() => {
     mockPrisma = {
@@ -44,10 +45,15 @@ describe('ShippingService', () => {
       GHN_DEFAULT_TO_WARD_CODE: '21012',
     });
 
+    mockCache = {
+      getOrSet: vi.fn().mockImplementation((key, fetcher) => fetcher()),
+    };
+
     service = new ShippingService(
       mockPrisma,
       mockGateway as IShippingGateway,
       mockConfig,
+      mockCache,
     );
   });
 
@@ -146,6 +152,22 @@ describe('ShippingService', () => {
           userId: 'user-1',
         }),
       ).rejects.toThrow(ShippingDomainException);
+    });
+
+    it('sử dụng TieredCacheService getOrSet khi tính cước', async () => {
+      mockPrisma.carrierLocationMapping.findUnique.mockResolvedValueOnce({
+        carrierDistrictId: '1442',
+        carrierWardCode: '20101',
+      });
+
+      const res = await service.estimateFeeForUser({
+        userId: 'user-1',
+        wardCode: '20101',
+        weightInGrams: 800,
+      });
+
+      expect(res.shippingFee).toBe(32000);
+      expect(mockCache.getOrSet).toHaveBeenCalled();
     });
   });
 

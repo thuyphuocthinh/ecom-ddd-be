@@ -1,5 +1,5 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsOptional, IsString } from 'class-validator';
+import { IsInt, IsOptional, IsString, Min } from 'class-validator';
 
 export class CalculateShippingFeeDto {
   @ApiPropertyOptional({
@@ -17,4 +17,13 @@ export class CalculateShippingFeeDto {
   @IsOptional()
   @IsString()
   wardCode?: string;
+
+  @ApiPropertyOptional({
+    description: 'Tổng khối lượng kiện hàng (gram), mặc định 500g',
+    example: 750,
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  weightInGrams?: number;
 }

@@ -40,6 +40,7 @@ export class OrderMapper {
           unitPrice: Number(item.unitPrice),
           quantity: item.quantity,
           lineTotal: Number(item.lineTotal),
+          weightInGrams: (item as any).weightInGrams ?? 500,
         })),
       expiresAt: row.expiresAt,
       createdAt: row.createdAt,

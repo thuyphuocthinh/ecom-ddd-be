@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { CommandBus } from '@nestjs/cqrs';
 import { stringify } from 'csv-stringify';
 import { PassThrough, type Readable } from 'node:stream';
@@ -69,6 +70,7 @@ export class AdminOrderService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly commandBus: CommandBus,
+    @Optional() private readonly config?: ConfigService,
   ) {}
 
   async listOrders(
@@ -233,6 +235,9 @@ export class AdminOrderService {
             codAmount: Number(order.shipment.codAmount),
             weightInGrams: order.shipment.weightInGrams,
             printToken: order.shipment.printToken,
+            printA5Url: order.shipment.printToken
+              ? `${this.config?.get<string>('GHN_PRINT_BASE_URL', 'https://dev-online-gateway.ghn.vn') ?? 'https://dev-online-gateway.ghn.vn'}/a5/public-api/printA5?token=${order.shipment.printToken}`
+              : null,
             expectedDeliveryAt: order.shipment.expectedDeliveryAt,
             dispatchedAt: order.shipment.dispatchedAt,
           }

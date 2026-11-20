@@ -95,22 +95,60 @@ describe('Shipping Handlers (ShipOrderHandler & DeliverOrderHandler)', () => {
     expect(mockShippingService.createShipment).toHaveBeenCalledWith(
       expect.objectContaining({
         orderId: 'ord_123',
+        orderNumber: 'ord_123',
         carrier: 'GHN',
         parcel: expect.objectContaining({ weightInGrams: 700 }),
       }),
     );
   });
 
-  it('DeliverOrderHandler chuyển trạng thái sang DELIVERED và gửi OrderDeliveredEvent vào outbox', async () => {
+  it('ShipOrderHandler fail-fast: không gọi shippingService nếu order không thể chuyển sang SHIPPING', async () => {
+    const mockShippingService = {
+      createShipment: vi.fn(),
+    };
+    ordersRepo.findById.mockResolvedValue({
+      ...fakeOrder,
+      status: OrderStatus.SHIPPING,
+      canMoveTo: vi.fn().mockReturnValue(false),
+    });
+
+    const handlerWithService = new ShipOrderHandler(
+      ordersRepo as unknown as IOrderRepository,
+      undefined,
+      mockShippingService as any,
+    );
+
+    await expect(
+      handlerWithService.execute(new ShipOrderCommand('ord_123')),
+    ).rejects.toThrow();
+
+    expect(mockShippingService.createShipment).not.toHaveBeenCalled();
+  });
+
+  it('DeliverOrderHandler chuyển trạng thái sang DELIVERED và đồng bộ bảng shipment', async () => {
+    const mockPrisma = {
+      shipment: {
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      },
+    };
+    const deliverHandlerWithPrisma = new DeliverOrderHandler(
+      ordersRepo as unknown as IOrderRepository,
+      mockPrisma as any,
+    );
+
     ordersRepo.findById.mockResolvedValue({
       ...fakeOrder,
       status: OrderStatus.SHIPPING,
     });
 
     const cmd = new DeliverOrderCommand('ord_123');
-    const result = await deliverHandler.execute(cmd);
+    const result = await deliverHandlerWithPrisma.execute(cmd);
 
     expect(result.status).toBe(OrderStatus.DELIVERED);
+    expect(mockPrisma.shipment.updateMany).toHaveBeenCalledWith({
+      where: { orderId: 'ord_123' },
+      data: { status: 'DELIVERED' },
+    });
     expect(ordersRepo.transition).toHaveBeenCalledWith(
       'ord_123',
       OrderStatus.SHIPPING,
