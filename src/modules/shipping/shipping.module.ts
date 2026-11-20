@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { CqrsModule } from '@nestjs/cqrs';
 import { GhnShippingGateway } from './infrastructure/gateways/ghn-shipping.gateway.js';
 import { ShippingService } from './application/services/shipping.service.js';
 import { ShippingWebhookService } from './application/services/shipping-webhook.service.js';
@@ -7,6 +8,7 @@ import { ShippingWebhookController } from './presentation/controllers/shipping-w
 import { SHIPPING_GATEWAY } from './domain/gateways/shipping-gateway.interface.js';
 
 @Module({
+  imports: [CqrsModule],
   controllers: [ShippingController, ShippingWebhookController],
   providers: [
     GhnShippingGateway,
