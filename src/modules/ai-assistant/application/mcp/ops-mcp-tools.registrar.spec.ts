@@ -1,0 +1,167 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import type { IOpsToolPort } from '../ports/ops-tool.port.js';
+import { OpsMcpToolsRegistrar } from './ops-mcp-tools.registrar.js';
+
+async function listToolsFor(
+  registerFn: (server: McpServer) => void,
+): Promise<{ client: Client; tools: string[]; close: () => Promise<void> }> {
+  const server = new McpServer({ name: 'test-ops', version: '1.0.0' });
+  registerFn(server);
+  const client = new Client({ name: 'test-client', version: '1.0.0' });
+  const [clientTransport, serverTransport] =
+    InMemoryTransport.createLinkedPair();
+  await Promise.all([
+    server.connect(serverTransport),
+    client.connect(clientTransport),
+  ]);
+  const { tools } = await client.listTools();
+  return {
+    client,
+    tools: tools.map((t) => t.name).sort(),
+    close: async () => {
+      await client.close();
+      await server.close();
+    },
+  };
+}
+
+describe('OpsMcpToolsRegistrar', () => {
+  let opsPort: {
+    listOrders: ReturnType<typeof vi.fn>;
+    getOrderDetail: ReturnType<typeof vi.fn>;
+    getOrderCounts: ReturnType<typeof vi.fn>;
+    listInventory: ReturnType<typeof vi.fn>;
+    getInventoryStats: ReturnType<typeof vi.fn>;
+    getDashboardKpis: ReturnType<typeof vi.fn>;
+    getRevenueChart: ReturnType<typeof vi.fn>;
+    getTopProducts: ReturnType<typeof vi.fn>;
+  };
+  let registrar: OpsMcpToolsRegistrar;
+
+  beforeEach(() => {
+    opsPort = {
+      listOrders: vi.fn(),
+      getOrderDetail: vi.fn(),
+      getOrderCounts: vi.fn(),
+      listInventory: vi.fn(),
+      getInventoryStats: vi.fn(),
+      getDashboardKpis: vi.fn(),
+      getRevenueChart: vi.fn(),
+      getTopProducts: vi.fn(),
+    };
+    registrar = new OpsMcpToolsRegistrar(opsPort as unknown as IOpsToolPort);
+  });
+
+  it('isolates ops-orders, ops-inventory, and ops-analytics into strictly separate tool sets', async () => {
+    const orders = await listToolsFor((s) => registrar.registerOrders(s));
+    const inventory = await listToolsFor((s) => registrar.registerInventory(s));
+    const analytics = await listToolsFor((s) => registrar.registerAnalytics(s));
+    try {
+      expect(orders.tools).toEqual([
+        'admin_get_order',
+        'admin_list_orders',
+        'admin_order_counts',
+      ]);
+      expect(inventory.tools).toEqual([
+        'get_inventory_stats',
+        'list_inventory',
+      ]);
+      expect(analytics.tools).toEqual([
+        'get_dashboard_kpis',
+        'get_revenue_chart',
+        'get_top_products',
+      ]);
+    } finally {
+      await Promise.all([orders.close(), inventory.close(), analytics.close()]);
+    }
+  });
+
+  it('applies default pagination and range parameters when omitted', async () => {
+    opsPort.listOrders.mockResolvedValue({ data: [], meta: {} });
+    opsPort.getDashboardKpis.mockResolvedValue({ revenue: 100 });
+
+    const orders = await listToolsFor((s) => registrar.registerOrders(s));
+    const analytics = await listToolsFor((s) => registrar.registerAnalytics(s));
+    try {
+      await orders.client.callTool({
+        name: 'admin_list_orders',
+        arguments: {},
+      });
+      expect(opsPort.listOrders).toHaveBeenCalledWith({
+        page: 1,
+        limit: 20,
+        status: undefined,
+        paymentMethod: undefined,
+        q: undefined,
+      });
+
+      await analytics.client.callTool({
+        name: 'get_dashboard_kpis',
+        arguments: {},
+      });
+      expect(opsPort.getDashboardKpis).toHaveBeenCalledWith(7);
+    } finally {
+      await Promise.all([orders.close(), analytics.close()]);
+    }
+  });
+
+  it('executes remaining ops tools (admin_get_order, admin_order_counts, list_inventory, get_inventory_stats, get_revenue_chart, get_top_products)', async () => {
+    opsPort.getOrderDetail.mockResolvedValue({ id: 'ord-9' });
+    opsPort.getOrderCounts.mockResolvedValue({ CONFIRMED: 2 });
+    opsPort.listInventory.mockResolvedValue({ data: [], meta: {} });
+    opsPort.getInventoryStats.mockResolvedValue({ lowStockCount: 1 });
+    opsPort.getRevenueChart.mockResolvedValue({ points: [] });
+    opsPort.getTopProducts.mockResolvedValue([{ id: 'p1' }]);
+
+    const orders = await listToolsFor((s) => registrar.registerOrders(s));
+    const inventory = await listToolsFor((s) => registrar.registerInventory(s));
+    const analytics = await listToolsFor((s) => registrar.registerAnalytics(s));
+    try {
+      await orders.client.callTool({
+        name: 'admin_get_order',
+        arguments: { orderId: 'ord-9' },
+      });
+      expect(opsPort.getOrderDetail).toHaveBeenCalledWith('ord-9');
+
+      await orders.client.callTool({
+        name: 'admin_order_counts',
+        arguments: {},
+      });
+      expect(opsPort.getOrderCounts).toHaveBeenCalledTimes(1);
+
+      await inventory.client.callTool({
+        name: 'list_inventory',
+        arguments: { status: 'LOW' },
+      });
+      expect(opsPort.listInventory).toHaveBeenCalledWith({
+        page: 1,
+        limit: 20,
+        status: 'LOW',
+        q: undefined,
+      });
+
+      await inventory.client.callTool({
+        name: 'get_inventory_stats',
+        arguments: {},
+      });
+      expect(opsPort.getInventoryStats).toHaveBeenCalledTimes(1);
+
+      await analytics.client.callTool({
+        name: 'get_revenue_chart',
+        arguments: { rangeDays: 30 },
+      });
+      expect(opsPort.getRevenueChart).toHaveBeenCalledWith(30);
+
+      await analytics.client.callTool({
+        name: 'get_top_products',
+        arguments: {},
+      });
+      expect(opsPort.getTopProducts).toHaveBeenCalledWith(5);
+    } finally {
+      await Promise.all([orders.close(), inventory.close(), analytics.close()]);
+    }
+  });
+});

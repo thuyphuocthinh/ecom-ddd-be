@@ -15,6 +15,7 @@ import { VouchersModule } from './modules/vouchers/vouchers.module.js';
 import { DashboardModule } from './modules/dashboard/dashboard.module.js';
 import { BackupModule } from './modules/backup/backup.module.js';
 import { ShippingModule } from './modules/shipping/shipping.module.js';
+import { AiAssistantModule } from './modules/ai-assistant/ai-assistant.module.js';
 import { validateEnv } from './core/config/env.validation.js';
 import { resolveCorrelationId } from './core/utils/correlation-id.util.js';
 import { DatabaseModule } from './core/infrastructure/database/database.module.js';
@@ -64,6 +65,7 @@ import { ElasticsearchModule } from './core/infrastructure/elasticsearch/elastic
     DashboardModule,
     BackupModule,
     ShippingModule,
+    AiAssistantModule,
   ],
   controllers: [AppController],
 })

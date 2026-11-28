@@ -95,6 +95,34 @@ services:
       - 'host.docker.internal:host-gateway'
     restart: unless-stopped
 
+  agent-core:
+    build:
+      context: ../../../Agents/core
+      dockerfile: Dockerfile
+    container_name: ecom_agent_core
+    profiles: ['ai']
+    environment:
+      PORT: 3001
+      DATABASE_URL: postgresql://root:rootpassword@pgbouncer:6432/agent_db?pgbouncer=true
+      DIRECT_URL: postgresql://root:rootpassword@postgres:5432/agent_db
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      MCP_SERVER_INTERNAL_API_KEY: ${MCP_SERVER_INTERNAL_API_KEY:-dev-internal-mcp-key-change-me}
+      AGENT_ECOM_GUEST_URL: http://host.docker.internal:3000/api/v1/internal/mcp/guest
+      AGENT_ECOM_CUSTOMER_URL: http://host.docker.internal:3000/api/v1/internal/mcp/customer
+      AGENT_ECOM_OPS_ORDERS_URL: http://host.docker.internal:3000/api/v1/internal/mcp/ops-orders
+      AGENT_ECOM_OPS_INVENTORY_URL: http://host.docker.internal:3000/api/v1/internal/mcp/ops-inventory
+      AGENT_ECOM_OPS_ANALYTICS_URL: http://host.docker.internal:3000/api/v1/internal/mcp/ops-analytics
+    expose:
+      - '3001'
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
+    depends_on:
+      - postgres
+      - pgbouncer
+      - redis
+    restart: unless-stopped
+
 volumes:
   postgres_data:
   redis_data:

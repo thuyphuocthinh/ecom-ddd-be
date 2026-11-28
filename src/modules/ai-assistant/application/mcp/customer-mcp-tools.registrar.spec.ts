@@ -1,0 +1,363 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import type { ICatalogToolPort } from '../ports/catalog-tool.port.js';
+import type { ICustomerCommercePort } from '../ports/customer-commerce.port.js';
+import { GuestMcpToolsRegistrar } from './guest-mcp-tools.registrar.js';
+import { CustomerMcpToolsRegistrar } from './customer-mcp-tools.registrar.js';
+
+async function connectCustomerClient(
+  registrar: CustomerMcpToolsRegistrar,
+  userId: string,
+): Promise<{ client: Client; close: () => Promise<void> }> {
+  const server = new McpServer({ name: 'test-customer', version: '1.0.0' });
+  registrar.register(server, userId);
+  const client = new Client({ name: 'test-client', version: '1.0.0' });
+  const [clientTransport, serverTransport] =
+    InMemoryTransport.createLinkedPair();
+  await Promise.all([
+    server.connect(serverTransport),
+    client.connect(clientTransport),
+  ]);
+  return {
+    client,
+    close: async () => {
+      await client.close();
+      await server.close();
+    },
+  };
+}
+
+describe('CustomerMcpToolsRegistrar', () => {
+  let commercePort: {
+    getCart: ReturnType<typeof vi.fn>;
+    addToCart: ReturnType<typeof vi.fn>;
+    setCartItemQuantity: ReturnType<typeof vi.fn>;
+    removeCartItem: ReturnType<typeof vi.fn>;
+    listVouchers: ReturnType<typeof vi.fn>;
+    previewVoucher: ReturnType<typeof vi.fn>;
+    listAddresses: ReturnType<typeof vi.fn>;
+    estimateShippingFee: ReturnType<typeof vi.fn>;
+    listOrders: ReturnType<typeof vi.fn>;
+    getOrderDetail: ReturnType<typeof vi.fn>;
+  };
+  let registrar: CustomerMcpToolsRegistrar;
+
+  beforeEach(() => {
+    const catalogPort: ICatalogToolPort = {
+      searchProducts: vi.fn(),
+      suggestProducts: vi.fn(),
+      getProductDetail: vi.fn(),
+      getCategories: vi.fn(),
+      getProductFacets: vi.fn(),
+    };
+    commercePort = {
+      getCart: vi.fn(),
+      addToCart: vi.fn(),
+      setCartItemQuantity: vi.fn(),
+      removeCartItem: vi.fn(),
+      listVouchers: vi.fn(),
+      previewVoucher: vi.fn(),
+      listAddresses: vi.fn(),
+      estimateShippingFee: vi.fn(),
+      listOrders: vi.fn(),
+      getOrderDetail: vi.fn(),
+    };
+    registrar = new CustomerMcpToolsRegistrar(
+      commercePort as unknown as ICustomerCommercePort,
+      new GuestMcpToolsRegistrar(catalogPort),
+    );
+  });
+
+  it('never exposes place_order, start_payment, or admin tools to customer MCP', async () => {
+    const { client, close } = await connectCustomerClient(registrar, 'user-a');
+    try {
+      const { tools } = await client.listTools();
+      const names = tools.map((t) => t.name);
+      expect(names).toContain('prepare_checkout_draft');
+      expect(names).toContain('add_to_cart');
+      expect(names).not.toContain('place_order');
+      expect(names).not.toContain('start_payment');
+      expect(names).not.toContain('admin_list_orders');
+      expect(names).not.toContain('get_dashboard_kpis');
+    } finally {
+      await close();
+    }
+  });
+
+  it('always binds cart and order calls to the verified token userId', async () => {
+    commercePort.getCart.mockResolvedValue({
+      items: [],
+      subtotal: 0,
+      lineCount: 0,
+      quantityCount: 0,
+    });
+    commercePort.addToCart.mockResolvedValue({ skuId: 'sku-1', quantity: 2 });
+    commercePort.getOrderDetail.mockResolvedValue({ id: 'ord-1' });
+
+    const { client, close } = await connectCustomerClient(
+      registrar,
+      'verified-user-a',
+    );
+    try {
+      await client.callTool({ name: 'get_cart', arguments: {} });
+      expect(commercePort.getCart).toHaveBeenCalledWith('verified-user-a');
+
+      await client.callTool({
+        name: 'add_to_cart',
+        arguments: { skuId: 'sku-1', quantity: 2 },
+      });
+      expect(commercePort.addToCart).toHaveBeenCalledWith(
+        'verified-user-a',
+        'sku-1',
+        2,
+      );
+
+      await client.callTool({
+        name: 'get_order_detail',
+        arguments: { orderId: 'ord-1' },
+      });
+      expect(commercePort.getOrderDetail).toHaveBeenCalledWith(
+        'verified-user-a',
+        'ord-1',
+      );
+    } finally {
+      await close();
+    }
+  });
+
+  it('prepares CheckoutDraftView with voucher discount, shipping estimate, and blocking warnings', async () => {
+    commercePort.getCart.mockResolvedValue({
+      items: [
+        {
+          skuId: 'sku-ok',
+          productId: 'prod-1',
+          productName: 'Ao So Mi',
+          attributes: { color: 'Trang', size: 'L' },
+          quantity: 2,
+          price: 200000,
+          available: 10,
+          flags: ['priceChanged'],
+        },
+        {
+          skuId: 'sku-oos',
+          productId: 'prod-2',
+          productName: 'Quan Jean',
+          attributes: { size: 'M' },
+          quantity: 1,
+          price: 300000,
+          available: 0,
+          flags: ['outOfStock'],
+        },
+      ],
+      subtotal: 400000,
+      lineCount: 2,
+      quantityCount: 3,
+    });
+    commercePort.previewVoucher.mockResolvedValue({
+      code: 'SALE50',
+      name: 'Giam 50k',
+      discountType: 'FIXED',
+      discountAmount: 50000,
+      subtotal: 400000,
+      total: 350000,
+    });
+    commercePort.estimateShippingFee.mockResolvedValue({ shippingFee: 30000 });
+
+    const { client, close } = await connectCustomerClient(registrar, 'user-a');
+    try {
+      const res = await client.callTool({
+        name: 'prepare_checkout_draft',
+        arguments: { addressId: 'addr-1', voucherCode: 'SALE50' },
+      });
+      const draft = JSON.parse((res.content[0] as { text: string }).text);
+
+      expect(draft).toEqual({
+        type: 'checkout_draft',
+        items: [
+          {
+            skuId: 'sku-ok',
+            productId: 'prod-1',
+            productName: 'Ao So Mi',
+            skuAttributes: 'color: Trang, size: L',
+            quantity: 2,
+            unitPrice: 200000,
+            lineTotal: 400000,
+          },
+        ],
+        subtotal: 400000,
+        voucherCode: 'SALE50',
+        discountAmount: 50000,
+        estimatedShippingFee: 30000,
+        estimatedTotal: 380000,
+        addressId: 'addr-1',
+        warnings: [
+          'Price of Ao So Mi updated to 200000',
+          'SKU sku-oos (Quan Jean) cannot be ordered: outOfStock',
+        ],
+        checkoutAction: {
+          method: 'POST',
+          endpoint: '/api/v1/orders',
+          requiresIdempotencyKey: true,
+        },
+      });
+    } finally {
+      await close();
+    }
+  });
+
+  it('degrades voucher and shipping errors into warnings inside prepare_checkout_draft', async () => {
+    commercePort.getCart.mockResolvedValue({
+      items: [
+        {
+          skuId: 'sku-1',
+          productId: 'p-1',
+          productName: 'T-Shirt',
+          attributes: {},
+          quantity: 1,
+          price: 100000,
+          available: 5,
+          flags: [],
+        },
+      ],
+      subtotal: 100000,
+      lineCount: 1,
+      quantityCount: 1,
+    });
+    commercePort.previewVoucher.mockRejectedValue(new Error('Expired voucher'));
+    commercePort.estimateShippingFee.mockRejectedValue(
+      new Error('Address not found'),
+    );
+
+    const { client, close } = await connectCustomerClient(registrar, 'user-a');
+    try {
+      const res = await client.callTool({
+        name: 'prepare_checkout_draft',
+        arguments: { addressId: 'bad-addr', voucherCode: 'BAD' },
+      });
+      const draft = JSON.parse((res.content[0] as { text: string }).text);
+
+      expect(draft.discountAmount).toBe(0);
+      expect(draft.estimatedShippingFee).toBe(0);
+      expect(draft.estimatedTotal).toBe(100000);
+      expect(draft.warnings).toEqual([
+        'Voucher BAD: Expired voucher',
+        'Shipping estimate unavailable: Address not found',
+      ]);
+    } finally {
+      await close();
+    }
+  });
+
+  it('ignores any spoofed userId argument and isolates Customer A vs Customer B sessions', async () => {
+    commercePort.getCart.mockResolvedValue({
+      items: [],
+      subtotal: 0,
+      lineCount: 0,
+      quantityCount: 0,
+    });
+    commercePort.listOrders.mockResolvedValue({ data: [], meta: {} });
+
+    const clientA = await connectCustomerClient(registrar, 'customer-a');
+    const clientB = await connectCustomerClient(registrar, 'customer-b');
+    try {
+      await clientA.client.callTool({
+        name: 'get_cart',
+        arguments: { userId: 'customer-b' },
+      });
+      await clientB.client.callTool({
+        name: 'list_my_orders',
+        arguments: { limit: 10, userId: 'customer-a' },
+      });
+
+      expect(commercePort.getCart).toHaveBeenCalledWith('customer-a');
+      expect(commercePort.getCart).not.toHaveBeenCalledWith('customer-b');
+      expect(commercePort.listOrders).toHaveBeenCalledWith({
+        userId: 'customer-b',
+        limit: 10,
+        cursor: undefined,
+        status: undefined,
+      });
+      expect(commercePort.listOrders).not.toHaveBeenCalledWith(
+        expect.objectContaining({ userId: 'customer-a' }),
+      );
+    } finally {
+      await Promise.all([clientA.close(), clientB.close()]);
+    }
+  });
+
+  it('binds userId from token sub across cart mutation, voucher, address, and shipping tools', async () => {
+    commercePort.setCartItemQuantity.mockResolvedValue({
+      skuId: 'sku-1',
+      quantity: 5,
+    });
+    commercePort.removeCartItem.mockResolvedValue(undefined);
+    commercePort.listVouchers.mockResolvedValue([{ code: 'SALE50' }]);
+    commercePort.previewVoucher.mockResolvedValue({
+      code: 'SALE50',
+      discountAmount: 50000,
+    });
+    commercePort.listAddresses.mockResolvedValue([{ id: 'addr-1' }]);
+    commercePort.estimateShippingFee.mockResolvedValue({ shippingFee: 30000 });
+
+    const { client, close } = await connectCustomerClient(
+      registrar,
+      'verified-user-a',
+    );
+    try {
+      await client.callTool({
+        name: 'set_cart_item_qty',
+        arguments: { skuId: 'sku-1', quantity: 5 },
+      });
+      expect(commercePort.setCartItemQuantity).toHaveBeenCalledWith(
+        'verified-user-a',
+        'sku-1',
+        5,
+      );
+
+      const rmRes = await client.callTool({
+        name: 'remove_cart_item',
+        arguments: { skuId: 'sku-1' },
+      });
+      expect(commercePort.removeCartItem).toHaveBeenCalledWith(
+        'verified-user-a',
+        'sku-1',
+      );
+      expect(JSON.parse((rmRes.content[0] as { text: string }).text)).toEqual({
+        removed: true,
+        skuId: 'sku-1',
+      });
+
+      await client.callTool({ name: 'list_my_vouchers', arguments: {} });
+      expect(commercePort.listVouchers).toHaveBeenCalledWith('verified-user-a');
+
+      await client.callTool({
+        name: 'preview_voucher',
+        arguments: { code: 'SALE50' },
+      });
+      expect(commercePort.previewVoucher).toHaveBeenCalledWith(
+        'verified-user-a',
+        'SALE50',
+      );
+
+      await client.callTool({ name: 'list_my_addresses', arguments: {} });
+      expect(commercePort.listAddresses).toHaveBeenCalledWith(
+        'verified-user-a',
+      );
+
+      await client.callTool({
+        name: 'estimate_shipping_fee',
+        arguments: { addressId: 'addr-1', weightInGrams: 500 },
+      });
+      expect(commercePort.estimateShippingFee).toHaveBeenCalledWith({
+        userId: 'verified-user-a',
+        addressId: 'addr-1',
+        wardCode: undefined,
+        weightInGrams: 500,
+      });
+    } finally {
+      await close();
+    }
+  });
+});

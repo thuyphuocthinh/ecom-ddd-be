@@ -1,0 +1,157 @@
+import { Inject, Injectable } from '@nestjs/common';
+import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { z } from 'zod';
+import { OPS_TOOL_PORT, type IOpsToolPort } from '../ports/ops-tool.port.js';
+import {
+  MCP_READ_ONLY_ANNOTATIONS,
+  runMcpTool,
+} from './mcp-tool-helpers.util.js';
+
+@Injectable()
+export class OpsMcpToolsRegistrar {
+  constructor(
+    @Inject(OPS_TOOL_PORT)
+    private readonly opsPort: IOpsToolPort,
+  ) {}
+
+  registerOrders(server: McpServer): void {
+    server.registerTool(
+      'admin_list_orders',
+      {
+        description:
+          'List orders across all customers with status, payment method and search filters.',
+        inputSchema: {
+          page: z.number().int().min(1).max(100).optional(),
+          limit: z.number().int().min(1).max(50).optional(),
+          status: z
+            .enum([
+              'PENDING',
+              'PAYMENT_PROCESSING',
+              'CONFIRMED',
+              'SHIPPING',
+              'DELIVERED',
+              'CANCELLED',
+              'EXPIRED',
+            ])
+            .optional(),
+          paymentMethod: z.enum(['COD', 'ONLINE']).optional(),
+          q: z.string().trim().max(100).optional(),
+        },
+        annotations: MCP_READ_ONLY_ANNOTATIONS,
+      },
+      async (args) =>
+        runMcpTool(() =>
+          this.opsPort.listOrders({
+            page: args.page ?? 1,
+            limit: args.limit ?? 20,
+            status: args.status,
+            paymentMethod: args.paymentMethod,
+            q: args.q,
+          }),
+        ),
+    );
+
+    server.registerTool(
+      'admin_get_order',
+      {
+        description: 'Get full admin details for any order ID.',
+        inputSchema: {
+          orderId: z.string().trim().min(1),
+        },
+        annotations: MCP_READ_ONLY_ANNOTATIONS,
+      },
+      async ({ orderId }) =>
+        runMcpTool(() => this.opsPort.getOrderDetail(orderId)),
+    );
+
+    server.registerTool(
+      'admin_order_counts',
+      {
+        description: 'Get order count grouped by status.',
+        inputSchema: {},
+        annotations: MCP_READ_ONLY_ANNOTATIONS,
+      },
+      async () => runMcpTool(() => this.opsPort.getOrderCounts()),
+    );
+  }
+
+  registerInventory(server: McpServer): void {
+    server.registerTool(
+      'list_inventory',
+      {
+        description:
+          'List SKU stock levels filtered by LOW/OUT stock or keyword.',
+        inputSchema: {
+          page: z.number().int().min(1).max(100).optional(),
+          limit: z.number().int().min(1).max(50).optional(),
+          status: z.enum(['LOW', 'OUT']).optional(),
+          q: z.string().trim().max(100).optional(),
+        },
+        annotations: MCP_READ_ONLY_ANNOTATIONS,
+      },
+      async (args) =>
+        runMcpTool(() =>
+          this.opsPort.listInventory({
+            page: args.page ?? 1,
+            limit: args.limit ?? 20,
+            status: args.status,
+            q: args.q,
+          }),
+        ),
+    );
+
+    server.registerTool(
+      'get_inventory_stats',
+      {
+        description:
+          'Get overall SKU counts, total stock, low-stock and out-of-stock counts.',
+        inputSchema: {},
+        annotations: MCP_READ_ONLY_ANNOTATIONS,
+      },
+      async () => runMcpTool(() => this.opsPort.getInventoryStats()),
+    );
+  }
+
+  registerAnalytics(server: McpServer): void {
+    server.registerTool(
+      'get_dashboard_kpis',
+      {
+        description:
+          'Get revenue, order volume and conversion KPIs for the past N days.',
+        inputSchema: {
+          rangeDays: z.number().int().min(1).max(365).optional(),
+        },
+        annotations: MCP_READ_ONLY_ANNOTATIONS,
+      },
+      async ({ rangeDays }) =>
+        runMcpTool(() => this.opsPort.getDashboardKpis(rangeDays ?? 7)),
+    );
+
+    server.registerTool(
+      'get_revenue_chart',
+      {
+        description:
+          'Get daily revenue chart comparing current vs previous period.',
+        inputSchema: {
+          rangeDays: z.number().int().min(1).max(365).optional(),
+        },
+        annotations: MCP_READ_ONLY_ANNOTATIONS,
+      },
+      async ({ rangeDays }) =>
+        runMcpTool(() => this.opsPort.getRevenueChart(rangeDays ?? 7)),
+    );
+
+    server.registerTool(
+      'get_top_products',
+      {
+        description: 'Get top performing products by revenue and units sold.',
+        inputSchema: {
+          limit: z.number().int().min(1).max(20).optional(),
+        },
+        annotations: MCP_READ_ONLY_ANNOTATIONS,
+      },
+      async ({ limit }) =>
+        runMcpTool(() => this.opsPort.getTopProducts(limit ?? 5)),
+    );
+  }
+}

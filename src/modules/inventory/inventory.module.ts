@@ -68,6 +68,6 @@ const CommandHandlers = [
     ...CommandHandlers,
   ],
   controllers: [AdminInventoryController],
-  exports: [StockAvailabilityService], // the cart reads the stock of many SKUs at once with it
+  exports: [StockAvailabilityService, AdminInventoryService], // the cart reads the stock of many SKUs at once with it
 })
 export class InventoryModule {}

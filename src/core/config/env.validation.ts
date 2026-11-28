@@ -208,6 +208,7 @@ export function validateEnv(
   validateCloudinary(config, errors);
   validatePayment(config, errors);
   validateBackupConfig(config, errors);
+  validateAiAssistantConfig(config, errors);
 
   for (const name of OPTIONAL_POSITIVE_INT_VARS) {
     if (config[name] === undefined) continue;
@@ -396,5 +397,40 @@ function validateBackupConfig(
         errors.push(`${name} must be provided when BACKUP_STORAGE_DRIVER=r2`);
       }
     }
+  }
+}
+
+/** Validate optional AI Assistant & MCP integration settings when configured. */
+function validateAiAssistantConfig(
+  config: Record<string, unknown>,
+  errors: string[],
+): void {
+  const present = (name: string) =>
+    typeof config[name] === 'string' && (config[name] as string).trim() !== '';
+
+  if (present('AGENT_CORE_BASE_URL')) {
+    const url = (config.AGENT_CORE_BASE_URL as string).trim();
+    if (!/^https?:\/\/.+/.test(url)) {
+      errors.push(
+        'AGENT_CORE_BASE_URL must be a valid http:// or https:// URL',
+      );
+    }
+  }
+
+  if (
+    present('AI_DELEGATION_JWT_SECRET') &&
+    (config.AI_DELEGATION_JWT_SECRET as string).trim().length <
+      JWT_SECRET_MIN_LENGTH
+  ) {
+    errors.push(
+      `AI_DELEGATION_JWT_SECRET must be at least ${JWT_SECRET_MIN_LENGTH} characters`,
+    );
+  }
+
+  if (
+    present('MCP_SERVER_INTERNAL_API_KEY') &&
+    (config.MCP_SERVER_INTERNAL_API_KEY as string).trim().length < 16
+  ) {
+    errors.push('MCP_SERVER_INTERNAL_API_KEY must be at least 16 characters');
   }
 }

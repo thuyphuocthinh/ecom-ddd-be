@@ -185,12 +185,13 @@ async function main() {
     const roleIdMap = new Map();
     for (const role of ROLES) {
       const res = await client.query(
-        `INSERT INTO "roles" ("id", "code", "name", "description", "is_system")
-         VALUES ($1, $2, $3, $4, $5)
+        `INSERT INTO "roles" ("id", "code", "name", "description", "is_system", "updated_at")
+         VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP)
          ON CONFLICT ("code") DO UPDATE
          SET "name" = EXCLUDED."name",
              "description" = EXCLUDED."description",
-             "is_system" = EXCLUDED."is_system"
+             "is_system" = EXCLUDED."is_system",
+             "updated_at" = CURRENT_TIMESTAMP
          RETURNING "id", "code";`,
         [generateId(), role.code, role.name, role.description, role.isSystem],
       );

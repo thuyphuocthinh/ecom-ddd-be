@@ -30,6 +30,7 @@ function getHttpStatusTitle(status: number): string {
     [HttpStatus.TOO_MANY_REQUESTS]: 'Too Many Requests',
     [HttpStatus.PAYLOAD_TOO_LARGE]: 'Payload Too Large',
     [HttpStatus.INTERNAL_SERVER_ERROR]: 'Internal Server Error',
+    [HttpStatus.BAD_GATEWAY]: 'Bad Gateway',
     [HttpStatus.SERVICE_UNAVAILABLE]: 'Service Unavailable',
   };
   return titles[status] || 'Error';

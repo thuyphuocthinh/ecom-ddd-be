@@ -747,3 +747,47 @@ export const ShippingErrorCodes = {
     status: HttpStatus.UNAUTHORIZED,
   },
 };
+
+export const AiAssistantErrorCodes = {
+  NOT_CONFIGURED: {
+    code: 'AI-001',
+    message: 'Dịch vụ trợ lý AI chưa được cấu hình đầy đủ',
+    status: HttpStatus.SERVICE_UNAVAILABLE,
+  },
+  UPSTREAM_UNAVAILABLE: {
+    code: 'AI-002',
+    message: 'Dịch vụ AI tạm thời không phản hồi, vui lòng thử lại sau',
+    status: HttpStatus.SERVICE_UNAVAILABLE,
+  },
+  UPSTREAM_ERROR: {
+    code: 'AI-003',
+    message: 'Dịch vụ AI trả về lỗi khi xử lý yêu cầu',
+    status: HttpStatus.BAD_GATEWAY,
+  },
+  INVALID_INTERNAL_API_KEY: {
+    code: 'AI-004',
+    message: 'Khóa xác thực nội bộ MCP không hợp lệ',
+    status: HttpStatus.FORBIDDEN,
+  },
+  INVALID_DELEGATION_TOKEN: {
+    code: 'AI-005',
+    message:
+      'Delegation token ủy quyền gọi tool AI không hợp lệ hoặc đã hết hạn',
+    status: HttpStatus.FORBIDDEN,
+  },
+  INSUFFICIENT_DELEGATION_SCOPE: {
+    code: 'AI-006',
+    message: 'Delegation token không đủ phạm vi quyền cho domain MCP này',
+    status: HttpStatus.FORBIDDEN,
+  },
+  UNSUPPORTED_MCP_DOMAIN: {
+    code: 'AI-007',
+    message: 'Domain MCP không được hỗ trợ',
+    status: HttpStatus.BAD_REQUEST,
+  },
+  SESSION_FORBIDDEN: {
+    code: 'AI-008',
+    message: 'Phiên hội thoại AI này không thuộc quyền sở hữu của bạn',
+    status: HttpStatus.FORBIDDEN,
+  },
+};

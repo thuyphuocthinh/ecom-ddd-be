@@ -1,0 +1,116 @@
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
+import {
+  ArrayMaxSize,
+  IsArray,
+  IsIn,
+  IsInt,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  IsUrl,
+  IsUUID,
+  Max,
+  MaxLength,
+  Min,
+} from 'class-validator';
+
+const IMAGE_URL_OPTIONS = {
+  require_protocol: true,
+  protocols: ['http', 'https'],
+  require_tld: false,
+};
+
+export class AiChatRequestDto {
+  @ApiProperty({ description: 'Câu hỏi hoặc chỉ thị gửi tới AI Assistant' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(4000)
+  prompt!: string;
+
+  @ApiPropertyOptional({ description: 'UUID phiên chat để tiếp tục hội thoại' })
+  @IsOptional()
+  @IsUUID('all')
+  sessionId?: string;
+
+  @ApiPropertyOptional({
+    description: 'URL ảnh đã upload (khuyên dùng thay Base64)',
+  })
+  @IsOptional()
+  @IsUrl(IMAGE_URL_OPTIONS)
+  imageUrl?: string;
+
+  @ApiPropertyOptional({ description: 'Dữ liệu ảnh Base64 (tổng body <= 1MB)' })
+  @IsOptional()
+  @IsString()
+  imageBase64?: string;
+
+  @ApiPropertyOptional({ type: [String], maxItems: 5 })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(5)
+  @IsUrl(IMAGE_URL_OPTIONS, { each: true })
+  images?: string[];
+
+  @ApiPropertyOptional({ example: 'web' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  channelType?: string;
+
+  @ApiPropertyOptional({ example: 'direct' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  sessionType?: string;
+}
+
+export class AiApproveRequestDto {
+  @ApiProperty()
+  @IsUUID('all')
+  sessionId!: string;
+
+  @ApiProperty()
+  @IsString()
+  @IsNotEmpty()
+  messageId!: string;
+
+  @ApiProperty({ enum: ['approve', 'reject'] })
+  @IsIn(['approve', 'reject'])
+  action!: 'approve' | 'reject';
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  selectedCandidateId?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  selectedProvider?: string;
+}
+
+export class AiStreamReconnectQueryDto {
+  @ApiProperty()
+  @IsUUID('all')
+  sessionId!: string;
+
+  @ApiProperty()
+  @IsString()
+  @IsNotEmpty()
+  messageId!: string;
+}
+
+export class AiHistoryQueryDto {
+  @ApiProperty()
+  @IsUUID('all')
+  sessionId!: string;
+
+  @ApiPropertyOptional({ minimum: 1, maximum: 100 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  limit?: number;
+}

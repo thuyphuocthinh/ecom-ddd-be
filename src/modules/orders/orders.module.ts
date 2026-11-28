@@ -112,5 +112,6 @@ const QueryHandlers = [
     ...CommandHandlers,
     ...QueryHandlers,
   ],
+  exports: [AdminOrderService],
 })
 export class OrdersModule {}
