@@ -10,7 +10,10 @@ import type {
   McpSearchHelpDocsInput,
   McpSearchHelpDocsResult,
 } from '../../application/ports/knowledge-tool.port.js';
-import { rerankKnowledgeHits } from '../../domain/services/knowledge-chunker.util.js';
+import {
+  rerankKnowledgeHits,
+  stripVietnameseAccents,
+} from '../../domain/services/knowledge-chunker.util.js';
 
 const RRF_K = 60;
 const BRANCH_CANDIDATE_LIMIT = 20;
@@ -26,6 +29,18 @@ interface RawRrfCandidateRow {
   content: string;
   chunkIndex: number;
   rrfScore: number;
+}
+
+function buildOrTsQuery(rawQuery: string): string {
+  const norm = stripVietnameseAccents(rawQuery);
+  const tokens = Array.from(
+    new Set(
+      norm
+        .split(/[^a-z0-9]+/)
+        .filter((token) => token.length >= 2 || /^\d+$/.test(token)),
+    ),
+  );
+  return tokens.join(' | ');
 }
 
 @Injectable()
@@ -45,6 +60,7 @@ export class KnowledgeMcpAdapter implements IKnowledgeToolPort {
       safeLimit * POOL_MULTIPLIER,
       MIN_POOL_LIMIT,
     );
+    const orTsQuery = buildOrTsQuery(cleanQuery);
     const audienceSql = Prisma.join(
       input.allowedAudiences.map((a) => Prisma.sql`${a}::"KnowledgeAudience"`),
     );
@@ -56,6 +72,7 @@ export class KnowledgeMcpAdapter implements IKnowledgeToolPort {
       WITH q AS (
         SELECT
           websearch_to_tsquery('simple', public.immutable_unaccent(${cleanQuery})) AS tsq,
+          CASE WHEN ${orTsQuery} <> '' THEN to_tsquery('simple', ${orTsQuery}) ELSE NULL::tsquery END AS ortq,
           lower(public.immutable_unaccent(${cleanQuery})) AS uq
       ),
       scoped AS (
@@ -65,6 +82,7 @@ export class KnowledgeMcpAdapter implements IKnowledgeToolPort {
           c."heading",
           c."content",
           c."searchVector",
+          to_tsvector('simple', public.immutable_unaccent(d."title")) AS "titleVector",
           d."slug",
           d."title",
           d."category"::text AS "category",
@@ -79,11 +97,20 @@ export class KnowledgeMcpAdapter implements IKnowledgeToolPort {
         SELECT
           "id",
           ROW_NUMBER() OVER (
-            ORDER BY ts_rank_cd("searchVector", q.tsq) DESC, "chunkIndex" ASC
+            ORDER BY (
+              COALESCE(ts_rank_cd("searchVector", q.tsq), 0) * 2.0
+              + CASE
+                  WHEN q.ortq IS NOT NULL
+                    THEN COALESCE(ts_rank_cd("searchVector" || "titleVector", q.ortq), 0)
+                  ELSE 0
+                END
+            ) DESC,
+            "chunkIndex" ASC
           ) AS rank
         FROM scoped
         CROSS JOIN q
         WHERE "searchVector" @@ q.tsq
+           OR (q.ortq IS NOT NULL AND ("searchVector" || "titleVector") @@ q.ortq)
         LIMIT ${BRANCH_CANDIDATE_LIMIT}
       ),
       trgm AS (

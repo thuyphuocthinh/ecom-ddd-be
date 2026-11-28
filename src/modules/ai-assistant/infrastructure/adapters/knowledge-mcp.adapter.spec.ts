@@ -66,6 +66,8 @@ describe('KnowledgeMcpAdapter', () => {
     expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
     const sqlArg = prisma.$queryRaw.mock.calls[0][0];
     expect(sqlArg.strings.join(' ')).toContain('immutable_unaccent');
+    expect(sqlArg.strings.join(' ')).toContain('titleVector');
+    expect(sqlArg.values).toContain('doi | tra | 7 | ngay');
     expect(sqlArg.values).toContain('STOREFRONT');
     expect(sqlArg.values).toContain('ALL');
     expect(sqlArg.values).not.toContain('ADMIN_OPS');

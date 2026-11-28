@@ -186,9 +186,10 @@ export function rerankKnowledgeHits(
   );
 
   const scored = candidates.map((candidate) => {
+    const normTitle = stripVietnameseAccents(candidate.title);
     const normHeading = stripVietnameseAccents(candidate.heading);
     const normContent = stripVietnameseAccents(candidate.content);
-    const normCombined = `${normHeading} ${normContent}`;
+    const normCombined = `${normTitle} ${normHeading} ${normContent}`;
 
     let bonus = 0;
     if (normQuery.length >= 4) {
