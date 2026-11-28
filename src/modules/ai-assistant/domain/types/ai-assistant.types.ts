@@ -8,6 +8,19 @@ export const DELEGATION_TOKEN_TTL_SECONDS = 300; // 5 minutes
 export type McpDomain =
   'guest' | 'customer' | 'ops-orders' | 'ops-inventory' | 'ops-analytics';
 
+export type OpsChatDomain = Exclude<McpDomain, 'guest' | 'customer'>;
+
+export const GUEST_MCP_PROVIDERS = ['ecom_guest'] as const;
+export const CUSTOMER_MCP_PROVIDERS = ['ecom_guest', 'ecom_customer'] as const;
+export const OPS_DOMAIN_TO_MCP_PROVIDERS: Record<
+  OpsChatDomain,
+  readonly string[]
+> = {
+  'ops-orders': ['ecom_ops_orders'],
+  'ops-inventory': ['ecom_ops_inventory'],
+  'ops-analytics': ['ecom_ops_analytics'],
+};
+
 export const CUSTOMER_DELEGATION_SCOPES = [
   'catalog:read',
   'cart:write',

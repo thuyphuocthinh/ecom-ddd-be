@@ -20,6 +20,7 @@ export interface UpstreamChatPayload {
   images?: string[];
   channelType?: string;
   sessionType?: string;
+  allowedProviders?: readonly string[];
 }
 
 export interface UpstreamApprovePayload {

@@ -98,6 +98,7 @@ export class CatalogMcpAdapter implements ICatalogToolPort {
       name: product.name,
       slug: product.slug,
       categoryName: product.categoryName,
+      thumbnailUrl: product.thumbnail ?? product.images?.[0] ?? null,
       minPrice: product.minPrice,
       onSale: product.onSale,
       discountPercent: product.discountPercent,

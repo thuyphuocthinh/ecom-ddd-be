@@ -5,7 +5,11 @@ import type { IMcpUserPermissionPort } from '../../application/ports/mcp-user-pe
 import { AgentProxyService } from '../../application/services/agent-proxy.service.js';
 import { AiSessionOwnershipService } from '../../application/services/ai-session-ownership.service.js';
 import { DelegationTokenService } from '../../application/services/delegation-token.service.js';
-import { CUSTOMER_DELEGATION_SCOPES } from '../../domain/types/ai-assistant.types.js';
+import {
+  CUSTOMER_DELEGATION_SCOPES,
+  CUSTOMER_MCP_PROVIDERS,
+  GUEST_MCP_PROVIDERS,
+} from '../../domain/types/ai-assistant.types.js';
 import { AiAssistantDomainException } from '../../domain/exceptions/ai-assistant.exception.js';
 import { AiChatController } from './ai-chat.controller.js';
 
@@ -77,7 +81,7 @@ describe('AiChatController', () => {
       expect(delegationTokenService.mintToken).not.toHaveBeenCalled();
       expect(sessionOwnership.claimIfUnownedOrVerify).not.toHaveBeenCalled();
       expect(agentProxy.streamChat).toHaveBeenCalledWith(
-        dto,
+        { ...dto, allowedProviders: GUEST_MCP_PROVIDERS },
         undefined,
         res,
         expect.any(Function),
@@ -118,7 +122,7 @@ describe('AiChatController', () => {
         CUSTOMER_DELEGATION_SCOPES,
       );
       expect(agentProxy.streamChat).toHaveBeenCalledWith(
-        dto,
+        { ...dto, allowedProviders: CUSTOMER_MCP_PROVIDERS },
         'minted-jwt',
         res,
         expect.any(Function),
@@ -222,17 +226,35 @@ describe('AiChatController', () => {
         'staff-1',
         ['ops:orders:read'],
       );
+      expect(agentProxy.streamChat).toHaveBeenLastCalledWith(
+        { ...dto, allowedProviders: ['ecom_ops_orders'] },
+        'minted-jwt',
+        res,
+        expect.any(Function),
+      );
 
       await controller.opsInventoryChat(ADMIN_USER, dto, res);
       expect(delegationTokenService.mintToken).toHaveBeenLastCalledWith(
         'staff-1',
         ['ops:inventory:read'],
       );
+      expect(agentProxy.streamChat).toHaveBeenLastCalledWith(
+        { ...dto, allowedProviders: ['ecom_ops_inventory'] },
+        'minted-jwt',
+        res,
+        expect.any(Function),
+      );
 
       await controller.opsAnalyticsChat(ADMIN_USER, dto, res);
       expect(delegationTokenService.mintToken).toHaveBeenLastCalledWith(
         'staff-1',
         ['ops:analytics:read'],
+      );
+      expect(agentProxy.streamChat).toHaveBeenLastCalledWith(
+        { ...dto, allowedProviders: ['ecom_ops_analytics'] },
+        'minted-jwt',
+        res,
+        expect.any(Function),
       );
 
       expect(sessionOwnership.claimIfUnownedOrVerify).toHaveBeenCalledTimes(3);

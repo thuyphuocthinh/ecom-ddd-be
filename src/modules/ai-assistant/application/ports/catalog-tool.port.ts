@@ -14,6 +14,7 @@ export interface McpProductSummaryView {
   name: string;
   slug: string | null;
   categoryName: string | null;
+  thumbnailUrl: string | null;
   minPrice: number | null;
   onSale: boolean;
   discountPercent: number;

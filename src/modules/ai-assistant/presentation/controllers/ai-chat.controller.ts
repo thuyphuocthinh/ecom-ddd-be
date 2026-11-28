@@ -39,7 +39,11 @@ import { DelegationTokenService } from '../../application/services/delegation-to
 import { AiAssistantDomainException } from '../../domain/exceptions/ai-assistant.exception.js';
 import {
   CUSTOMER_DELEGATION_SCOPES,
+  CUSTOMER_MCP_PROVIDERS,
+  GUEST_MCP_PROVIDERS,
   OPS_DOMAIN_REQUIRED_PERMISSIONS,
+  OPS_DOMAIN_TO_MCP_PROVIDERS,
+  type OpsChatDomain,
 } from '../../domain/types/ai-assistant.types.js';
 import {
   AiApproveRequestDto,
@@ -95,8 +99,11 @@ export class AiChatController {
         'guest',
       );
     }
-    await this.agentProxy.streamChat(dto, undefined, res, (sid) =>
-      this.sessionOwnership.bindSessionOwner(sid, 'guest'),
+    await this.agentProxy.streamChat(
+      { ...dto, allowedProviders: GUEST_MCP_PROVIDERS },
+      undefined,
+      res,
+      (sid) => this.sessionOwnership.bindSessionOwner(sid, 'guest'),
     );
   }
 
@@ -123,8 +130,11 @@ export class AiChatController {
       user.id,
       CUSTOMER_DELEGATION_SCOPES,
     );
-    await this.agentProxy.streamChat(dto, token, res, (sid) =>
-      this.sessionOwnership.bindSessionOwner(sid, user.id),
+    await this.agentProxy.streamChat(
+      { ...dto, allowedProviders: CUSTOMER_MCP_PROVIDERS },
+      token,
+      res,
+      (sid) => this.sessionOwnership.bindSessionOwner(sid, user.id),
     );
   }
 
@@ -278,7 +288,7 @@ export class AiChatController {
   }
 
   private async streamOpsChat(
-    domain: 'ops-orders' | 'ops-inventory' | 'ops-analytics',
+    domain: OpsChatDomain,
     user: ICurrentUser,
     dto: AiChatRequestDto,
     res: Response,
@@ -291,8 +301,11 @@ export class AiChatController {
     }
     const scope = OPS_DOMAIN_REQUIRED_PERMISSIONS[domain].scope;
     const token = await this.delegationTokenService.mintToken(user.id, [scope]);
-    await this.agentProxy.streamChat(dto, token, res, (sid) =>
-      this.sessionOwnership.bindSessionOwner(sid, user.id),
+    await this.agentProxy.streamChat(
+      { ...dto, allowedProviders: OPS_DOMAIN_TO_MCP_PROVIDERS[domain] },
+      token,
+      res,
+      (sid) => this.sessionOwnership.bindSessionOwner(sid, user.id),
     );
   }
 }
