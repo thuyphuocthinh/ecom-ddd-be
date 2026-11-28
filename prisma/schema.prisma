@@ -702,6 +702,68 @@ model CarrierLocationMapping {
   @@index([carrier, wardCode])
 }
 
+enum KnowledgeAudience {
+  STOREFRONT
+  ADMIN_OPS
+  ALL
+}
+
+enum KnowledgeCategory {
+  POLICY
+  SHIPPING
+  PAYMENT
+  SIZE_GUIDE
+  OPS_SOP
+  SYSTEM_GUIDE
+}
+
+enum KnowledgeSourceType {
+  SEED_MD
+  UPLOAD_PDF
+  UPLOAD_MD
+  UPLOAD_TEXT
+}
+
+model KnowledgeDocument {
+  id               String              @id
+  slug             String              @unique @db.VarChar(150)
+  title            String              @db.VarChar(255)
+  audience         KnowledgeAudience
+  category         KnowledgeCategory
+  sourceType       KnowledgeSourceType @default(UPLOAD_MD)
+  sourcePath       String?             @db.VarChar(255)
+  originalFilename String?             @db.VarChar(255)
+  mimeType         String?             @db.VarChar(100)
+  fileSizeBytes    Int?
+  chunkCount       Int                 @default(0)
+  uploadedById     String?
+  isPublished      Boolean             @default(true)
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+
+  chunks KnowledgeChunk[]
+
+  @@index([audience, isPublished, category])
+  @@index([sourceType, sourcePath])
+}
+
+model KnowledgeChunk {
+  id           String                   @id
+  documentId   String
+  chunkIndex   Int
+  heading      String                   @db.VarChar(255)
+  content      String                   @db.Text
+  searchVector Unsupported("tsvector")? @default(dbgenerated("to_tsvector('simple'::regconfig, immutable_unaccent((((COALESCE(heading, ''::character varying))::text || ' '::text) || COALESCE(content, ''::text))))"))
+  createdAt    DateTime                 @default(now())
+  updatedAt    DateTime                 @updatedAt
+
+  document KnowledgeDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@unique([documentId, chunkIndex])
+  @@index([searchVector], type: Gin)
+  @@index([content(ops: raw("gin_trgm_ops"))], type: Gin)
+}
+
 
 
 

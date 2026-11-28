@@ -1,17 +1,32 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
+import { KnowledgeAudience } from '@prisma/client';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { OPS_TOOL_PORT, type IOpsToolPort } from '../ports/ops-tool.port.js';
 import {
+  KNOWLEDGE_TOOL_PORT,
+  type IKnowledgeToolPort,
+} from '../ports/knowledge-tool.port.js';
+import {
   MCP_READ_ONLY_ANNOTATIONS,
+  registerSearchHelpDocsTool,
   runMcpTool,
 } from './mcp-tool-helpers.util.js';
+
+const OPS_ALLOWED_AUDIENCES: readonly KnowledgeAudience[] = [
+  KnowledgeAudience.STOREFRONT,
+  KnowledgeAudience.ADMIN_OPS,
+  KnowledgeAudience.ALL,
+];
 
 @Injectable()
 export class OpsMcpToolsRegistrar {
   constructor(
     @Inject(OPS_TOOL_PORT)
     private readonly opsPort: IOpsToolPort,
+    @Optional()
+    @Inject(KNOWLEDGE_TOOL_PORT)
+    private readonly knowledgePort?: IKnowledgeToolPort,
   ) {}
 
   registerOrders(server: McpServer): void {
@@ -73,6 +88,8 @@ export class OpsMcpToolsRegistrar {
       },
       async () => runMcpTool(() => this.opsPort.getOrderCounts()),
     );
+
+    this.registerSharedKnowledgeTool(server);
   }
 
   registerInventory(server: McpServer): void {
@@ -110,6 +127,8 @@ export class OpsMcpToolsRegistrar {
       },
       async () => runMcpTool(() => this.opsPort.getInventoryStats()),
     );
+
+    this.registerSharedKnowledgeTool(server);
   }
 
   registerAnalytics(server: McpServer): void {
@@ -152,6 +171,17 @@ export class OpsMcpToolsRegistrar {
       },
       async ({ limit }) =>
         runMcpTool(() => this.opsPort.getTopProducts(limit ?? 5)),
+    );
+
+    this.registerSharedKnowledgeTool(server);
+  }
+
+  private registerSharedKnowledgeTool(server: McpServer): void {
+    if (!this.knowledgePort) return;
+    registerSearchHelpDocsTool(
+      server,
+      this.knowledgePort,
+      OPS_ALLOWED_AUDIENCES,
     );
   }
 }

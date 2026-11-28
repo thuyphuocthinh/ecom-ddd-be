@@ -42,6 +42,10 @@ export const Permission = {
 
   // Dashboard & Analytics
   DASHBOARD_READ: 'dashboard:read',
+
+  // Knowledge Base (AI RAG)
+  KNOWLEDGE_READ: 'knowledge:read',
+  KNOWLEDGE_WRITE: 'knowledge:write',
 } as const;
 
 export type Permission = (typeof Permission)[keyof typeof Permission];
@@ -80,6 +84,8 @@ export const ROLE_PERMISSIONS_MAP: Record<UserRole, readonly Permission[]> = {
     Permission.VOUCHERS_UPDATE,
     Permission.USERS_READ,
     Permission.DASHBOARD_READ,
+    Permission.KNOWLEDGE_READ,
+    Permission.KNOWLEDGE_WRITE,
   ],
 
   // Catalog Manager: product & category lifecycle

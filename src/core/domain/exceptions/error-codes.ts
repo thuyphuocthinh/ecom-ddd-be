@@ -790,4 +790,21 @@ export const AiAssistantErrorCodes = {
     message: 'Phiên hội thoại AI này không thuộc quyền sở hữu của bạn',
     status: HttpStatus.FORBIDDEN,
   },
+  KNOWLEDGE_INVALID_FILE: {
+    code: 'AI-009',
+    message:
+      'Tệp tài liệu không hợp lệ (chỉ hỗ trợ .pdf, .md, .txt tối đa 10MB)',
+    status: HttpStatus.BAD_REQUEST,
+  },
+  KNOWLEDGE_EMPTY_TEXT: {
+    code: 'AI-010',
+    message:
+      'Không trích xuất được nội dung văn bản từ tệp (PDF scan ảnh chưa có text layer)',
+    status: HttpStatus.UNPROCESSABLE_ENTITY,
+  },
+  KNOWLEDGE_NOT_FOUND: {
+    code: 'AI-011',
+    message: 'Không tìm thấy tài liệu tri thức',
+    status: HttpStatus.NOT_FOUND,
+  },
 };

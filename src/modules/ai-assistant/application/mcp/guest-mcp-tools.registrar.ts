@@ -1,4 +1,5 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
+import { KnowledgeAudience } from '@prisma/client';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import {
@@ -6,7 +7,12 @@ import {
   type ICatalogToolPort,
 } from '../ports/catalog-tool.port.js';
 import {
+  KNOWLEDGE_TOOL_PORT,
+  type IKnowledgeToolPort,
+} from '../ports/knowledge-tool.port.js';
+import {
   MCP_READ_ONLY_ANNOTATIONS,
+  registerSearchHelpDocsTool,
   runMcpTool,
 } from './mcp-tool-helpers.util.js';
 
@@ -15,6 +21,9 @@ export class GuestMcpToolsRegistrar {
   constructor(
     @Inject(CATALOG_TOOL_PORT)
     private readonly catalogPort: ICatalogToolPort,
+    @Optional()
+    @Inject(KNOWLEDGE_TOOL_PORT)
+    private readonly knowledgePort?: IKnowledgeToolPort,
   ) {}
 
   register(server: McpServer): void {
@@ -119,5 +128,12 @@ export class GuestMcpToolsRegistrar {
           }),
         ),
     );
+
+    if (this.knowledgePort) {
+      registerSearchHelpDocsTool(server, this.knowledgePort, [
+        KnowledgeAudience.STOREFRONT,
+        KnowledgeAudience.ALL,
+      ]);
+    }
   }
 }

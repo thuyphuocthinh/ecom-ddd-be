@@ -10,15 +10,20 @@ import { McpServerFactoryService } from './application/mcp/mcp-server-factory.se
 import { OpsMcpToolsRegistrar } from './application/mcp/ops-mcp-tools.registrar.js';
 import { CATALOG_TOOL_PORT } from './application/ports/catalog-tool.port.js';
 import { CUSTOMER_COMMERCE_PORT } from './application/ports/customer-commerce.port.js';
+import { KNOWLEDGE_TOOL_PORT } from './application/ports/knowledge-tool.port.js';
 import { MCP_USER_PERMISSION_PORT } from './application/ports/mcp-user-permission.port.js';
 import { OPS_TOOL_PORT } from './application/ports/ops-tool.port.js';
+import { AdminKnowledgeService } from './application/services/admin-knowledge.service.js';
 import { AgentProxyService } from './application/services/agent-proxy.service.js';
 import { AiSessionOwnershipService } from './application/services/ai-session-ownership.service.js';
 import { DelegationTokenService } from './application/services/delegation-token.service.js';
+import { KnowledgeFileParserService } from './application/services/knowledge-file-parser.service.js';
 import { CatalogMcpAdapter } from './infrastructure/adapters/catalog-mcp.adapter.js';
 import { CustomerCommerceMcpAdapter } from './infrastructure/adapters/customer-commerce-mcp.adapter.js';
+import { KnowledgeMcpAdapter } from './infrastructure/adapters/knowledge-mcp.adapter.js';
 import { McpUserPermissionAdapter } from './infrastructure/adapters/mcp-user-permission.adapter.js';
 import { OpsMcpAdapter } from './infrastructure/adapters/ops-mcp.adapter.js';
+import { AdminKnowledgeController } from './presentation/controllers/admin-knowledge.controller.js';
 import { AiChatController } from './presentation/controllers/ai-chat.controller.js';
 import { InternalMcpController } from './presentation/controllers/internal-mcp.controller.js';
 import { InternalMcpGuard } from './presentation/guards/internal-mcp.guard.js';
@@ -31,11 +36,17 @@ import { InternalMcpGuard } from './presentation/guards/internal-mcp.guard.js';
     InventoryModule,
     DashboardModule,
   ],
-  controllers: [AiChatController, InternalMcpController],
+  controllers: [
+    AiChatController,
+    InternalMcpController,
+    AdminKnowledgeController,
+  ],
   providers: [
     DelegationTokenService,
     AgentProxyService,
     AiSessionOwnershipService,
+    KnowledgeFileParserService,
+    AdminKnowledgeService,
     GuestMcpToolsRegistrar,
     CustomerMcpToolsRegistrar,
     OpsMcpToolsRegistrar,
@@ -43,6 +54,7 @@ import { InternalMcpGuard } from './presentation/guards/internal-mcp.guard.js';
     InternalMcpGuard,
     CatalogMcpAdapter,
     CustomerCommerceMcpAdapter,
+    KnowledgeMcpAdapter,
     OpsMcpAdapter,
     McpUserPermissionAdapter,
     { provide: CATALOG_TOOL_PORT, useExisting: CatalogMcpAdapter },
@@ -50,6 +62,7 @@ import { InternalMcpGuard } from './presentation/guards/internal-mcp.guard.js';
       provide: CUSTOMER_COMMERCE_PORT,
       useExisting: CustomerCommerceMcpAdapter,
     },
+    { provide: KNOWLEDGE_TOOL_PORT, useExisting: KnowledgeMcpAdapter },
     { provide: OPS_TOOL_PORT, useExisting: OpsMcpAdapter },
     {
       provide: MCP_USER_PERMISSION_PORT,

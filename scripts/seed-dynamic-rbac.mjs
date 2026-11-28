@@ -47,6 +47,9 @@ const PERMISSIONS = [
 
   { code: 'roles:read', module: 'roles', name: 'Xem danh sách vai trò', description: 'Tra cứu các vai trò và tập quyền' },
   { code: 'roles:write', module: 'roles', name: 'Quản lý vai trò', description: 'Tạo, sửa và xóa vai trò tùy chỉnh' },
+
+  { code: 'knowledge:read', module: 'knowledge', name: 'Xem tri thức AI', description: 'Xem danh sách và các chunk tài liệu RAG' },
+  { code: 'knowledge:write', module: 'knowledge', name: 'Quản lý tri thức AI', description: 'Upload PDF/MD, chỉnh sửa, xuất bản và xóa tài liệu RAG' },
 ];
 
 const ALL_PERMISSION_CODES = PERMISSIONS.map((p) => p.code);
@@ -74,6 +77,7 @@ const ROLE_PERMISSIONS = {
     'vouchers:read', 'vouchers:create', 'vouchers:update',
     'dashboard:read',
     'users:read',
+    'knowledge:read', 'knowledge:write',
   ],
   CATALOG_MANAGER: [
     'products:read', 'products:create', 'products:update', 'products:delete',

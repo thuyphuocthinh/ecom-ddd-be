@@ -1,8 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { KnowledgeAudience, KnowledgeCategory } from '@prisma/client';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import type { ICatalogToolPort } from '../ports/catalog-tool.port.js';
+import type { IKnowledgeToolPort } from '../ports/knowledge-tool.port.js';
 import { GuestMcpToolsRegistrar } from './guest-mcp-tools.registrar.js';
 
 async function connectTestClient(
@@ -175,6 +177,43 @@ describe('GuestMcpToolsRegistrar', () => {
         search: 'ao',
         inStock: true,
         onSale: undefined,
+      });
+    } finally {
+      await close();
+    }
+  });
+
+  it('registers search_help_docs scoped strictly to STOREFRONT and ALL audiences', async () => {
+    const knowledgePort: IKnowledgeToolPort = {
+      searchHelpDocs: vi.fn().mockResolvedValue({
+        query: 'đổi trả',
+        hits: [],
+      }),
+    };
+    const registrarWithKnowledge = new GuestMcpToolsRegistrar(
+      catalogPort as unknown as ICatalogToolPort,
+      knowledgePort,
+    );
+    const { client, close } = await connectTestClient((s) =>
+      registrarWithKnowledge.register(s),
+    );
+    try {
+      const { tools } = await client.listTools();
+      expect(tools.map((t) => t.name)).toContain('search_help_docs');
+
+      await client.callTool({
+        name: 'search_help_docs',
+        arguments: {
+          query: 'đổi trả',
+          category: KnowledgeCategory.POLICY,
+          limit: 3,
+        },
+      });
+      expect(knowledgePort.searchHelpDocs).toHaveBeenCalledWith({
+        query: 'đổi trả',
+        allowedAudiences: [KnowledgeAudience.STOREFRONT, KnowledgeAudience.ALL],
+        category: KnowledgeCategory.POLICY,
+        limit: 3,
       });
     } finally {
       await close();

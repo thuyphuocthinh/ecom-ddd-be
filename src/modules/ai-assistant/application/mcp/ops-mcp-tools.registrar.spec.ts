@@ -1,7 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { KnowledgeAudience } from '@prisma/client';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import type { IKnowledgeToolPort } from '../ports/knowledge-tool.port.js';
 import type { IOpsToolPort } from '../ports/ops-tool.port.js';
 import { OpsMcpToolsRegistrar } from './ops-mcp-tools.registrar.js';
 
@@ -160,6 +162,44 @@ describe('OpsMcpToolsRegistrar', () => {
         arguments: {},
       });
       expect(opsPort.getTopProducts).toHaveBeenCalledWith(5);
+    } finally {
+      await Promise.all([orders.close(), inventory.close(), analytics.close()]);
+    }
+  });
+
+  it('registers search_help_docs on all ops domains including ADMIN_OPS scope', async () => {
+    const knowledgePort: IKnowledgeToolPort = {
+      searchHelpDocs: vi.fn().mockResolvedValue({ query: 'rbac', hits: [] }),
+    };
+    const opsRegistrar = new OpsMcpToolsRegistrar(
+      opsPort as unknown as IOpsToolPort,
+      knowledgePort,
+    );
+    const [orders, inventory, analytics] = await Promise.all([
+      listToolsFor((s) => opsRegistrar.registerOrders(s)),
+      listToolsFor((s) => opsRegistrar.registerInventory(s)),
+      listToolsFor((s) => opsRegistrar.registerAnalytics(s)),
+    ]);
+
+    try {
+      expect(orders.tools).toContain('search_help_docs');
+      expect(inventory.tools).toContain('search_help_docs');
+      expect(analytics.tools).toContain('search_help_docs');
+
+      await orders.client.callTool({
+        name: 'search_help_docs',
+        arguments: { query: 'hoàn kho' },
+      });
+      expect(knowledgePort.searchHelpDocs).toHaveBeenCalledWith({
+        query: 'hoàn kho',
+        allowedAudiences: [
+          KnowledgeAudience.STOREFRONT,
+          KnowledgeAudience.ADMIN_OPS,
+          KnowledgeAudience.ALL,
+        ],
+        category: undefined,
+        limit: 4,
+      });
     } finally {
       await Promise.all([orders.close(), inventory.close(), analytics.close()]);
     }

@@ -24,6 +24,7 @@
     "seed:admin": "node scripts/seed-admin.mjs",
     "seed:es": "node scripts/elasticsearch/reindex-products.mjs",
     "sync:ghn": "node scripts/sync-ghn-locations.mjs",
+    "sync:knowledge": "node scripts/sync-knowledge-docs.mjs",
     "prepare": "husky"
   },
   "dependencies": {
@@ -62,6 +63,7 @@
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",
     "slugify": "^1.6.9",
+    "unpdf": "^2.2.3",
     "zod": "^4.6.7"
   },
   "devDependencies": {
