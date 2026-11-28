@@ -96,30 +96,37 @@ services:
     restart: unless-stopped
 
   agent-core:
+    image: ${AGENT_CORE_IMAGE:-tpt2003/ecom-agent-core:latest}
     build:
-      context: ../../../Agents/core
-      dockerfile: Dockerfile
+      context: ../../../Agents
+      dockerfile: core/Dockerfile
     container_name: ecom_agent_core
     profiles: ['ai']
+    ports:
+      - '127.0.0.1:3000:3000'
     environment:
-      PORT: 3001
-      DATABASE_URL: postgresql://root:rootpassword@pgbouncer:6432/agent_db?pgbouncer=true
-      DIRECT_URL: postgresql://root:rootpassword@postgres:5432/agent_db
+      NODE_ENV: production
+      PORT: 3000
+      DATABASE_URL: postgresql://root:rootpassword@postgres:5432/agent_db
       REDIS_HOST: redis
       REDIS_PORT: 6379
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      DEEPSEEK_BASE_URL: https://api.deepseek.com/v1
+      DEFAULT_REACT_MODEL: ${DEFAULT_REACT_MODEL:-deepseek-chat}
+      SUPERVISOR_MODEL: ${SUPERVISOR_MODEL:-deepseek-chat}
+      AGENT_INTERNAL_API_KEY: ${AGENT_INTERNAL_API_KEY:-}
       MCP_SERVER_INTERNAL_API_KEY: ${MCP_SERVER_INTERNAL_API_KEY:-dev-internal-mcp-key-change-me}
-      AGENT_ECOM_GUEST_URL: http://host.docker.internal:3000/api/v1/internal/mcp/guest
-      AGENT_ECOM_CUSTOMER_URL: http://host.docker.internal:3000/api/v1/internal/mcp/customer
-      AGENT_ECOM_OPS_ORDERS_URL: http://host.docker.internal:3000/api/v1/internal/mcp/ops-orders
-      AGENT_ECOM_OPS_INVENTORY_URL: http://host.docker.internal:3000/api/v1/internal/mcp/ops-inventory
-      AGENT_ECOM_OPS_ANALYTICS_URL: http://host.docker.internal:3000/api/v1/internal/mcp/ops-analytics
-    expose:
-      - '3001'
+      AGENT_RECEIPT_KEY_ID: ${AGENT_RECEIPT_KEY_ID:-agent-core-2026-v1}
+      AGENT_RECEIPT_PRIVATE_KEY_PEM: ${AGENT_RECEIPT_PRIVATE_KEY_PEM:-}
+      AGENT_ECOM_GUEST_URL: http://host.docker.internal:4000/api/v1/internal/mcp/guest
+      AGENT_ECOM_CUSTOMER_URL: http://host.docker.internal:4000/api/v1/internal/mcp/customer
+      AGENT_ECOM_OPS_ORDERS_URL: http://host.docker.internal:4000/api/v1/internal/mcp/ops-orders
+      AGENT_ECOM_OPS_INVENTORY_URL: http://host.docker.internal:4000/api/v1/internal/mcp/ops-inventory
+      AGENT_ECOM_OPS_ANALYTICS_URL: http://host.docker.internal:4000/api/v1/internal/mcp/ops-analytics
     extra_hosts:
       - 'host.docker.internal:host-gateway'
     depends_on:
       - postgres
-      - pgbouncer
       - redis
     restart: unless-stopped
 
