@@ -13,7 +13,7 @@ export default defineConfig({
       '**/*.spec.ts',
       '**/*.integration-spec.ts',
       '**/*.e2e-spec.ts',
-      'tests/specs/**/*.test.ts',
+      'test/specs/**/*.test.ts',
     ],
     setupFiles: ['./test/setup.ts'],
   },

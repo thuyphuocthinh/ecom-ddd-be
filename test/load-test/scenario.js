@@ -298,5 +298,5 @@ export function handleSummary(data) {
   lines.push(`orders placed=${counter("orders_placed")}  rate limited=${counter("rate_limited")}  flash: created=${counter("flash_created")} sold out=${counter("flash_sold_out")} unexpected=${counter("flash_unexpected")}`);
   const failed = Object.entries(data.metrics).filter(([, m]) => m.thresholds && Object.values(m.thresholds).some((t) => !t.ok)).map(([k]) => k);
   lines.push(failed.length ? `THRESHOLDS FAILED: ${failed.join(", ")}` : "ALL THRESHOLDS PASSED");
-  return { stdout: lines.join("\n") + "\n", [`load-test/result-${PROFILE}.json`]: JSON.stringify(data) };
+  return { stdout: lines.join("\n") + "\n", [`test/load-test/result-${PROFILE}.json`]: JSON.stringify(data) };
 }

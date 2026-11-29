@@ -29,7 +29,7 @@ export class DockerPgDumpExecutorService implements IPgDumpExecutorPort {
     );
     const tempDir = this.configService.get<string>(
       'BACKUP_TEMP_DIR',
-      './tmp/backups',
+      './temp/backups',
     );
 
     const resolvedTempDir = path.resolve(process.cwd(), tempDir);

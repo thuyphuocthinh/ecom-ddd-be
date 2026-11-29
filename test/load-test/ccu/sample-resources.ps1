@@ -8,7 +8,7 @@
 # one transaction), Redis commands per second and hit rate, messages waiting in RabbitMQ (and parked on purpose), events
 # waiting in the outbox. One line takes 10 to 15 seconds: every docker call costs a second or two.
 param(
-  [string]$Out = "load-test/ccu/results/resources.csv",
+  [string]$Out = "test/load-test/ccu/results/resources.csv",
   [int[]]$ApiPorts = @(4000, 4001, 4002, 4003),
   [string]$Database = "ecom_load",
   [string]$Postgres = "ecom_postgres",

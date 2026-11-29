@@ -366,7 +366,7 @@ export function writeReport(name, data, { tagList = [], steps = null, steadySeco
   const text = lines.join("\n") + "\n";
   return {
     stdout: text,
-    [`load-test/ccu/results/${name}-${RUN}.md`]: text,
-    [`load-test/ccu/results/${name}-${RUN}.json`]: JSON.stringify(data),
+    [`test/load-test/ccu/results/${name}-${RUN}.md`]: text,
+    [`test/load-test/ccu/results/${name}-${RUN}.json`]: JSON.stringify(data),
   };
 }

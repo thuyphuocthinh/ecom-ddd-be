@@ -23,7 +23,7 @@ if (!process.env.FORCE && (database === "ecom_db" || !/^[a-z0-9_]+$/.test(databa
 }
 
 const env = Object.fromEntries(
-  readFileSync(new URL("../.env", import.meta.url), "utf8")
+  readFileSync(new URL("../../.env", import.meta.url), "utf8")
     .split(/\r?\n/)
     .filter((line) => /^[A-Z_]+=/.test(line))
     .map((line) => {
@@ -96,4 +96,4 @@ const users = ids.map(([userId, addressId], index) => ({
   token: sign({ sub: userId, role: "CUSTOMER", ver: 0, sid: `load-session-${index + 1}`, iat: now, exp: now + 3 * 3600 }),
 }));
 writeFileSync(new URL("./users.json", import.meta.url), JSON.stringify(users));
-console.log(`${users.length} load users ready in ${database}; tokens valid for 3 hours -> load-test/users.json`);
+console.log(`${users.length} load users ready in ${database}; tokens valid for 3 hours -> test/load-test/users.json`);
