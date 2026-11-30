@@ -7,7 +7,7 @@ import {
 } from '@nestjs/common';
 import { vi } from 'vitest';
 import request from 'supertest';
-import { randomUUID } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 import { ClsService } from 'nestjs-cls';
 import { AppModule } from './../src/app.module.js';
 import {
@@ -24,6 +24,7 @@ import {
   GOOGLE_TOKEN_VERIFIER,
   type GoogleIdentity,
 } from './../src/modules/auth/domain/index.js';
+import { GOOGLE_OIDC_CUSTOM_VERIFIER } from './../src/modules/auth/infrastructure/index.js';
 
 const API = '/api/v1';
 const PASSWORD = 'Sunny-Giraffe-42!';
@@ -699,5 +700,344 @@ describe('Auth social (e2e)', () => {
         process.env.GOOGLE_CLIENT_IDS = CLIENT_ID;
       }
     });
+  });
+});
+
+describe('Unified OAuth 2.0 / OIDC (e2e)', () => {
+  let app: INestApplication;
+  let prisma: PrismaService;
+  let redis: RedisService;
+  const originalEnv = { ...process.env };
+  const originalFetch = globalThis.fetch;
+
+  const OIDC_REDIRECT =
+    'http://localhost:3000/api/v1/auth/oauth/google/callback';
+  const FB_REDIRECT =
+    'http://localhost:3000/api/v1/auth/oauth/facebook/callback';
+  const FRONTEND_URL = 'http://localhost:3000';
+
+  const http = () => request(app.getHttpServer());
+
+  const buildOidcApp = async (): Promise<INestApplication> => {
+    const module: TestingModule = await Test.createTestingModule({
+      imports: [AppModule],
+    })
+      .overrideProvider(EMAIL_SENDER)
+      .useValue(mailbox)
+      .overrideProvider(GOOGLE_TOKEN_VERIFIER)
+      .useValue(fakeVerifier)
+      .overrideProvider(GOOGLE_OIDC_CUSTOM_VERIFIER)
+      .useValue(fakeVerifier)
+      .compile();
+    const instance = module.createNestApplication();
+    instance.useGlobalPipes(
+      new ValidationPipe({
+        whitelist: true,
+        forbidNonWhitelisted: true,
+        transform: true,
+      }),
+    );
+    instance.useGlobalFilters(
+      new AllExceptionsFilter(instance.get(ClsService)),
+    );
+    instance.useGlobalInterceptors(new ResponseInterceptor());
+    instance.setGlobalPrefix(API.replace('/', ''));
+    await instance.init();
+    return instance;
+  };
+
+  const extractCookiePair = (
+    setCookie: string[] | string | undefined,
+  ): string => {
+    const list = Array.isArray(setCookie)
+      ? setCookie
+      : setCookie
+        ? [setCookie]
+        : [];
+    const match = list.find((c) => c.startsWith('oauth_tx='));
+    if (!match) throw new Error('Missing oauth_tx Set-Cookie header');
+    return match.split(';')[0];
+  };
+
+  const mockGoogleDiscoveryAndToken = (
+    idTokenBuilder: (params: URLSearchParams) => string,
+  ) => {
+    globalThis.fetch = vi.fn(
+      async (url: RequestInfo | URL, init?: RequestInit) => {
+        const target = String(url);
+        if (target.includes('.well-known/openid-configuration')) {
+          return new Response(
+            JSON.stringify({
+              authorization_endpoint:
+                'https://accounts.google.com/o/oauth2/v2/auth',
+              token_endpoint: 'https://oauth2.googleapis.com/token',
+              jwks_uri: 'https://www.googleapis.com/oauth2/v3/certs',
+            }),
+            { status: 200 },
+          );
+        }
+        if (target === 'https://oauth2.googleapis.com/token') {
+          const params = new URLSearchParams(String(init?.body ?? ''));
+          return new Response(
+            JSON.stringify({ id_token: idTokenBuilder(params) }),
+            { status: 200 },
+          );
+        }
+        throw new Error(`Unexpected fetch URL in e2e: ${target}`);
+      },
+    ) as typeof fetch;
+  };
+
+  beforeAll(async () => {
+    process.env.OAUTH_FRONTEND_URL = FRONTEND_URL;
+    process.env.GOOGLE_CLIENT_IDS = CLIENT_ID;
+    process.env.GOOGLE_OIDC_CLIENT_ID = CLIENT_ID;
+    process.env.GOOGLE_OIDC_CLIENT_SECRET = 'e2e-google-secret';
+    process.env.GOOGLE_OIDC_REDIRECT_URI = OIDC_REDIRECT;
+    process.env.FACEBOOK_APP_ID = 'e2e-fb-app';
+    process.env.FACEBOOK_APP_SECRET = 'e2e-fb-secret';
+    process.env.FACEBOOK_OAUTH_REDIRECT_URI = FB_REDIRECT;
+
+    app = await buildOidcApp();
+    prisma = app.get(PrismaService);
+    redis = app.get(RedisService);
+  });
+
+  afterAll(async () => {
+    await app?.close();
+    globalThis.fetch = originalFetch;
+    process.env = { ...originalEnv };
+  });
+
+  beforeEach(async () => {
+    await prisma.userCredential.deleteMany();
+    await prisma.user.deleteMany();
+    await redis.getClient().flushdb();
+    mailbox.sent.length = 0;
+    globalThis.fetch = originalFetch;
+  });
+
+  it('completes full Google OIDC PKCE flow (start -> callback -> exchange -> /users/me) and rejects replay (AC-23, AC-24, AC-26)', async () => {
+    let capturedParams: URLSearchParams | null = null;
+    let expectedNonce = '';
+    mockGoogleDiscoveryAndToken((params) => {
+      capturedParams = params;
+      return tok({
+        sub: 'oidc-g-1',
+        email: 'Oidc.User@Example.com',
+        name: 'OIDC User',
+        nonce: expectedNonce,
+      });
+    });
+
+    const startRes = await http().get(`${API}/auth/oauth/google`).expect(302);
+    expect(startRes.headers['cross-origin-opener-policy']).toBe('unsafe-none');
+    const txCookie = extractCookiePair(startRes.headers['set-cookie']);
+    const authorizeUrl = new URL(startRes.headers.location);
+    expectedNonce = authorizeUrl.searchParams.get('nonce') ?? '';
+    expect(authorizeUrl.searchParams.get('scope')).toBe('openid email profile');
+    expect(authorizeUrl.searchParams.get('code_challenge_method')).toBe('S256');
+    const state = authorizeUrl.searchParams.get('state')!;
+    const challenge = authorizeUrl.searchParams.get('code_challenge')!;
+
+    // Extra Google query params (`scope`, `authuser`) must not fail global ValidationPipe
+    const cbRes = await http()
+      .get(
+        `${API}/auth/oauth/google/callback?code=g-auth-code&state=${encodeURIComponent(state)}&scope=openid+email&authuser=0`,
+      )
+      .set('Cookie', txCookie)
+      .expect(302);
+
+    expect(cbRes.headers['cross-origin-opener-policy']).toBe('unsafe-none');
+    expect(cbRes.headers['set-cookie']?.join(';')).toContain('oauth_tx=;');
+    expect(capturedParams).not.toBeNull();
+    expect(capturedParams!.get('grant_type')).toBe('authorization_code');
+    expect(capturedParams!.get('client_secret')).toBe('e2e-google-secret');
+    const expectedChallenge = createHash('sha256')
+      .update(capturedParams!.get('code_verifier')!)
+      .digest('base64url');
+    expect(expectedChallenge).toBe(challenge);
+
+    const feCallbackUrl = new URL(cbRes.headers.location);
+    expect(`${feCallbackUrl.origin}${feCallbackUrl.pathname}`).toBe(
+      `${FRONTEND_URL}/auth/callback`,
+    );
+    const exchangeCode = feCallbackUrl.searchParams.get('code')!;
+    expect(exchangeCode.length).toBeGreaterThan(20);
+
+    const exchangeRes = await http()
+      .post(`${API}/auth/oauth/exchange`)
+      .send({ code: exchangeCode })
+      .expect(200);
+    expect(exchangeRes.body.data.isNewUser).toBe(true);
+    const { accessToken } = exchangeRes.body.data;
+
+    await http()
+      .get(`${API}/users/me`)
+      .set('Authorization', `Bearer ${accessToken}`)
+      .expect(200);
+
+    // Single-use exchangeCode cannot be redeemed twice
+    const replayRes = await http()
+      .post(`${API}/auth/oauth/exchange`)
+      .send({ code: exchangeCode })
+      .expect(401);
+    expect(replayRes.body.code).toBe('AUTH-014');
+  });
+
+  it('completes full Facebook OAuth 2.0 flow including no-email fallback (AC-25, AC-26)', async () => {
+    globalThis.fetch = vi.fn(async (url: RequestInfo | URL) => {
+      const target = String(url);
+      if (target.includes('/oauth/access_token')) {
+        return new Response(JSON.stringify({ access_token: 'fb-tok-1' }), {
+          status: 200,
+        });
+      }
+      if (target.includes('/me?')) {
+        return new Response(
+          JSON.stringify({ id: 'fb-e2e-77', name: 'FB Phone User' }),
+          { status: 200 },
+        );
+      }
+      throw new Error(`Unexpected fetch URL: ${target}`);
+    }) as typeof fetch;
+
+    const startRes = await http().get(`${API}/auth/oauth/facebook`).expect(302);
+    const txCookie = extractCookiePair(startRes.headers['set-cookie']);
+    const state = new URL(startRes.headers.location).searchParams.get('state')!;
+
+    const cbRes = await http()
+      .get(
+        `${API}/auth/oauth/facebook/callback?code=fb-code&state=${encodeURIComponent(state)}`,
+      )
+      .set('Cookie', txCookie)
+      .expect(302);
+
+    const exchangeCode = new URL(cbRes.headers.location).searchParams.get(
+      'code',
+    )!;
+    const exchangeRes = await http()
+      .post(`${API}/auth/oauth/exchange`)
+      .send({ code: exchangeCode })
+      .expect(200);
+
+    expect(exchangeRes.body.data.isNewUser).toBe(true);
+    const meRes = await http()
+      .get(`${API}/users/me`)
+      .set('Authorization', `Bearer ${exchangeRes.body.data.accessToken}`)
+      .expect(200);
+    expect(meRes.body.data.email).toBe('fb_fb-e2e-77@facebook.ecom.vn');
+  });
+
+  it('rejects missing cookie, wrong state, cross-provider callback, and replayed tx (AC-27)', async () => {
+    mockGoogleDiscoveryAndToken(() => '');
+
+    const startRes = await http().get(`${API}/auth/oauth/google`).expect(302);
+    const txCookie = extractCookiePair(startRes.headers['set-cookie']);
+    const state = new URL(startRes.headers.location).searchParams.get('state')!;
+
+    // 1. Missing cookie
+    const noCookie = await http()
+      .get(`${API}/auth/oauth/google/callback?code=c&state=${state}`)
+      .expect(302);
+    expect(noCookie.headers.location).toBe(
+      `${FRONTEND_URL}/auth/callback?error=oauth_invalid_state`,
+    );
+
+    // 2. Cross-provider callback consumes tx and blocks
+    const cross = await http()
+      .get(`${API}/auth/oauth/facebook/callback?code=c&state=${state}`)
+      .set('Cookie', txCookie)
+      .expect(302);
+    expect(cross.headers.location).toBe(
+      `${FRONTEND_URL}/auth/callback?error=oauth_invalid_state`,
+    );
+
+    // 3. Replaying the same txCookie on google also fails
+    const replayed = await http()
+      .get(`${API}/auth/oauth/google/callback?code=c&state=${state}`)
+      .set('Cookie', txCookie)
+      .expect(302);
+    expect(replayed.headers.location).toBe(
+      `${FRONTEND_URL}/auth/callback?error=oauth_invalid_state`,
+    );
+  });
+
+  it('rejects Google OIDC id_token with wrong nonce (AC-28)', async () => {
+    mockGoogleDiscoveryAndToken(() =>
+      tok({
+        sub: 'oidc-g-bad',
+        email: 'bad@example.com',
+        nonce: 'wrong-nonce',
+      }),
+    );
+
+    const startRes = await http().get(`${API}/auth/oauth/google`).expect(302);
+    const txCookie = extractCookiePair(startRes.headers['set-cookie']);
+    const state = new URL(startRes.headers.location).searchParams.get('state')!;
+
+    const cbRes = await http()
+      .get(`${API}/auth/oauth/google/callback?code=c&state=${state}`)
+      .set('Cookie', txCookie)
+      .expect(302);
+
+    expect(cbRes.headers.location).toBe(
+      `${FRONTEND_URL}/auth/callback?error=oauth_invalid_token`,
+    );
+    expect(await prisma.user.count()).toBe(0);
+  });
+
+  it('redirects with safe error codes on provider denial and email unverified (AC-29)', async () => {
+    let expectedNonce = '';
+    mockGoogleDiscoveryAndToken(() =>
+      tok({
+        sub: 'oidc-g-unverified',
+        email: 'unverified@example.com',
+        verified: false,
+        nonce: expectedNonce,
+      }),
+    );
+
+    // 1. User denied
+    const s1 = await http().get(`${API}/auth/oauth/google`).expect(302);
+    const c1 = extractCookiePair(s1.headers['set-cookie']);
+    const cb1 = await http()
+      .get(`${API}/auth/oauth/google/callback?error=access_denied`)
+      .set('Cookie', c1)
+      .expect(302);
+    expect(cb1.headers.location).toBe(
+      `${FRONTEND_URL}/auth/callback?error=oauth_denied`,
+    );
+
+    // 2. Email not verified
+    const s2 = await http().get(`${API}/auth/oauth/google`).expect(302);
+    const c2 = extractCookiePair(s2.headers['set-cookie']);
+    const u2 = new URL(s2.headers.location);
+    expectedNonce = u2.searchParams.get('nonce')!;
+    const cb2 = await http()
+      .get(
+        `${API}/auth/oauth/google/callback?code=c&state=${u2.searchParams.get('state')}`,
+      )
+      .set('Cookie', c2)
+      .expect(302);
+    expect(cb2.headers.location).toBe(
+      `${FRONTEND_URL}/auth/callback?error=oauth_email_unverified`,
+    );
+  });
+
+  it('rejects unsupported provider with 400 and unconfigured provider with 503 AUTH-018 (AC-30)', async () => {
+    await http().get(`${API}/auth/oauth/github`).expect(400);
+
+    delete process.env.GOOGLE_OIDC_CLIENT_SECRET;
+    const off = await buildOidcApp();
+    try {
+      const res = await request(off.getHttpServer())
+        .get(`${API}/auth/oauth/google`)
+        .expect(503);
+      expect(res.body.code).toBe('AUTH-018');
+    } finally {
+      await off.close();
+      process.env.GOOGLE_OIDC_CLIENT_SECRET = 'e2e-google-secret';
+    }
   });
 });

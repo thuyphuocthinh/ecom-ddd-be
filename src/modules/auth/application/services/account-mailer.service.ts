@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { CredentialProvider } from '@prisma/client';
 import {
   EMAIL_DISPATCHER,
   appConfig,
@@ -47,6 +48,18 @@ export class AccountMailer {
       this.logger.error(
         `Could not queue the Facebook-linked notice: ${(error as Error).name}`,
       );
+    }
+  }
+
+  async sendSocialLinked(
+    provider: CredentialProvider,
+    email: string,
+  ): Promise<void> {
+    if (provider === CredentialProvider.GOOGLE) {
+      return this.sendGoogleLinked(email);
+    }
+    if (provider === CredentialProvider.FACEBOOK) {
+      return this.sendFacebookLinked(email);
     }
   }
 }

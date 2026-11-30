@@ -35,13 +35,24 @@ export async function sendThirdPartyRequest<TResponse>(
 
   let response: Response;
   try {
+    const isForm = body instanceof URLSearchParams;
+    const serializedBody =
+      body === undefined
+        ? undefined
+        : isForm
+          ? body.toString()
+          : JSON.stringify(body);
+    const defaultContentType = isForm
+      ? 'application/x-www-form-urlencoded'
+      : 'application/json';
+
     response = await fetch(url, {
       method,
       headers: {
-        ...(body ? { 'Content-Type': 'application/json' } : {}),
+        ...(body ? { 'Content-Type': defaultContentType } : {}),
         ...headers,
       },
-      ...(body ? { body: JSON.stringify(body) } : {}),
+      ...(serializedBody !== undefined ? { body: serializedBody } : {}),
       signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (error) {
@@ -70,6 +81,7 @@ export async function sendThirdPartyRequest<TResponse>(
       serviceName,
       'INVALID_JSON',
       `Failed to parse the ${serviceName} answer as JSON`,
+      response.status,
     );
   }
 

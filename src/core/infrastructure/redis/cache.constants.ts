@@ -88,6 +88,8 @@ export const CACHE = {
       OTP_SENDS_WINDOW: buildTTL('HOUR', 1),
       PENDING_SIGNUP_TTL: buildTTL('MINUTE', 30), // how long a not-yet-verified registration is kept
       TOKEN_FAST_PATH_TTL: buildTTL('SECOND', 10), // In-memory fast path verification window
+      OAUTH_TX_TTL: buildTTL('MINUTE', 5), // transient state/nonce/PKCE verifier lifetime
+      OAUTH_EXCHANGE_TTL: buildTTL('MINUTE', 1), // one-time handoff ticket lifetime
     },
     KEYS: {
       TOKEN_FAST_PATH: (tokenHash: string) =>
@@ -109,6 +111,12 @@ export const CACHE = {
       // Marks a Google ID token as used (`tokenHash` is the sha256 of the token)
       GOOGLE_TOKEN: (tokenHash: string) =>
         `${GLOBAL_PREFIX}:${GLOBAL_VER}:auth:${CACHE.AUTH._VER}:google_token:${tokenHash}`,
+      // Transient OAuth/OIDC transaction (`txHash` is sha256(txId))
+      OAUTH_TX: (txHash: string) =>
+        `${GLOBAL_PREFIX}:${GLOBAL_VER}:auth:${CACHE.AUTH._VER}:oauth_tx:${txHash}`,
+      // One-time exchange ticket (`codeHash` is sha256(exchangeCode))
+      OAUTH_EXCHANGE: (codeHash: string) =>
+        `${GLOBAL_PREFIX}:${GLOBAL_VER}:auth:${CACHE.AUTH._VER}:oauth_exchange:${codeHash}`,
       ROTATION_GRACE: (tokenHash: string) =>
         `${GLOBAL_PREFIX}:${GLOBAL_VER}:auth:${CACHE.AUTH._VER}:rotation_grace:${tokenHash}`,
       ROLE_PERMISSIONS: (roleCode: string): string =>

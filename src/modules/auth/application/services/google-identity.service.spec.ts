@@ -29,7 +29,13 @@ describe('GoogleIdentityService', () => {
 
   const build = (clientIds = ['web.apps.googleusercontent.com']) =>
     new GoogleIdentityService(
-      { clientIds },
+      {
+        clientIds,
+        oidcClientId: clientIds[0] ?? '',
+        oidcClientSecret: '',
+        oidcRedirectUri: '',
+        frontendUrl: 'http://localhost:3000',
+      },
       verifier as unknown as IGoogleTokenVerifier,
       usedTokens as unknown as GoogleTokenStore,
     );

@@ -27,4 +27,11 @@ export class StringUtil {
     const random = randomBytes(2).toString('hex').toUpperCase();
     return `${prefix}-${timestamp}-${random}`;
   }
+
+  static boundedTrimmed(value: unknown, maxLength: number): string | undefined {
+    if (typeof value !== 'string') return undefined;
+    const trimmed = value.trim();
+    if (!trimmed || trimmed.length > maxLength) return undefined;
+    return trimmed;
+  }
 }

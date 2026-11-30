@@ -22,4 +22,11 @@ describe('StringUtil', () => {
     expect(StringUtil.escapeLike('50%_off\\')).toBe('50\\%\\_off\\\\');
     expect(StringUtil.escapeLike('áo thun')).toBe('áo thun');
   });
+
+  it('trims and enforces maxLength in boundedTrimmed', () => {
+    expect(StringUtil.boundedTrimmed('  abc  ', 10)).toBe('abc');
+    expect(StringUtil.boundedTrimmed('   ', 10)).toBeUndefined();
+    expect(StringUtil.boundedTrimmed(123, 10)).toBeUndefined();
+    expect(StringUtil.boundedTrimmed('x'.repeat(11), 10)).toBeUndefined();
+  });
 });

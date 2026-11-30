@@ -69,6 +69,35 @@ describe('third-party-http.util', () => {
     );
   });
 
+  it('performs successful POST request with URLSearchParams form body', async () => {
+    const mockData = { access_token: 'tok' };
+    globalThis.fetch = vi
+      .fn()
+      .mockResolvedValue(
+        new Response(JSON.stringify(mockData), { status: 200 }),
+      );
+
+    const form = new URLSearchParams({
+      grant_type: 'authorization_code',
+      code: 'c1',
+    });
+    const result = await sendThirdPartyRequest<{ access_token: string }>(
+      'OAuthService',
+      'https://oauth.example.com/token',
+      { method: 'POST', body: form },
+    );
+
+    expect(result).toEqual(mockData);
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      'https://oauth.example.com/token',
+      expect.objectContaining({
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: 'grant_type=authorization_code&code=c1',
+      }),
+    );
+  });
+
   it('throws ThirdPartyHttpError with kind NETWORK on connection failure', async () => {
     globalThis.fetch = vi
       .fn()

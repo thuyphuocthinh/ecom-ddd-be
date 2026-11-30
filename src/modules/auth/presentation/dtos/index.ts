@@ -15,6 +15,7 @@ export * from './google-login-response.dto.js';
 export * from './link-google.dto.js';
 export * from './facebook-token.dto.js';
 export * from './facebook-login-response.dto.js';
+export * from './oauth.dto.js';
 export * from './admin-user.dto.js';
 export * from './admin-auth.dto.js';
 export * from './admin-staff.dto.js';

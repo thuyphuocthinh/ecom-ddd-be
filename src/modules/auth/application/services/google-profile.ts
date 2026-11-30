@@ -1,13 +1,11 @@
-import type { GoogleIdentity } from '../../domain/index.js';
-
 const DISPLAY_NAME_MAX_LENGTH = 255;
 const AVATAR_URL_MAX_LENGTH = 500;
 
 /**
- * The name and picture Google gives, cut to what the database holds: a blank name becomes
+ * The name and picture an external provider gives, cut to what the database holds: a blank name becomes
  * nothing, and a picture is only taken over https and when it fits.
  */
-export function profileOf(identity: GoogleIdentity): {
+export function profileOf(identity: { name?: string; picture?: string }): {
   displayName: string | null;
   avatarUrl: string | null;
 } {

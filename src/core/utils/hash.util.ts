@@ -64,6 +64,14 @@ export class HashUtil {
     return randomBytes(length).toString('hex');
   }
 
+  static generateUrlSafeToken(length = 32): string {
+    return randomBytes(length).toString('base64url');
+  }
+
+  static pkceS256Challenge(verifier: string): string {
+    return createHash('sha256').update(verifier).digest('base64url');
+  }
+
   /**
    * Sinh mật khẩu ngẫu nhiên an toàn bằng CSPRNG (mặc định 16 ký tự).
    * Bao gồm chữ hoa, chữ thường, chữ số và ký tự đặc biệt.

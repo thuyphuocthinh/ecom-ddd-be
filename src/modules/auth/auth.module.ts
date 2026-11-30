@@ -41,6 +41,9 @@ import {
   FacebookLoginHandler,
   LinkGoogleHandler,
   UnlinkGoogleHandler,
+  StartOAuthHandler,
+  CompleteOAuthCallbackHandler,
+  ExchangeOAuthCodeHandler,
   SuspendUserHandler,
   ReinstateUserHandler,
   UpdateUserRoleHandler,
@@ -56,6 +59,7 @@ import {
   AdminResetStaffPasswordHandler,
   GoogleIdentityService,
   FacebookIdentityService,
+  SocialAccountResolver,
   AccountMailer,
   AdminUserService,
 } from './application/index.js';
@@ -65,6 +69,12 @@ import {
   PrismaCredentialRepository,
   JoseGoogleTokenVerifier,
   GoogleTokenStore,
+  OAuthStateStore,
+  OAUTH_EXCHANGE_CIPHER,
+  GOOGLE_OIDC_CUSTOM_VERIFIER,
+  GoogleOidcProvider,
+  FacebookOAuthProvider,
+  OAuthProviderRegistry,
   OtpStore,
   PendingSignupStore,
 } from './infrastructure/index.js';
@@ -74,6 +84,7 @@ import { AuthController } from './presentation/index.js';
 import { SessionController } from './presentation/controllers/session.controller.js';
 import { GoogleAuthController } from './presentation/controllers/google-auth.controller.js';
 import { FacebookAuthController } from './presentation/controllers/facebook-auth.controller.js';
+import { OAuthController } from './presentation/controllers/oauth.controller.js';
 import { AdminUserController } from './presentation/controllers/admin-user.controller.js';
 import { AdminRoleController } from './presentation/controllers/admin-role.controller.js';
 import { AdminAuthController } from './presentation/controllers/admin-auth.controller.js';
@@ -81,6 +92,7 @@ import { AdminStaffController } from './presentation/controllers/admin-staff.con
 import { AdminCustomerController } from './presentation/controllers/admin-customer.controller.js';
 import {
   GOOGLE_TOKEN_VERIFIER,
+  OAUTH_PROVIDER_REGISTRY,
   ROLE_REPOSITORY,
   PERMISSION_REPOSITORY,
 } from './domain/index.js';
@@ -102,6 +114,9 @@ const CommandHandlers = [
   FacebookLoginHandler,
   LinkGoogleHandler,
   UnlinkGoogleHandler,
+  StartOAuthHandler,
+  CompleteOAuthCallbackHandler,
+  ExchangeOAuthCodeHandler,
   SuspendUserHandler,
   ReinstateUserHandler,
   UpdateUserRoleHandler,
@@ -145,6 +160,7 @@ const QueryHandlers = [
     SessionController,
     GoogleAuthController,
     FacebookAuthController,
+    OAuthController,
     AdminUserController,
     AdminCustomerController,
     AdminStaffController,
@@ -173,8 +189,23 @@ const QueryHandlers = [
     { provide: PERMISSION_REPOSITORY, useClass: PrismaPermissionRepository },
     RolePermissionCacheService,
     GoogleTokenStore,
+    OAuthStateStore,
+    {
+      provide: OAUTH_EXCHANGE_CIPHER,
+      inject: [authConfig.KEY],
+      useFactory: (config: AuthConfig) =>
+        new JobPayloadCipher(config.jwtSecret, 'oauth-exchange-v1'),
+    },
     GoogleIdentityService,
     FacebookIdentityService,
+    SocialAccountResolver,
+    GoogleOidcProvider,
+    { provide: GOOGLE_OIDC_CUSTOM_VERIFIER, useValue: null },
+    FacebookOAuthProvider,
+    {
+      provide: OAUTH_PROVIDER_REGISTRY,
+      useClass: OAuthProviderRegistry,
+    },
     AccountMailer,
     AdminUserService,
     {

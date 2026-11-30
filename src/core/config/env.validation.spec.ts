@@ -273,6 +273,84 @@ describe('validateEnv', () => {
     );
   });
 
+  describe('Unified OAuth / OIDC settings', () => {
+    it('accepts valid OAUTH_FRONTEND_URL, GOOGLE_OIDC_* and FACEBOOK_OAUTH_REDIRECT_URI sets', () => {
+      expect(() =>
+        validateEnv({
+          ...VALID,
+          OAUTH_FRONTEND_URL: 'https://shop.ecom.vn',
+          GOOGLE_OIDC_CLIENT_ID: '123-abc.apps.googleusercontent.com',
+          GOOGLE_OIDC_CLIENT_SECRET: 'GOCSPX-secret',
+          GOOGLE_OIDC_REDIRECT_URI:
+            'https://api.ecom.vn/api/v1/auth/oauth/google/callback',
+          FACEBOOK_APP_ID: 'fb-123',
+          FACEBOOK_APP_SECRET: 'fb-sec',
+          FACEBOOK_OAUTH_REDIRECT_URI:
+            'https://api.ecom.vn/api/v1/auth/oauth/facebook/callback',
+        }),
+      ).not.toThrow();
+    });
+
+    it('allows GOOGLE_OIDC_CLIENT_ID fallback from GOOGLE_CLIENT_IDS', () => {
+      expect(() =>
+        validateEnv({
+          ...VALID,
+          GOOGLE_CLIENT_IDS: '123-abc.apps.googleusercontent.com',
+          GOOGLE_OIDC_CLIENT_SECRET: 'GOCSPX-secret',
+          GOOGLE_OIDC_REDIRECT_URI:
+            'http://localhost:3000/api/v1/auth/oauth/google/callback',
+        }),
+      ).not.toThrow();
+    });
+
+    it('rejects malformed OAUTH_FRONTEND_URL or GOOGLE_OIDC_CLIENT_ID', () => {
+      expect(() =>
+        validateEnv({ ...VALID, OAUTH_FRONTEND_URL: 'not-a-url' }),
+      ).toThrow(/OAUTH_FRONTEND_URL/);
+      expect(() =>
+        validateEnv({ ...VALID, GOOGLE_OIDC_CLIENT_ID: 'bad-id' }),
+      ).toThrow(/GOOGLE_OIDC_CLIENT_ID/);
+    });
+
+    it('fails fast when Google OIDC web config is partial', () => {
+      expect(() =>
+        validateEnv({ ...VALID, GOOGLE_OIDC_CLIENT_SECRET: 'sec' }),
+      ).toThrow(/GOOGLE_OIDC_CLIENT_ID/);
+      expect(() =>
+        validateEnv({
+          ...VALID,
+          GOOGLE_OIDC_CLIENT_ID: '123-abc.apps.googleusercontent.com',
+          GOOGLE_OIDC_CLIENT_SECRET: 'sec',
+        }),
+      ).toThrow(/GOOGLE_OIDC_REDIRECT_URI/);
+      expect(() =>
+        validateEnv({
+          ...VALID,
+          GOOGLE_OIDC_CLIENT_ID: '123-abc.apps.googleusercontent.com',
+          GOOGLE_OIDC_REDIRECT_URI: 'ftp://invalid',
+        }),
+      ).toThrow(/GOOGLE_OIDC_CLIENT_SECRET/);
+    });
+
+    it('fails fast when FACEBOOK_OAUTH_REDIRECT_URI is set without app credentials or valid URL', () => {
+      expect(() =>
+        validateEnv({
+          ...VALID,
+          FACEBOOK_OAUTH_REDIRECT_URI:
+            'http://localhost:3000/api/v1/auth/oauth/facebook/callback',
+        }),
+      ).toThrow(/FACEBOOK_APP_ID/);
+      expect(() =>
+        validateEnv({
+          ...VALID,
+          FACEBOOK_APP_ID: 'fb-1',
+          FACEBOOK_APP_SECRET: 'fb-sec',
+          FACEBOOK_OAUTH_REDIRECT_URI: 'not-http',
+        }),
+      ).toThrow(/FACEBOOK_OAUTH_REDIRECT_URI/);
+    });
+  });
+
   describe('JWT settings', () => {
     it('throws when JWT_ACCESS_SECRET is missing', () => {
       expect(() => validateEnv({ DATABASE_URL: VALID.DATABASE_URL })).toThrow(

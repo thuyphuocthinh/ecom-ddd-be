@@ -14,6 +14,8 @@ describe('FacebookIdentityService', () => {
       appId: '1234567890',
       appSecret: 'mock_app_secret',
       graphVersion: 'v21.0',
+      oauthRedirectUri: '',
+      frontendUrl: 'http://localhost:3000',
     };
     service = new FacebookIdentityService(mockConfig);
   });
@@ -28,6 +30,8 @@ describe('FacebookIdentityService', () => {
       appId: '',
       appSecret: '',
       graphVersion: 'v21.0',
+      oauthRedirectUri: '',
+      frontendUrl: 'http://localhost:3000',
     });
 
     await expect(unconfigured.authenticate('some_token')).rejects.toThrow(

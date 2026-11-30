@@ -15,6 +15,7 @@ import type {
 import type { AccountMailer } from '../services/account-mailer.service.js';
 import type { GoogleIdentityService } from '../services/google-identity.service.js';
 import type { SessionIssuer } from '../services/session-issuer.service.js';
+import { SocialAccountResolver } from '../services/social-account-resolver.service.js';
 
 const CLIENT = { ip: '203.0.113.7', userAgent: 'Chrome' };
 const TOKENS = { accessToken: 'at', refreshToken: 'rt' };
@@ -44,7 +45,7 @@ describe('GoogleLoginHandler', () => {
     save: ReturnType<typeof vi.fn>;
   };
   let credentialRepo: {
-    linkGoogle: ReturnType<typeof vi.fn>;
+    linkSocial: ReturnType<typeof vi.fn>;
     fillProfileIfEmpty: ReturnType<typeof vi.fn>;
   };
   let identities: {
@@ -53,7 +54,7 @@ describe('GoogleLoginHandler', () => {
   };
   let logged: string[];
   let sessionIssuer: { start: ReturnType<typeof vi.fn> };
-  let mailer: { sendGoogleLinked: ReturnType<typeof vi.fn> };
+  let mailer: { sendSocialLinked: ReturnType<typeof vi.fn> };
 
   const code = (promise: Promise<unknown>) =>
     promise.then(
@@ -77,7 +78,7 @@ describe('GoogleLoginHandler', () => {
       save: vi.fn().mockResolvedValue(undefined),
     };
     credentialRepo = {
-      linkGoogle: vi.fn().mockResolvedValue('LINKED'),
+      linkSocial: vi.fn().mockResolvedValue('LINKED'),
       fillProfileIfEmpty: vi.fn().mockResolvedValue(undefined),
     };
     logged = [];
@@ -89,14 +90,17 @@ describe('GoogleLoginHandler', () => {
       release: vi.fn().mockResolvedValue(undefined),
     };
     sessionIssuer = { start: vi.fn().mockResolvedValue(TOKENS) };
-    mailer = { sendGoogleLinked: vi.fn().mockResolvedValue(undefined) };
+    mailer = { sendSocialLinked: vi.fn().mockResolvedValue(undefined) };
 
-    handler = new GoogleLoginHandler(
+    const resolver = new SocialAccountResolver(
       userRepo as unknown as IUserRepository,
       credentialRepo as unknown as ICredentialRepository,
-      identities as unknown as GoogleIdentityService,
-      sessionIssuer as unknown as SessionIssuer,
       mailer as unknown as AccountMailer,
+    );
+    handler = new GoogleLoginHandler(
+      identities as unknown as GoogleIdentityService,
+      resolver,
+      sessionIssuer as unknown as SessionIssuer,
     );
   });
 
@@ -132,8 +136,8 @@ describe('GoogleLoginHandler', () => {
 
       expect(await code(handler.execute(login()))).toBe('AUTH-020');
 
-      expect(credentialRepo.linkGoogle).not.toHaveBeenCalled();
-      expect(mailer.sendGoogleLinked).not.toHaveBeenCalled();
+      expect(credentialRepo.linkSocial).not.toHaveBeenCalled();
+      expect(mailer.sendSocialLinked).not.toHaveBeenCalled();
       expect(credentialRepo.fillProfileIfEmpty).not.toHaveBeenCalled();
       expect(sessionIssuer.start).not.toHaveBeenCalled();
     });
@@ -197,7 +201,7 @@ describe('GoogleLoginHandler', () => {
     it('sends no email: nothing was linked to anybody', async () => {
       await handler.execute(login());
 
-      expect(mailer.sendGoogleLinked).not.toHaveBeenCalled();
+      expect(mailer.sendSocialLinked).not.toHaveBeenCalled();
     });
   });
 
@@ -209,7 +213,7 @@ describe('GoogleLoginHandler', () => {
 
       expect(result).toEqual({ ...TOKENS, isNewUser: false });
       expect(userRepo.save).not.toHaveBeenCalled();
-      expect(credentialRepo.linkGoogle).not.toHaveBeenCalled();
+      expect(credentialRepo.linkSocial).not.toHaveBeenCalled();
       expect(credentialRepo.fillProfileIfEmpty).not.toHaveBeenCalled();
       // the email lookup is never needed
       expect(userRepo.findByCredential).toHaveBeenCalledTimes(1);
@@ -227,8 +231,9 @@ describe('GoogleLoginHandler', () => {
       const result = await handler.execute(login());
 
       expect(result).toEqual({ ...TOKENS, isNewUser: false });
-      expect(credentialRepo.linkGoogle).toHaveBeenCalledWith(
+      expect(credentialRepo.linkSocial).toHaveBeenCalledWith(
         'user-1',
+        CredentialProvider.GOOGLE,
         'google-sub-1',
       );
       expect(userRepo.save).not.toHaveBeenCalled();
@@ -240,7 +245,10 @@ describe('GoogleLoginHandler', () => {
 
       await handler.execute(login());
 
-      expect(mailer.sendGoogleLinked).toHaveBeenCalledWith('jane@example.com');
+      expect(mailer.sendSocialLinked).toHaveBeenCalledWith(
+        CredentialProvider.GOOGLE,
+        'jane@example.com',
+      );
     });
 
     it('fills the name and picture only where the account has none, never overwriting', async () => {
@@ -261,7 +269,7 @@ describe('GoogleLoginHandler', () => {
       const result = await handler.execute(login());
 
       expect(result.isNewUser).toBe(false);
-      expect(mailer.sendGoogleLinked).toHaveBeenCalledOnce();
+      expect(mailer.sendSocialLinked).toHaveBeenCalledOnce();
       expect(logged.join('\n')).toContain('Could not fill in the profile');
     });
 
@@ -283,7 +291,7 @@ describe('GoogleLoginHandler', () => {
       expect(await code(handler.execute(login()))).toBe(
         AuthErrorCodes.GOOGLE_ACCOUNT_CONFLICT.code,
       );
-      expect(credentialRepo.linkGoogle).not.toHaveBeenCalled();
+      expect(credentialRepo.linkSocial).not.toHaveBeenCalled();
       expect(sessionIssuer.start).not.toHaveBeenCalled();
     });
   });
@@ -314,7 +322,7 @@ describe('GoogleLoginHandler', () => {
           },
         ]),
       );
-      credentialRepo.linkGoogle.mockResolvedValueOnce('SUB_TAKEN');
+      credentialRepo.linkSocial.mockResolvedValueOnce('TAKEN');
 
       const result = await handler.execute(login());
 
@@ -332,12 +340,12 @@ describe('GoogleLoginHandler', () => {
           },
         ]),
       );
-      credentialRepo.linkGoogle.mockResolvedValue('SUB_TAKEN');
+      credentialRepo.linkSocial.mockResolvedValue('TAKEN');
 
       expect(await code(handler.execute(login()))).toBe(
         AuthErrorCodes.GOOGLE_ACCOUNT_CONFLICT.code,
       );
-      expect(credentialRepo.linkGoogle).toHaveBeenCalledTimes(2);
+      expect(credentialRepo.linkSocial).toHaveBeenCalledTimes(2);
     });
 
     it('lets any other saving error through unchanged', async () => {

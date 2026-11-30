@@ -14,13 +14,13 @@ import {
 } from '../../../users/domain/index.js';
 import {
   AuthDomainException,
-  LinkFacebookResult,
   type FacebookIdentity,
   type ICredentialRepository,
 } from '../../domain/index.js';
 import type { AccountMailer } from '../services/account-mailer.service.js';
 import type { FacebookIdentityService } from '../services/facebook-identity.service.js';
 import type { SessionIssuer } from '../services/session-issuer.service.js';
+import { SocialAccountResolver } from '../services/social-account-resolver.service.js';
 
 const CLIENT = { ip: '203.0.113.7', userAgent: 'Mozilla/5.0' };
 const TOKENS = {
@@ -72,15 +72,14 @@ describe('FacebookLoginHandler', () => {
     save: ReturnType<typeof vi.fn>;
   };
   let credentialRepo: {
-    linkFacebook: ReturnType<typeof vi.fn>;
-    unlinkFacebook: ReturnType<typeof vi.fn>;
+    linkSocial: ReturnType<typeof vi.fn>;
     fillProfileIfEmpty: ReturnType<typeof vi.fn>;
   };
   let identities: {
     authenticate: ReturnType<typeof vi.fn>;
   };
   let sessionIssuer: { start: ReturnType<typeof vi.fn> };
-  let mailer: { sendFacebookLinked: ReturnType<typeof vi.fn> };
+  let mailer: { sendSocialLinked: ReturnType<typeof vi.fn> };
 
   beforeEach(() => {
     userRepo = {
@@ -88,24 +87,26 @@ describe('FacebookLoginHandler', () => {
       save: vi.fn().mockResolvedValue(undefined),
     };
     credentialRepo = {
-      linkFacebook: vi.fn().mockResolvedValue(LinkFacebookResult.LINKED),
-      unlinkFacebook: vi.fn().mockResolvedValue('UNLINKED'),
+      linkSocial: vi.fn().mockResolvedValue('LINKED'),
       fillProfileIfEmpty: vi.fn().mockResolvedValue(undefined),
     };
     identities = {
       authenticate: vi.fn().mockResolvedValue(FB_IDENTITY),
     };
     sessionIssuer = { start: vi.fn().mockResolvedValue(TOKENS) };
-    mailer = { sendFacebookLinked: vi.fn().mockResolvedValue(undefined) };
+    mailer = { sendSocialLinked: vi.fn().mockResolvedValue(undefined) };
 
     vi.spyOn(Logger.prototype, 'error').mockImplementation(() => {});
 
-    handler = new FacebookLoginHandler(
+    const resolver = new SocialAccountResolver(
       userRepo as unknown as IUserRepository,
       credentialRepo as unknown as ICredentialRepository,
-      identities as unknown as FacebookIdentityService,
-      sessionIssuer as unknown as SessionIssuer,
       mailer as unknown as AccountMailer,
+    );
+    handler = new FacebookLoginHandler(
+      identities as unknown as FacebookIdentityService,
+      resolver,
+      sessionIssuer as unknown as SessionIssuer,
     );
   });
 
@@ -180,11 +181,15 @@ describe('FacebookLoginHandler', () => {
     const result = await handler.execute(loginCommand());
 
     expect(result).toEqual({ ...TOKENS, isNewUser: false });
-    expect(credentialRepo.linkFacebook).toHaveBeenCalledWith(
+    expect(credentialRepo.linkSocial).toHaveBeenCalledWith(
       existing.id,
+      CredentialProvider.FACEBOOK,
       FB_IDENTITY.id,
     );
-    expect(mailer.sendFacebookLinked).toHaveBeenCalledWith(FB_IDENTITY.email);
+    expect(mailer.sendSocialLinked).toHaveBeenCalledWith(
+      CredentialProvider.FACEBOOK,
+      FB_IDENTITY.email,
+    );
     expect(credentialRepo.fillProfileIfEmpty).toHaveBeenCalledWith(
       existing.id,
       {
@@ -211,7 +216,7 @@ describe('FacebookLoginHandler', () => {
     await expect(promise).rejects.toMatchObject({
       code: AuthErrorCodes.FACEBOOK_ACCOUNT_CONFLICT.code,
     });
-    expect(credentialRepo.linkFacebook).not.toHaveBeenCalled();
+    expect(credentialRepo.linkSocial).not.toHaveBeenCalled();
     expect(sessionIssuer.start).not.toHaveBeenCalled();
   });
 

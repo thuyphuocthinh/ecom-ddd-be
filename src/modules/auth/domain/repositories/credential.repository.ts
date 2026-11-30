@@ -1,3 +1,7 @@
+import type { CredentialProvider } from '@prisma/client';
+
+export type LinkSocialResult = 'LINKED' | 'TAKEN' | 'USER_HAS_PROVIDER';
+
 export type LinkGoogleResult =
   | 'LINKED'
   /** This Google account is already linked to somebody (maybe someone else). */
@@ -35,6 +39,13 @@ export type UnlinkFacebookResult =
  * never rewrite the whole user (a stale copy could undo a password change made meanwhile).
  */
 export interface ICredentialRepository {
+  /** Adds a social credential to the user unless one exists for this provider or the external id is taken. */
+  linkSocial(
+    userId: string,
+    provider: CredentialProvider,
+    identifier: string,
+  ): Promise<LinkSocialResult>;
+
   /** Adds a Google credential to the user, unless one exists or the Google account is taken. */
   linkGoogle(userId: string, sub: string): Promise<LinkGoogleResult>;
 

@@ -1,9 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { randomUUID } from 'crypto';
-import { Prisma } from '@prisma/client';
+import { CredentialProvider, Prisma } from '@prisma/client';
 import { PrismaService } from '@/core/index.js';
 import {
   ICredentialRepository,
+  LinkSocialResult,
   LinkGoogleResult,
   UnlinkGoogleResult,
   LinkFacebookResult,
@@ -15,32 +16,44 @@ const RAW_QUERY_FAILED = 'P2010';
 const POSTGRES_UNIQUE_VIOLATION = '23505';
 // The unique indexes that can refuse social credentials
 const SUB_INDEX = 'UserCredential_provider_identifier_key';
-const ONE_PER_USER_INDEX = 'UserCredential_userId_google_key';
-const ONE_PER_USER_FB_INDEX = 'UserCredential_userId_facebook_key';
+const ONE_PER_USER_INDEXES = new Set([
+  'UserCredential_userId_google_key',
+  'UserCredential_userId_facebook_key',
+]);
 
 @Injectable()
 export class PrismaCredentialRepository implements ICredentialRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  async linkGoogle(userId: string, sub: string): Promise<LinkGoogleResult> {
+  async linkSocial(
+    userId: string,
+    provider: CredentialProvider,
+    identifier: string,
+  ): Promise<LinkSocialResult> {
     try {
-      // The NOT EXISTS is the quick answer; the unique index on (userId) for Google credentials is
-      // what really guarantees it when two requests run at the same moment
+      // The NOT EXISTS is the quick answer; the partial unique index on (userId, provider)
+      // guarantees atomicity when concurrent link requests run at the same moment.
       const inserted = await this.prisma.$executeRaw`
         INSERT INTO "UserCredential" ("id", "userId", "provider", "identifier", "secret", "updatedAt")
-        SELECT ${randomUUID()}, ${userId}, 'GOOGLE'::"CredentialProvider", ${sub}, NULL, NOW()
+        SELECT ${randomUUID()}, ${userId}, ${provider}::"CredentialProvider", ${identifier}, NULL, NOW()
         WHERE NOT EXISTS (
           SELECT 1 FROM "UserCredential"
-          WHERE "userId" = ${userId} AND "provider" = 'GOOGLE'::"CredentialProvider"
+          WHERE "userId" = ${userId} AND "provider" = ${provider}::"CredentialProvider"
         )`;
-      return inserted === 1 ? 'LINKED' : 'USER_HAS_GOOGLE';
+      return inserted === 1 ? 'LINKED' : 'USER_HAS_PROVIDER';
     } catch (error) {
       const index = this.violatedIndex(error);
-      if (index === ONE_PER_USER_INDEX) return 'USER_HAS_GOOGLE';
-      // (provider, identifier) is unique: this Google account is linked to somebody already
-      if (index !== null) return 'SUB_TAKEN';
+      if (index && ONE_PER_USER_INDEXES.has(index)) return 'USER_HAS_PROVIDER';
+      // (provider, identifier) is unique: this social account is already linked to someone else
+      if (index !== null) return 'TAKEN';
       throw error;
     }
+  }
+
+  async linkGoogle(userId: string, sub: string): Promise<LinkGoogleResult> {
+    const res = await this.linkSocial(userId, CredentialProvider.GOOGLE, sub);
+    if (res === 'LINKED') return 'LINKED';
+    return res === 'USER_HAS_PROVIDER' ? 'USER_HAS_GOOGLE' : 'SUB_TAKEN';
   }
 
   async unlinkGoogle(userId: string): Promise<UnlinkGoogleResult> {
@@ -68,24 +81,15 @@ export class PrismaCredentialRepository implements ICredentialRepository {
     userId: string,
     facebookId: string,
   ): Promise<LinkFacebookResult> {
-    try {
-      const inserted = await this.prisma.$executeRaw`
-        INSERT INTO "UserCredential" ("id", "userId", "provider", "identifier", "secret", "updatedAt")
-        SELECT ${randomUUID()}, ${userId}, 'FACEBOOK'::"CredentialProvider", ${facebookId}, NULL, NOW()
-        WHERE NOT EXISTS (
-          SELECT 1 FROM "UserCredential"
-          WHERE "userId" = ${userId} AND "provider" = 'FACEBOOK'::"CredentialProvider"
-        )`;
-      return inserted === 1
-        ? LinkFacebookResult.LINKED
-        : LinkFacebookResult.USER_HAS_FACEBOOK;
-    } catch (error) {
-      const index = this.violatedIndex(error);
-      if (index === ONE_PER_USER_FB_INDEX)
-        return LinkFacebookResult.USER_HAS_FACEBOOK;
-      if (index !== null) return LinkFacebookResult.FB_ID_TAKEN;
-      throw error;
-    }
+    const res = await this.linkSocial(
+      userId,
+      CredentialProvider.FACEBOOK,
+      facebookId,
+    );
+    if (res === 'LINKED') return LinkFacebookResult.LINKED;
+    return res === 'USER_HAS_PROVIDER'
+      ? LinkFacebookResult.USER_HAS_FACEBOOK
+      : LinkFacebookResult.FB_ID_TAKEN;
   }
 
   async unlinkFacebook(userId: string): Promise<UnlinkFacebookResult> {

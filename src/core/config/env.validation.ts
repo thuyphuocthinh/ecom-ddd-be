@@ -209,6 +209,7 @@ export function validateEnv(
   validatePayment(config, errors);
   validateBackupConfig(config, errors);
   validateAiAssistantConfig(config, errors);
+  validateSocialOAuthConfig(config, errors);
 
   for (const name of OPTIONAL_POSITIVE_INT_VARS) {
     if (config[name] === undefined) continue;
@@ -432,5 +433,72 @@ function validateAiAssistantConfig(
     (config.MCP_SERVER_INTERNAL_API_KEY as string).trim().length < 16
   ) {
     errors.push('MCP_SERVER_INTERNAL_API_KEY must be at least 16 characters');
+  }
+}
+
+/**
+ * Validate optional Unified OAuth 2.0 / OIDC web flow settings.
+ * Missing all settings simply keeps the web flow disabled (503 AUTH-018);
+ * partial configuration fails fast at boot.
+ */
+function validateSocialOAuthConfig(
+  config: Record<string, unknown>,
+  errors: string[],
+): void {
+  const val = (name: string) =>
+    typeof config[name] === 'string' ? (config[name] as string).trim() : '';
+  const present = (name: string) => val(name) !== '';
+  const isHttpUrl = (raw: string) => /^https?:\/\/.+/.test(raw);
+
+  if (present('OAUTH_FRONTEND_URL') && !isHttpUrl(val('OAUTH_FRONTEND_URL'))) {
+    errors.push('OAUTH_FRONTEND_URL must be a valid http:// or https:// URL');
+  }
+
+  if (
+    present('GOOGLE_OIDC_CLIENT_ID') &&
+    !GOOGLE_CLIENT_ID_PATTERN.test(val('GOOGLE_OIDC_CLIENT_ID'))
+  ) {
+    errors.push(
+      'GOOGLE_OIDC_CLIENT_ID must be a Google client id ending in .apps.googleusercontent.com',
+    );
+  }
+
+  const hasGoogleOidcPartial =
+    present('GOOGLE_OIDC_CLIENT_SECRET') || present('GOOGLE_OIDC_REDIRECT_URI');
+  if (hasGoogleOidcPartial) {
+    const hasClientId =
+      present('GOOGLE_OIDC_CLIENT_ID') || present('GOOGLE_CLIENT_IDS');
+    if (!hasClientId) {
+      errors.push(
+        'GOOGLE_OIDC_CLIENT_ID (or GOOGLE_CLIENT_IDS) must be set when Google OIDC web flow is configured',
+      );
+    }
+    if (!present('GOOGLE_OIDC_CLIENT_SECRET')) {
+      errors.push(
+        'GOOGLE_OIDC_CLIENT_SECRET must be set when GOOGLE_OIDC_REDIRECT_URI is provided',
+      );
+    }
+    if (!present('GOOGLE_OIDC_REDIRECT_URI')) {
+      errors.push(
+        'GOOGLE_OIDC_REDIRECT_URI must be set when GOOGLE_OIDC_CLIENT_SECRET is provided',
+      );
+    } else if (!isHttpUrl(val('GOOGLE_OIDC_REDIRECT_URI'))) {
+      errors.push(
+        'GOOGLE_OIDC_REDIRECT_URI must be a valid http:// or https:// URL',
+      );
+    }
+  }
+
+  if (present('FACEBOOK_OAUTH_REDIRECT_URI')) {
+    if (!isHttpUrl(val('FACEBOOK_OAUTH_REDIRECT_URI'))) {
+      errors.push(
+        'FACEBOOK_OAUTH_REDIRECT_URI must be a valid http:// or https:// URL',
+      );
+    }
+    if (!present('FACEBOOK_APP_ID') || !present('FACEBOOK_APP_SECRET')) {
+      errors.push(
+        'FACEBOOK_APP_ID and FACEBOOK_APP_SECRET must be set when FACEBOOK_OAUTH_REDIRECT_URI is provided',
+      );
+    }
   }
 }
