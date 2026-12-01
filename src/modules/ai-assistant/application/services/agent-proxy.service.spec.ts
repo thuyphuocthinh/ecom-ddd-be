@@ -218,4 +218,67 @@ describe('AgentProxyService', () => {
       channelType: 'web',
     });
   });
+
+  it('forwards stopTurn to /api/stop with optional delegationToken and throws AI-003 on error', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new globalThis.Response(
+          JSON.stringify({
+            statusCode: 200,
+            message: 'Success',
+            data: {
+              stopped: true,
+              sessionId: 's-1',
+              messageId: 'm-1',
+            },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new globalThis.Response(JSON.stringify({ message: 'Not found' }), {
+          status: 404,
+          headers: { 'content-type': 'application/json' },
+        }),
+      );
+    globalThis.fetch = fetchMock;
+
+    const service = new AgentProxyService(
+      createConfig({
+        AGENT_CORE_BASE_URL: 'http://agent-core:3001',
+        AGENT_INTERNAL_API_KEY: 'internal-secret',
+      }),
+    );
+
+    const result = await service.stopTurn(
+      { sessionId: 's-1', messageId: 'm-1' },
+      'del-jwt',
+    );
+    expect(result).toEqual({
+      stopped: true,
+      sessionId: 's-1',
+      messageId: 'm-1',
+    });
+
+    const [url, init] = fetchMock.mock.calls[0] as [
+      string,
+      { method: string; headers: Record<string, string>; body: string },
+    ];
+    expect(url).toBe('http://agent-core:3001/api/stop');
+    expect(init.method).toBe('POST');
+    expect(init.headers['X-Internal-Api-Key']).toBe('internal-secret');
+    expect(init.headers['Authorization']).toBe('Bearer del-jwt');
+    expect(JSON.parse(init.body)).toEqual({
+      sessionId: 's-1',
+      messageId: 'm-1',
+    });
+
+    await expect(
+      service.stopTurn({ sessionId: 's-1', messageId: 'missing' }),
+    ).rejects.toMatchObject({
+      code: AiAssistantErrorCodes.UPSTREAM_ERROR.code,
+      details: { upstreamStatus: 404 },
+    });
+  });
 });

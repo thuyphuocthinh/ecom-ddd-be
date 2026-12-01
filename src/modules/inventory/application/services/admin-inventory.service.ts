@@ -27,6 +27,15 @@ import { stockLockName } from './stock-lock.js';
 
 export const LOW_STOCK_THRESHOLD = 10;
 
+export interface SkuStockSnapshot {
+  skuId: string;
+  skuCode: string;
+  onHand: number;
+  reserved: number;
+  available: number;
+  isLowStock: boolean;
+}
+
 /** Shown when a SKU has no product row to take the name from */
 const UNKNOWN_PRODUCT_NAME = 'Sản phẩm';
 
@@ -260,5 +269,39 @@ export class AdminInventoryService {
       available: Math.max(0, totalStock - reserved),
       price: Number(sku.price),
     };
+  }
+
+  async getStockSnapshotsBySkuIds(
+    skuIds: readonly string[],
+  ): Promise<SkuStockSnapshot[]> {
+    const uniqueIds = [...new Set(skuIds.filter(Boolean))];
+    if (uniqueIds.length === 0) return [];
+
+    const skus = await this.prisma.sku.findMany({
+      where: { id: { in: uniqueIds } },
+      select: {
+        id: true,
+        skuCode: true,
+        stock: { select: { onHand: true } },
+        reservations: {
+          where: { status: ReservationStatus.RESERVED },
+          select: { qty: true },
+        },
+      },
+    });
+
+    return skus.map((sku) => {
+      const onHand = sku.stock?.onHand ?? 0;
+      const reserved = sku.reservations.reduce((sum, r) => sum + r.qty, 0);
+      const available = Math.max(0, onHand - reserved);
+      return {
+        skuId: sku.id,
+        skuCode: sku.skuCode,
+        onHand,
+        reserved,
+        available,
+        isLowStock: available <= LOW_STOCK_THRESHOLD,
+      };
+    });
   }
 }

@@ -48,6 +48,15 @@ interface RawShippingAddress {
   label?: string | null;
 }
 
+export interface PendingOrderSkuDemandRow {
+  orderId: string;
+  orderStatus: OrderStatus;
+  orderCreatedAt: Date;
+  skuId: string;
+  productName: string;
+  quantity: number;
+}
+
 /** Shown when neither the shipping address nor the account has a name */
 const DEFAULT_CUSTOMER_NAME = 'Khách hàng';
 
@@ -477,5 +486,47 @@ export class AdminOrderService {
       return `'${val}`;
     }
     return val;
+  }
+
+  /** Nhu cầu SKU từ các đơn chưa giao (PENDING/PAYMENT_PROCESSING/CONFIRMED) cho công cụ đối chiếu tồn kho. */
+  async listPendingOrderSkuDemands(
+    limitOrders: number = 30,
+  ): Promise<PendingOrderSkuDemandRow[]> {
+    const orders = await this.prisma.order.findMany({
+      where: {
+        status: {
+          in: [
+            OrderStatus.PENDING,
+            OrderStatus.PAYMENT_PROCESSING,
+            OrderStatus.CONFIRMED,
+          ],
+        },
+      },
+      orderBy: { createdAt: 'asc' },
+      take: Math.min(Math.max(1, limitOrders), 100),
+      select: {
+        id: true,
+        status: true,
+        createdAt: true,
+        items: {
+          select: {
+            skuId: true,
+            productName: true,
+            quantity: true,
+          },
+        },
+      },
+    });
+
+    return orders.flatMap((order) =>
+      order.items.map((item) => ({
+        orderId: order.id,
+        orderStatus: order.status as OrderStatus,
+        orderCreatedAt: order.createdAt,
+        skuId: item.skuId,
+        productName: item.productName,
+        quantity: item.quantity,
+      })),
+    );
   }
 }

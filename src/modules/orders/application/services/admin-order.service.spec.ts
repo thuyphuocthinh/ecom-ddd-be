@@ -417,4 +417,56 @@ describe('AdminOrderService', () => {
       expect(lines[0]).toContain('"Mã đơn hàng"');
     });
   });
+
+  describe('listPendingOrderSkuDemands', () => {
+    it('flattens pending/confirmed order items for SKU stock risk checks and clamps limit', async () => {
+      const createdAt = new Date('2026-11-29T08:00:00Z');
+      prisma.order.findMany.mockResolvedValue([
+        {
+          id: 'ord-1',
+          status: OrderStatus.PENDING,
+          createdAt,
+          items: [
+            { skuId: 'sku-1', productName: 'Áo thun', quantity: 2 },
+            { skuId: 'sku-2', productName: 'Quần jean', quantity: 1 },
+          ],
+        },
+      ]);
+
+      const rows = await service.listPendingOrderSkuDemands(500);
+
+      expect(prisma.order.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          take: 100,
+          where: {
+            status: {
+              in: [
+                OrderStatus.PENDING,
+                OrderStatus.PAYMENT_PROCESSING,
+                OrderStatus.CONFIRMED,
+              ],
+            },
+          },
+        }),
+      );
+      expect(rows).toEqual([
+        {
+          orderId: 'ord-1',
+          orderStatus: OrderStatus.PENDING,
+          orderCreatedAt: createdAt,
+          skuId: 'sku-1',
+          productName: 'Áo thun',
+          quantity: 2,
+        },
+        {
+          orderId: 'ord-1',
+          orderStatus: OrderStatus.PENDING,
+          orderCreatedAt: createdAt,
+          skuId: 'sku-2',
+          productName: 'Quần jean',
+          quantity: 1,
+        },
+      ]);
+    });
+  });
 });

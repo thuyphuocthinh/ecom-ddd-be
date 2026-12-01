@@ -311,4 +311,58 @@ describe('AdminInventoryService', () => {
       expect(await service.exportInventoryCsv({})).toContain(`"'=1+1"`);
     });
   });
+
+  describe('getStockSnapshotsBySkuIds', () => {
+    it('deduplicates SKU IDs, computes available stock, and flags low stock thresholds', async () => {
+      prisma.sku.findMany.mockResolvedValue([
+        {
+          id: 'sku_1',
+          skuCode: 'OXF-M',
+          stock: { onHand: 12 },
+          reservations: [{ qty: 4 }, { qty: 1 }],
+        },
+        {
+          id: 'sku_2',
+          skuCode: 'OXF-L',
+          stock: { onHand: 30 },
+          reservations: [],
+        },
+      ]);
+
+      const snapshots = await service.getStockSnapshotsBySkuIds([
+        'sku_1',
+        'sku_1',
+        'sku_2',
+      ]);
+
+      expect(prisma.sku.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: { in: ['sku_1', 'sku_2'] } },
+        }),
+      );
+      expect(snapshots).toEqual([
+        {
+          skuId: 'sku_1',
+          skuCode: 'OXF-M',
+          onHand: 12,
+          reserved: 5,
+          available: 7,
+          isLowStock: true,
+        },
+        {
+          skuId: 'sku_2',
+          skuCode: 'OXF-L',
+          onHand: 30,
+          reserved: 0,
+          available: 30,
+          isLowStock: false,
+        },
+      ]);
+    });
+
+    it('returns empty array without hitting database when skuIds is empty', async () => {
+      expect(await service.getStockSnapshotsBySkuIds([])).toEqual([]);
+      expect(prisma.sku.findMany).not.toHaveBeenCalled();
+    });
+  });
 });

@@ -200,4 +200,29 @@ describe('AdminDashboardService', () => {
       expect(top).toEqual([]);
     });
   });
+
+  describe('getSalesSummaryByRange', () => {
+    it('computes revenue, AOV, and cancellation rate across the requested date range', async () => {
+      const from = new Date('2026-11-01T00:00:00.000Z');
+      const to = new Date('2026-11-30T23:59:59.000Z');
+      prisma.order.count.mockResolvedValueOnce(10).mockResolvedValueOnce(2);
+      prisma.order.aggregate.mockResolvedValue({
+        _count: { id: 6 },
+        _sum: { total: new Prisma.Decimal('3000000') },
+      });
+
+      const summary = await service.getSalesSummaryByRange(from, to);
+
+      expect(summary).toEqual({
+        fromDate: '2026-11-01T00:00:00.000Z',
+        toDate: '2026-11-30T23:59:59.000Z',
+        totalOrders: 10,
+        revenueOrders: 6,
+        cancelledOrders: 2,
+        cancelRatePercent: 20,
+        grossRevenue: 3000000,
+        averageOrderValue: 500000,
+      });
+    });
+  });
 });

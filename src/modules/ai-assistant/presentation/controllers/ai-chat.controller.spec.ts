@@ -1,16 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { Response } from 'express';
-import { AiAssistantErrorCodes, type ICurrentUser } from '@/core/index.js';
-import type { IMcpUserPermissionPort } from '../../application/ports/mcp-user-permission.port.js';
-import { AgentProxyService } from '../../application/services/agent-proxy.service.js';
-import { AiSessionOwnershipService } from '../../application/services/ai-session-ownership.service.js';
-import { DelegationTokenService } from '../../application/services/delegation-token.service.js';
-import {
-  CUSTOMER_DELEGATION_SCOPES,
-  CUSTOMER_MCP_PROVIDERS,
-  GUEST_MCP_PROVIDERS,
-} from '../../domain/types/ai-assistant.types.js';
-import { AiAssistantDomainException } from '../../domain/exceptions/ai-assistant.exception.js';
+import type { ICurrentUser } from '@/core/index.js';
+import type { AiChatService } from '../../application/services/ai-chat.service.js';
 import { AiChatController } from './ai-chat.controller.js';
 
 const USER: ICurrentUser = {
@@ -25,283 +16,164 @@ const ADMIN_USER: ICurrentUser = {
   role: 'STAFF',
 };
 
-describe('AiChatController', () => {
-  let delegationTokenService: { mintToken: ReturnType<typeof vi.fn> };
-  let agentProxy: {
-    streamChat: ReturnType<typeof vi.fn>;
-    streamApprove: ReturnType<typeof vi.fn>;
-    reconnectStream: ReturnType<typeof vi.fn>;
-    getHistory: ReturnType<typeof vi.fn>;
-  };
-  let sessionOwnership: {
-    assertOwner: ReturnType<typeof vi.fn>;
-    claimIfUnownedOrVerify: ReturnType<typeof vi.fn>;
-    bindSessionOwner: ReturnType<typeof vi.fn>;
-  };
-  let userPermissionPort: {
-    hasAllPermissions: ReturnType<typeof vi.fn>;
-    getGrantedOpsScopes: ReturnType<typeof vi.fn>;
+describe('AiChatController (Presentation Delegation)', () => {
+  let aiChatService: {
+    streamGuestChat: ReturnType<typeof vi.fn>;
+    stopGuestTurn: ReturnType<typeof vi.fn>;
+    streamCustomerChat: ReturnType<typeof vi.fn>;
+    approveCustomerAction: ReturnType<typeof vi.fn>;
+    stopCustomerTurn: ReturnType<typeof vi.fn>;
+    reconnectCustomerStream: ReturnType<typeof vi.fn>;
+    getCustomerHistory: ReturnType<typeof vi.fn>;
+    streamOpsChat: ReturnType<typeof vi.fn>;
+    streamAllOpsChat: ReturnType<typeof vi.fn>;
+    approveOpsAction: ReturnType<typeof vi.fn>;
+    stopOpsTurn: ReturnType<typeof vi.fn>;
   };
   let controller: AiChatController;
   let res: Response;
 
   beforeEach(() => {
-    delegationTokenService = {
-      mintToken: vi.fn().mockResolvedValue('minted-jwt'),
-    };
-    agentProxy = {
-      streamChat: vi.fn().mockResolvedValue(undefined),
-      streamApprove: vi.fn().mockResolvedValue(undefined),
-      reconnectStream: vi.fn().mockResolvedValue(undefined),
-      getHistory: vi.fn().mockResolvedValue({ messages: [] }),
-    };
-    sessionOwnership = {
-      assertOwner: vi.fn().mockResolvedValue(undefined),
-      claimIfUnownedOrVerify: vi.fn().mockResolvedValue(undefined),
-      bindSessionOwner: vi.fn().mockResolvedValue(undefined),
-    };
-    userPermissionPort = {
-      hasAllPermissions: vi.fn(),
-      getGrantedOpsScopes: vi.fn(),
+    aiChatService = {
+      streamGuestChat: vi.fn().mockResolvedValue(undefined),
+      stopGuestTurn: vi.fn().mockResolvedValue({
+        stopped: true,
+        sessionId: 's1',
+        messageId: 'm1',
+      }),
+      streamCustomerChat: vi.fn().mockResolvedValue(undefined),
+      approveCustomerAction: vi.fn().mockResolvedValue(undefined),
+      stopCustomerTurn: vi.fn().mockResolvedValue({
+        stopped: true,
+        sessionId: 's1',
+        messageId: 'm1',
+      }),
+      reconnectCustomerStream: vi.fn().mockResolvedValue(undefined),
+      getCustomerHistory: vi.fn().mockResolvedValue({ messages: [] }),
+      streamOpsChat: vi.fn().mockResolvedValue(undefined),
+      streamAllOpsChat: vi.fn().mockResolvedValue(undefined),
+      approveOpsAction: vi.fn().mockResolvedValue(undefined),
+      stopOpsTurn: vi.fn().mockResolvedValue({
+        stopped: true,
+        sessionId: 's1',
+        messageId: 'm1',
+      }),
     };
     controller = new AiChatController(
-      delegationTokenService as unknown as DelegationTokenService,
-      agentProxy as unknown as AgentProxyService,
-      sessionOwnership as unknown as AiSessionOwnershipService,
-      userPermissionPort as unknown as IMcpUserPermissionPort,
+      aiChatService as unknown as AiChatService,
     );
     res = {} as Response;
   });
 
-  describe('guestChat', () => {
-    it('streams without minting a token and binds returned sessionId to guest', async () => {
-      const dto = { prompt: 'Có áo khoác nào không?' };
-      await controller.guestChat(dto, res);
+  it('delegates guestChat and guestStop cleanly', async () => {
+    const chatDto = { prompt: 'Có áo khoác nào không?' };
+    await controller.guestChat(chatDto, res);
+    expect(aiChatService.streamGuestChat).toHaveBeenCalledWith(chatDto, res);
 
-      expect(delegationTokenService.mintToken).not.toHaveBeenCalled();
-      expect(sessionOwnership.claimIfUnownedOrVerify).not.toHaveBeenCalled();
-      expect(agentProxy.streamChat).toHaveBeenCalledWith(
-        { ...dto, allowedProviders: GUEST_MCP_PROVIDERS },
-        undefined,
-        res,
-        expect.any(Function),
-      );
-
-      const onSessionId = agentProxy.streamChat.mock.calls[0]?.[3] as (
-        sid: string,
-      ) => Promise<void>;
-      await onSessionId('guest-sess-1');
-      expect(sessionOwnership.bindSessionOwner).toHaveBeenCalledWith(
-        'guest-sess-1',
-        'guest',
-      );
-    });
-
-    it('verifies guest ownership when resuming an existing sessionId', async () => {
-      const dto = { prompt: 'Tiếp tục', sessionId: 'sess-existing' };
-      await controller.guestChat(dto, res);
-
-      expect(sessionOwnership.claimIfUnownedOrVerify).toHaveBeenCalledWith(
-        'sess-existing',
-        'guest',
-      );
-    });
+    const stopDto = { sessionId: 'sess-g1', messageId: 'msg-g1' };
+    const stopped = await controller.guestStop(stopDto);
+    expect(aiChatService.stopGuestTurn).toHaveBeenCalledWith(stopDto);
+    expect(stopped.stopped).toBe(true);
   });
 
-  describe('customerChat', () => {
-    it('claims sessionId, mints customer delegation token, streams, and binds session owner', async () => {
-      const dto = { prompt: 'Kiểm tra giỏ hàng', sessionId: 'sess-c1' };
-      await controller.customerChat(USER, dto, res);
+  it('delegates customer endpoints with CurrentUser id', async () => {
+    const chatDto = { prompt: 'Kiểm tra giỏ hàng', sessionId: 'sess-c1' };
+    await controller.customerChat(USER, chatDto, res);
+    expect(aiChatService.streamCustomerChat).toHaveBeenCalledWith(
+      'user-123',
+      chatDto,
+      res,
+    );
 
-      expect(sessionOwnership.claimIfUnownedOrVerify).toHaveBeenCalledWith(
-        'sess-c1',
-        'user-123',
-      );
-      expect(delegationTokenService.mintToken).toHaveBeenCalledWith(
-        'user-123',
-        CUSTOMER_DELEGATION_SCOPES,
-      );
-      expect(agentProxy.streamChat).toHaveBeenCalledWith(
-        { ...dto, allowedProviders: CUSTOMER_MCP_PROVIDERS },
-        'minted-jwt',
-        res,
-        expect.any(Function),
-      );
+    const approveDto = {
+      sessionId: 'sess-c1',
+      messageId: 'm1',
+      action: 'approve' as const,
+    };
+    await controller.customerApprove(USER, approveDto, res);
+    expect(aiChatService.approveCustomerAction).toHaveBeenCalledWith(
+      'user-123',
+      approveDto,
+      res,
+    );
 
-      const onSessionId = agentProxy.streamChat.mock.calls[0]?.[3] as (
-        sid: string,
-      ) => Promise<void>;
-      await onSessionId('sess-new');
-      expect(sessionOwnership.bindSessionOwner).toHaveBeenCalledWith(
-        'sess-new',
-        'user-123',
-      );
+    const stopDto = { sessionId: 'sess-c1', messageId: 'm2' };
+    await controller.customerStop(USER, stopDto);
+    expect(aiChatService.stopCustomerTurn).toHaveBeenCalledWith(
+      'user-123',
+      stopDto,
+    );
+
+    await controller.reconnectStream(
+      USER,
+      { sessionId: 'sess-c1', messageId: 'm2' },
+      res,
+    );
+    expect(aiChatService.reconnectCustomerStream).toHaveBeenCalledWith(
+      'user-123',
+      { sessionId: 'sess-c1', messageId: 'm2' },
+      res,
+    );
+
+    const history = await controller.getHistory(USER, {
+      sessionId: 'sess-c1',
+      limit: 20,
     });
+    expect(aiChatService.getCustomerHistory).toHaveBeenCalledWith('user-123', {
+      sessionId: 'sess-c1',
+      limit: 20,
+    });
+    expect(history).toEqual({ messages: [] });
   });
 
-  describe('customerApprove / reconnectStream / getHistory', () => {
-    it('asserts ownership and mints fresh token for customerApprove', async () => {
-      const dto = {
-        sessionId: 'sess-1',
-        messageId: 'msg-1',
-        action: 'approve' as const,
-      };
-      await controller.customerApprove(USER, dto, res);
+  it('delegates ops chat, approve, and stop endpoints with domain literal', async () => {
+    const dto = { prompt: 'Thống kê hôm nay', sessionId: 'ops-sess' };
 
-      expect(sessionOwnership.assertOwner).toHaveBeenCalledWith(
-        'sess-1',
-        'user-123',
-      );
-      expect(delegationTokenService.mintToken).toHaveBeenCalledWith(
-        'user-123',
-        CUSTOMER_DELEGATION_SCOPES,
-      );
-      expect(agentProxy.streamApprove).toHaveBeenCalledWith(
-        dto,
-        'minted-jwt',
-        res,
-      );
-    });
+    await controller.opsOrdersChat(ADMIN_USER, dto, res);
+    expect(aiChatService.streamOpsChat).toHaveBeenCalledWith(
+      'ops-orders',
+      'staff-1',
+      dto,
+      res,
+    );
 
-    it('blocks IDOR and skips mint/upstream when ownership check fails', async () => {
-      sessionOwnership.assertOwner.mockRejectedValue(
-        new AiAssistantDomainException(AiAssistantErrorCodes.SESSION_FORBIDDEN),
-      );
+    await controller.opsInventoryChat(ADMIN_USER, dto, res);
+    expect(aiChatService.streamOpsChat).toHaveBeenCalledWith(
+      'ops-inventory',
+      'staff-1',
+      dto,
+      res,
+    );
 
-      await expect(
-        controller.reconnectStream(
-          USER,
-          { sessionId: 'victim-sess', messageId: 'm1' },
-          res,
-        ),
-      ).rejects.toMatchObject({
-        code: AiAssistantErrorCodes.SESSION_FORBIDDEN.code,
-      });
-      expect(delegationTokenService.mintToken).not.toHaveBeenCalled();
-      expect(agentProxy.reconnectStream).not.toHaveBeenCalled();
-    });
+    await controller.opsAnalyticsChat(ADMIN_USER, dto, res);
+    expect(aiChatService.streamOpsChat).toHaveBeenCalledWith(
+      'ops-analytics',
+      'staff-1',
+      dto,
+      res,
+    );
 
-    it('forwards reconnectStream with ownership check and customer delegation token', async () => {
-      await controller.reconnectStream(
-        USER,
-        { sessionId: 'sess-1', messageId: 'msg-2' },
-        res,
-      );
+    const approveDto = {
+      sessionId: 'ops-sess',
+      messageId: 'm-ops',
+      action: 'reject' as const,
+    };
+    await controller.opsApprove(ADMIN_USER, approveDto, res);
+    expect(aiChatService.approveOpsAction).toHaveBeenCalledWith(
+      'staff-1',
+      approveDto,
+      res,
+    );
 
-      expect(sessionOwnership.assertOwner).toHaveBeenCalledWith(
-        'sess-1',
-        'user-123',
-      );
-      expect(agentProxy.reconnectStream).toHaveBeenCalledWith(
-        { sessionId: 'sess-1', messageId: 'msg-2' },
-        'minted-jwt',
-        res,
-      );
-    });
+    const stopDto = { sessionId: 'ops-sess', messageId: 'm-ops' };
+    await controller.opsStop(ADMIN_USER, stopDto);
+    expect(aiChatService.stopOpsTurn).toHaveBeenCalledWith('staff-1', stopDto);
 
-    it('forwards getHistory with optional numeric limit stringified', async () => {
-      const result = await controller.getHistory(USER, {
-        sessionId: 'sess-1',
-        limit: 20,
-      });
-
-      expect(result).toEqual({ messages: [] });
-      expect(sessionOwnership.assertOwner).toHaveBeenCalledWith(
-        'sess-1',
-        'user-123',
-      );
-      expect(agentProxy.getHistory).toHaveBeenCalledWith(
-        { sessionId: 'sess-1', limit: '20' },
-        'minted-jwt',
-      );
-    });
-  });
-
-  describe('Ops chat and approve endpoints', () => {
-    it('mints domain-specific single scope for orders, inventory, and analytics chats', async () => {
-      const dto = { prompt: 'Thống kê hôm nay', sessionId: 'ops-sess' };
-
-      await controller.opsOrdersChat(ADMIN_USER, dto, res);
-      expect(delegationTokenService.mintToken).toHaveBeenLastCalledWith(
-        'staff-1',
-        ['ops:orders:read'],
-      );
-      expect(agentProxy.streamChat).toHaveBeenLastCalledWith(
-        { ...dto, allowedProviders: ['ecom_ops_orders'] },
-        'minted-jwt',
-        res,
-        expect.any(Function),
-      );
-
-      await controller.opsInventoryChat(ADMIN_USER, dto, res);
-      expect(delegationTokenService.mintToken).toHaveBeenLastCalledWith(
-        'staff-1',
-        ['ops:inventory:read'],
-      );
-      expect(agentProxy.streamChat).toHaveBeenLastCalledWith(
-        { ...dto, allowedProviders: ['ecom_ops_inventory'] },
-        'minted-jwt',
-        res,
-        expect.any(Function),
-      );
-
-      await controller.opsAnalyticsChat(ADMIN_USER, dto, res);
-      expect(delegationTokenService.mintToken).toHaveBeenLastCalledWith(
-        'staff-1',
-        ['ops:analytics:read'],
-      );
-      expect(agentProxy.streamChat).toHaveBeenLastCalledWith(
-        { ...dto, allowedProviders: ['ecom_ops_analytics'] },
-        'minted-jwt',
-        res,
-        expect.any(Function),
-      );
-
-      expect(sessionOwnership.claimIfUnownedOrVerify).toHaveBeenCalledTimes(3);
-    });
-
-    it('blocks customer (zero ops scopes) on admin/ai/approve with AI-006', async () => {
-      userPermissionPort.getGrantedOpsScopes.mockResolvedValue([]);
-
-      await expect(
-        controller.opsApprove(
-          USER,
-          { sessionId: 'sess-1', messageId: 'm1', action: 'approve' },
-          res,
-        ),
-      ).rejects.toMatchObject({
-        code: AiAssistantErrorCodes.INSUFFICIENT_DELEGATION_SCOPE.code,
-      });
-      expect(sessionOwnership.assertOwner).not.toHaveBeenCalled();
-      expect(delegationTokenService.mintToken).not.toHaveBeenCalled();
-    });
-
-    it('asserts ownership and mints live granted ops scopes on admin/ai/approve', async () => {
-      userPermissionPort.getGrantedOpsScopes.mockResolvedValue([
-        'ops:orders:read',
-        'ops:analytics:read',
-      ]);
-      const dto = {
-        sessionId: 'ops-sess-1',
-        messageId: 'm-ops',
-        action: 'reject' as const,
-      };
-
-      await controller.opsApprove(ADMIN_USER, dto, res);
-
-      expect(sessionOwnership.assertOwner).toHaveBeenCalledWith(
-        'ops-sess-1',
-        'staff-1',
-      );
-      expect(delegationTokenService.mintToken).toHaveBeenCalledWith('staff-1', [
-        'ops:orders:read',
-        'ops:analytics:read',
-      ]);
-      expect(agentProxy.streamApprove).toHaveBeenCalledWith(
-        dto,
-        'minted-jwt',
-        res,
-      );
-    });
+    await controller.opsAllChat(ADMIN_USER, dto, res);
+    expect(aiChatService.streamAllOpsChat).toHaveBeenCalledWith(
+      'staff-1',
+      dto,
+      res,
+    );
   });
 });

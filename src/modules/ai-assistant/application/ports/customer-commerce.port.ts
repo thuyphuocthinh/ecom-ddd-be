@@ -40,6 +40,20 @@ export interface McpVoucherPreviewResult {
   total: number;
 }
 
+export interface McpBestVoucherResult {
+  cartSubtotal: number;
+  bestVoucher: {
+    code: string;
+    name: string;
+    discountType: string;
+    discountAmount: number;
+    estimatedTotal: number;
+    endsAt: string;
+  } | null;
+  eligibleCount: number;
+  totalChecked: number;
+}
+
 export interface McpOrderSummaryView {
   id: string;
   status: string;
@@ -73,6 +87,7 @@ export interface ICustomerCommercePort {
   ): Promise<unknown>;
   removeCartItem(userId: string, skuId: string): Promise<void>;
   listVouchers(userId: string): Promise<unknown[]>;
+  findBestVoucherForCart(userId: string): Promise<McpBestVoucherResult>;
   previewVoucher(
     userId: string,
     code: string,

@@ -89,6 +89,7 @@ export class OpsMcpToolsRegistrar {
       async () => runMcpTool(() => this.opsPort.getOrderCounts()),
     );
 
+    this.registerPendingStockRiskTool(server);
     this.registerSharedKnowledgeTool(server);
   }
 
@@ -128,6 +129,7 @@ export class OpsMcpToolsRegistrar {
       async () => runMcpTool(() => this.opsPort.getInventoryStats()),
     );
 
+    this.registerPendingStockRiskTool(server);
     this.registerSharedKnowledgeTool(server);
   }
 
@@ -173,7 +175,40 @@ export class OpsMcpToolsRegistrar {
         runMcpTool(() => this.opsPort.getTopProducts(limit ?? 5)),
     );
 
+    server.registerTool(
+      'admin_sales_summary_by_range',
+      {
+        description:
+          'Aggregate order count, cancelled rate, gross revenue, and AOV between two ISO-8601 timestamps.',
+        inputSchema: {
+          fromDate: z.string().trim().min(10),
+          toDate: z.string().trim().min(10),
+        },
+        annotations: MCP_READ_ONLY_ANNOTATIONS,
+      },
+      async ({ fromDate, toDate }) =>
+        runMcpTool(() =>
+          this.opsPort.getSalesSummaryByRange({ fromDate, toDate }),
+        ),
+    );
+
     this.registerSharedKnowledgeTool(server);
+  }
+
+  private registerPendingStockRiskTool(server: McpServer): void {
+    server.registerTool(
+      'admin_pending_orders_stock_risk',
+      {
+        description:
+          'Cross-check active unshipped orders (PENDING/CONFIRMED) against current SKU stock levels to surface low-stock or oversold risks in one call.',
+        inputSchema: {
+          limitOrders: z.number().int().min(1).max(100).optional(),
+        },
+        annotations: MCP_READ_ONLY_ANNOTATIONS,
+      },
+      async ({ limitOrders }) =>
+        runMcpTool(() => this.opsPort.getPendingOrdersStockRisk(limitOrders)),
+    );
   }
 
   private registerSharedKnowledgeTool(server: McpServer): void {

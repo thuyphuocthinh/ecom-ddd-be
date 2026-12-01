@@ -114,3 +114,14 @@ export class AiHistoryQueryDto {
   @Max(100)
   limit?: number;
 }
+
+export class AiStopRequestDto {
+  @ApiProperty({ description: 'UUID phiên chat đang chạy' })
+  @IsUUID('all')
+  sessionId!: string;
+
+  @ApiProperty({ description: 'ID tin nhắn phản hồi cần dừng' })
+  @IsString()
+  @IsNotEmpty()
+  messageId!: string;
+}

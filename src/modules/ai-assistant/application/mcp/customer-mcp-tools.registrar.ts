@@ -136,6 +136,18 @@ export class CustomerMcpToolsRegistrar {
     );
 
     server.registerTool(
+      'find_best_voucher_for_cart',
+      {
+        description:
+          'Automatically evaluate all active vouchers against the current cart and return the one with the largest discount.',
+        inputSchema: {},
+        annotations: MCP_READ_ONLY_ANNOTATIONS,
+      },
+      async () =>
+        runMcpTool(() => this.commercePort.findBestVoucherForCart(userId)),
+    );
+
+    server.registerTool(
       'list_my_addresses',
       {
         description: 'List the customer saved shipping addresses.',

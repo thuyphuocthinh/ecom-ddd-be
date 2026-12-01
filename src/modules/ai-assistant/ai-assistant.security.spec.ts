@@ -16,6 +16,7 @@ import {
 } from '@/core/index.js';
 import type { IMcpUserPermissionPort } from './application/ports/mcp-user-permission.port.js';
 import { AgentProxyService } from './application/services/agent-proxy.service.js';
+import { AiChatService } from './application/services/ai-chat.service.js';
 import { AiSessionOwnershipService } from './application/services/ai-session-ownership.service.js';
 import { DelegationTokenService } from './application/services/delegation-token.service.js';
 import { AiChatController } from './presentation/controllers/ai-chat.controller.js';
@@ -139,12 +140,13 @@ describe('AI Assistant Security, Decorator & Infra Verification (AC-1..AC-8)', (
       assertOwner: vi.fn().mockResolvedValue(undefined),
     } as unknown as AiSessionOwnershipService;
 
-    const controller = new AiChatController(
+    const aiChatService = new AiChatService(
       tokenService,
       agentProxy,
       sessionOwnership,
       permissionPort,
     );
+    const controller = new AiChatController(aiChatService);
 
     const user: ICurrentUser = {
       id: 'cust-hitl',

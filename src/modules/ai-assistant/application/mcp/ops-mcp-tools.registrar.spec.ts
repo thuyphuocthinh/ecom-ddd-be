@@ -40,6 +40,8 @@ describe('OpsMcpToolsRegistrar', () => {
     getDashboardKpis: ReturnType<typeof vi.fn>;
     getRevenueChart: ReturnType<typeof vi.fn>;
     getTopProducts: ReturnType<typeof vi.fn>;
+    getPendingOrdersStockRisk: ReturnType<typeof vi.fn>;
+    getSalesSummaryByRange: ReturnType<typeof vi.fn>;
   };
   let registrar: OpsMcpToolsRegistrar;
 
@@ -53,6 +55,8 @@ describe('OpsMcpToolsRegistrar', () => {
       getDashboardKpis: vi.fn(),
       getRevenueChart: vi.fn(),
       getTopProducts: vi.fn(),
+      getPendingOrdersStockRisk: vi.fn(),
+      getSalesSummaryByRange: vi.fn(),
     };
     registrar = new OpsMcpToolsRegistrar(opsPort as unknown as IOpsToolPort);
   });
@@ -66,12 +70,15 @@ describe('OpsMcpToolsRegistrar', () => {
         'admin_get_order',
         'admin_list_orders',
         'admin_order_counts',
+        'admin_pending_orders_stock_risk',
       ]);
       expect(inventory.tools).toEqual([
+        'admin_pending_orders_stock_risk',
         'get_inventory_stats',
         'list_inventory',
       ]);
       expect(analytics.tools).toEqual([
+        'admin_sales_summary_by_range',
         'get_dashboard_kpis',
         'get_revenue_chart',
         'get_top_products',
@@ -162,6 +169,29 @@ describe('OpsMcpToolsRegistrar', () => {
         arguments: {},
       });
       expect(opsPort.getTopProducts).toHaveBeenCalledWith(5);
+
+      opsPort.getPendingOrdersStockRisk.mockResolvedValue({
+        checkedOrderItems: 1,
+        atRiskSkus: [],
+      });
+      await orders.client.callTool({
+        name: 'admin_pending_orders_stock_risk',
+        arguments: { limitOrders: 15 },
+      });
+      expect(opsPort.getPendingOrdersStockRisk).toHaveBeenCalledWith(15);
+
+      opsPort.getSalesSummaryByRange.mockResolvedValue({ totalOrders: 10 });
+      await analytics.client.callTool({
+        name: 'admin_sales_summary_by_range',
+        arguments: {
+          fromDate: '2026-11-01T00:00:00Z',
+          toDate: '2026-11-30T23:59:59Z',
+        },
+      });
+      expect(opsPort.getSalesSummaryByRange).toHaveBeenCalledWith({
+        fromDate: '2026-11-01T00:00:00Z',
+        toDate: '2026-11-30T23:59:59Z',
+      });
     } finally {
       await Promise.all([orders.close(), inventory.close(), analytics.close()]);
     }

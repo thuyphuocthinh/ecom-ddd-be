@@ -25,6 +25,7 @@
     "seed:es": "node scripts/elasticsearch/reindex-products.mjs",
     "sync:ghn": "node scripts/sync-ghn-locations.mjs",
     "sync:knowledge": "node scripts/sync-knowledge-docs.mjs",
+    "ai:eval": "node scripts/ai-eval/runner.mjs",
     "prepare": "husky"
   },
   "dependencies": {

@@ -4,7 +4,6 @@ import {
   Get,
   HttpCode,
   HttpStatus,
-  Inject,
   Post,
   Query,
   Res,
@@ -18,7 +17,6 @@ import {
 } from '@nestjs/swagger';
 import type { Response } from 'express';
 import {
-  AiAssistantErrorCodes,
   buildTTL,
   CurrentUser,
   JwtAuthGuard,
@@ -29,26 +27,13 @@ import {
   SkipTimeout,
   type ICurrentUser,
 } from '@/core/index.js';
-import {
-  MCP_USER_PERMISSION_PORT,
-  type IMcpUserPermissionPort,
-} from '../../application/ports/mcp-user-permission.port.js';
-import { AgentProxyService } from '../../application/services/agent-proxy.service.js';
-import { AiSessionOwnershipService } from '../../application/services/ai-session-ownership.service.js';
-import { DelegationTokenService } from '../../application/services/delegation-token.service.js';
-import { AiAssistantDomainException } from '../../domain/exceptions/ai-assistant.exception.js';
-import {
-  CUSTOMER_DELEGATION_SCOPES,
-  CUSTOMER_MCP_PROVIDERS,
-  GUEST_MCP_PROVIDERS,
-  OPS_DOMAIN_REQUIRED_PERMISSIONS,
-  OPS_DOMAIN_TO_MCP_PROVIDERS,
-  type OpsChatDomain,
-} from '../../domain/types/ai-assistant.types.js';
+import type { StopTurnResult } from '../../application/services/agent-proxy.service.js';
+import { AiChatService } from '../../application/services/ai-chat.service.js';
 import {
   AiApproveRequestDto,
   AiChatRequestDto,
   AiHistoryQueryDto,
+  AiStopRequestDto,
   AiStreamReconnectQueryDto,
 } from '../dtos/ai-chat.dto.js';
 
@@ -73,13 +58,7 @@ const READ_LIMIT = {
 @ApiTags('AI Assistant')
 @Controller()
 export class AiChatController {
-  constructor(
-    private readonly delegationTokenService: DelegationTokenService,
-    private readonly agentProxy: AgentProxyService,
-    private readonly sessionOwnership: AiSessionOwnershipService,
-    @Inject(MCP_USER_PERMISSION_PORT)
-    private readonly userPermissionPort: IMcpUserPermissionPort,
-  ) {}
+  constructor(private readonly aiChatService: AiChatService) {}
 
   @Post('ai/guest/chat')
   @RateLimit(GUEST_CHAT_LIMIT)
@@ -89,22 +68,19 @@ export class AiChatController {
     summary: 'Guest storefront AI chat (public catalog read-only)',
   })
   @ApiProduces('text/event-stream')
-  async guestChat(
+  guestChat(
     @Body() dto: AiChatRequestDto,
     @Res() res: Response,
   ): Promise<void> {
-    if (dto.sessionId) {
-      await this.sessionOwnership.claimIfUnownedOrVerify(
-        dto.sessionId,
-        'guest',
-      );
-    }
-    await this.agentProxy.streamChat(
-      { ...dto, allowedProviders: GUEST_MCP_PROVIDERS },
-      undefined,
-      res,
-      (sid) => this.sessionOwnership.bindSessionOwner(sid, 'guest'),
-    );
+    return this.aiChatService.streamGuestChat(dto, res);
+  }
+
+  @Post('ai/guest/stop')
+  @RateLimit(GUEST_CHAT_LIMIT)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Stop active guest AI stream turn' })
+  guestStop(@Body() dto: AiStopRequestDto): Promise<StopTurnResult> {
+    return this.aiChatService.stopGuestTurn(dto);
   }
 
   @Post('ai/chat')
@@ -115,27 +91,12 @@ export class AiChatController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Customer AI chat with Scoped Delegation Token' })
   @ApiProduces('text/event-stream')
-  async customerChat(
+  customerChat(
     @CurrentUser() user: ICurrentUser,
     @Body() dto: AiChatRequestDto,
     @Res() res: Response,
   ): Promise<void> {
-    if (dto.sessionId) {
-      await this.sessionOwnership.claimIfUnownedOrVerify(
-        dto.sessionId,
-        user.id,
-      );
-    }
-    const token = await this.delegationTokenService.mintToken(
-      user.id,
-      CUSTOMER_DELEGATION_SCOPES,
-    );
-    await this.agentProxy.streamChat(
-      { ...dto, allowedProviders: CUSTOMER_MCP_PROVIDERS },
-      token,
-      res,
-      (sid) => this.sessionOwnership.bindSessionOwner(sid, user.id),
-    );
+    return this.aiChatService.streamCustomerChat(user.id, dto, res);
   }
 
   @Post('ai/approve')
@@ -148,17 +109,25 @@ export class AiChatController {
     summary: 'Approve/Reject HITL action with freshly minted Delegation Token',
   })
   @ApiProduces('text/event-stream')
-  async customerApprove(
+  customerApprove(
     @CurrentUser() user: ICurrentUser,
     @Body() dto: AiApproveRequestDto,
     @Res() res: Response,
   ): Promise<void> {
-    await this.sessionOwnership.assertOwner(dto.sessionId, user.id);
-    const token = await this.delegationTokenService.mintToken(
-      user.id,
-      CUSTOMER_DELEGATION_SCOPES,
-    );
-    await this.agentProxy.streamApprove(dto, token, res);
+    return this.aiChatService.approveCustomerAction(user.id, dto, res);
+  }
+
+  @Post('ai/stop')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @RateLimit(USER_CHAT_LIMIT)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Stop active customer AI stream turn' })
+  customerStop(
+    @CurrentUser() user: ICurrentUser,
+    @Body() dto: AiStopRequestDto,
+  ): Promise<StopTurnResult> {
+    return this.aiChatService.stopCustomerTurn(user.id, dto);
   }
 
   @Get('ai/stream')
@@ -168,21 +137,12 @@ export class AiChatController {
   @SkipTimeout()
   @ApiOperation({ summary: 'Reconnect to an active AI SSE stream' })
   @ApiProduces('text/event-stream')
-  async reconnectStream(
+  reconnectStream(
     @CurrentUser() user: ICurrentUser,
     @Query() query: AiStreamReconnectQueryDto,
     @Res() res: Response,
   ): Promise<void> {
-    await this.sessionOwnership.assertOwner(query.sessionId, user.id);
-    const token = await this.delegationTokenService.mintToken(
-      user.id,
-      CUSTOMER_DELEGATION_SCOPES,
-    );
-    await this.agentProxy.reconnectStream(
-      { sessionId: query.sessionId, messageId: query.messageId },
-      token,
-      res,
-    );
+    return this.aiChatService.reconnectCustomerStream(user.id, query, res);
   }
 
   @Get('ai/history')
@@ -191,22 +151,11 @@ export class AiChatController {
   @RateLimit(READ_LIMIT)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Get AI chat history for a session' })
-  async getHistory(
+  getHistory(
     @CurrentUser() user: ICurrentUser,
     @Query() query: AiHistoryQueryDto,
   ): Promise<unknown> {
-    await this.sessionOwnership.assertOwner(query.sessionId, user.id);
-    const token = await this.delegationTokenService.mintToken(
-      user.id,
-      CUSTOMER_DELEGATION_SCOPES,
-    );
-    return this.agentProxy.getHistory(
-      {
-        sessionId: query.sessionId,
-        ...(query.limit !== undefined ? { limit: String(query.limit) } : {}),
-      },
-      token,
-    );
+    return this.aiChatService.getCustomerHistory(user.id, query);
   }
 
   @Post('admin/ai/orders/chat')
@@ -218,12 +167,12 @@ export class AiChatController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Ops Orders Copilot chat' })
   @ApiProduces('text/event-stream')
-  async opsOrdersChat(
+  opsOrdersChat(
     @CurrentUser() user: ICurrentUser,
     @Body() dto: AiChatRequestDto,
     @Res() res: Response,
   ): Promise<void> {
-    await this.streamOpsChat('ops-orders', user, dto, res);
+    return this.aiChatService.streamOpsChat('ops-orders', user.id, dto, res);
   }
 
   @Post('admin/ai/inventory/chat')
@@ -235,12 +184,12 @@ export class AiChatController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Ops Inventory Copilot chat' })
   @ApiProduces('text/event-stream')
-  async opsInventoryChat(
+  opsInventoryChat(
     @CurrentUser() user: ICurrentUser,
     @Body() dto: AiChatRequestDto,
     @Res() res: Response,
   ): Promise<void> {
-    await this.streamOpsChat('ops-inventory', user, dto, res);
+    return this.aiChatService.streamOpsChat('ops-inventory', user.id, dto, res);
   }
 
   @Post('admin/ai/analytics/chat')
@@ -252,12 +201,31 @@ export class AiChatController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Ops Analytics Copilot chat' })
   @ApiProduces('text/event-stream')
-  async opsAnalyticsChat(
+  opsAnalyticsChat(
     @CurrentUser() user: ICurrentUser,
     @Body() dto: AiChatRequestDto,
     @Res() res: Response,
   ): Promise<void> {
-    await this.streamOpsChat('ops-analytics', user, dto, res);
+    return this.aiChatService.streamOpsChat('ops-analytics', user.id, dto, res);
+  }
+
+  @Post('admin/ai/all/chat')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @RateLimit(USER_CHAT_LIMIT)
+  @SkipTimeout()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      'Ops Cross-Domain AI chat (Orders + Inventory + Analytics by RBAC)',
+  })
+  @ApiProduces('text/event-stream')
+  opsAllChat(
+    @CurrentUser() user: ICurrentUser,
+    @Body() dto: AiChatRequestDto,
+    @Res() res: Response,
+  ): Promise<void> {
+    return this.aiChatService.streamAllOpsChat(user.id, dto, res);
   }
 
   @Post('admin/ai/approve')
@@ -270,42 +238,24 @@ export class AiChatController {
     summary: 'Ops Copilot HITL approval with live granted scopes',
   })
   @ApiProduces('text/event-stream')
-  async opsApprove(
+  opsApprove(
     @CurrentUser() user: ICurrentUser,
     @Body() dto: AiApproveRequestDto,
     @Res() res: Response,
   ): Promise<void> {
-    const scopes = await this.userPermissionPort.getGrantedOpsScopes(user.id);
-    if (scopes.length === 0) {
-      throw new AiAssistantDomainException(
-        AiAssistantErrorCodes.INSUFFICIENT_DELEGATION_SCOPE,
-        'No operational permissions granted',
-      );
-    }
-    await this.sessionOwnership.assertOwner(dto.sessionId, user.id);
-    const token = await this.delegationTokenService.mintToken(user.id, scopes);
-    await this.agentProxy.streamApprove(dto, token, res);
+    return this.aiChatService.approveOpsAction(user.id, dto, res);
   }
 
-  private async streamOpsChat(
-    domain: OpsChatDomain,
-    user: ICurrentUser,
-    dto: AiChatRequestDto,
-    res: Response,
-  ): Promise<void> {
-    if (dto.sessionId) {
-      await this.sessionOwnership.claimIfUnownedOrVerify(
-        dto.sessionId,
-        user.id,
-      );
-    }
-    const scope = OPS_DOMAIN_REQUIRED_PERMISSIONS[domain].scope;
-    const token = await this.delegationTokenService.mintToken(user.id, [scope]);
-    await this.agentProxy.streamChat(
-      { ...dto, allowedProviders: OPS_DOMAIN_TO_MCP_PROVIDERS[domain] },
-      token,
-      res,
-      (sid) => this.sessionOwnership.bindSessionOwner(sid, user.id),
-    );
+  @Post('admin/ai/stop')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @RateLimit(USER_CHAT_LIMIT)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Stop active Ops Copilot AI stream turn' })
+  opsStop(
+    @CurrentUser() user: ICurrentUser,
+    @Body() dto: AiStopRequestDto,
+  ): Promise<StopTurnResult> {
+    return this.aiChatService.stopOpsTurn(user.id, dto);
   }
 }

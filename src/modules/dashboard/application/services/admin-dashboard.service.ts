@@ -22,6 +22,17 @@ const REVENUE_STATUSES: OrderStatus[] = [
 /** Shown when the SKU of a sold item no longer exists, so its category cannot be looked up */
 const UNKNOWN_CATEGORY = 'Không rõ';
 
+export interface AdminSalesRangeSummary {
+  fromDate: string;
+  toDate: string;
+  totalOrders: number;
+  revenueOrders: number;
+  cancelledOrders: number;
+  cancelRatePercent: number;
+  grossRevenue: number;
+  averageOrderValue: number;
+}
+
 const WEEKDAY_LABELS = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
 
 @Injectable()
@@ -222,5 +233,43 @@ export class AdminDashboardService {
   private dayLabel(day: Date, rangeDays: number): string {
     if (rangeDays === 7) return WEEKDAY_LABELS[day.getDay()];
     return `${day.getDate()}/${day.getMonth() + 1}`;
+  }
+
+  async getSalesSummaryByRange(
+    fromDate: Date,
+    toDate: Date,
+  ): Promise<AdminSalesRangeSummary> {
+    const range = { gte: fromDate, lte: toDate };
+    const [totalOrders, cancelledOrders, revenueAgg] = await Promise.all([
+      this.prisma.order.count({ where: { createdAt: range } }),
+      this.prisma.order.count({
+        where: { createdAt: range, status: OrderStatus.CANCELLED },
+      }),
+      this.prisma.order.aggregate({
+        where: { createdAt: range, status: { in: REVENUE_STATUSES } },
+        _count: { id: true },
+        _sum: { total: true },
+      }),
+    ]);
+
+    const revenueOrders = revenueAgg._count.id;
+    const grossRevenue = Number(revenueAgg._sum.total ?? 0);
+    const averageOrderValue =
+      revenueOrders > 0 ? Math.round(grossRevenue / revenueOrders) : 0;
+    const cancelRatePercent =
+      totalOrders > 0
+        ? Number(((cancelledOrders / totalOrders) * 100).toFixed(2))
+        : 0;
+
+    return {
+      fromDate: fromDate.toISOString(),
+      toDate: toDate.toISOString(),
+      totalOrders,
+      revenueOrders,
+      cancelledOrders,
+      cancelRatePercent,
+      grossRevenue,
+      averageOrderValue,
+    };
   }
 }

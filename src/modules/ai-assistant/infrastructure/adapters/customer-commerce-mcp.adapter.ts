@@ -26,6 +26,7 @@ import {
 import type {
   ICustomerCommercePort,
   McpAddressSummary,
+  McpBestVoucherResult,
   McpCartSummary,
   McpOrderDetailView,
   McpOrderSummaryView,
@@ -74,6 +75,42 @@ export class CustomerCommerceMcpAdapter implements ICustomerCommercePort {
     return this.queryBus.execute<ListVouchersQuery, VoucherListItem[]>(
       new ListVouchersQuery(userId),
     );
+  }
+
+  async findBestVoucherForCart(userId: string): Promise<McpBestVoucherResult> {
+    const [cart, vouchers] = await Promise.all([
+      this.getCart(userId),
+      this.listVouchers(userId),
+    ]);
+
+    const eligible = vouchers
+      .filter((v) => v.usable && (v.discountAmount ?? 0) > 0)
+      .sort((a, b) => {
+        const diff = (b.discountAmount ?? 0) - (a.discountAmount ?? 0);
+        return diff !== 0
+          ? diff
+          : new Date(a.endsAt).getTime() - new Date(b.endsAt).getTime();
+      });
+
+    const top = eligible[0];
+    return {
+      cartSubtotal: cart.subtotal,
+      bestVoucher: top
+        ? {
+            code: top.code,
+            name: top.name,
+            discountType: top.discountType,
+            discountAmount: top.discountAmount ?? 0,
+            estimatedTotal: Math.max(
+              0,
+              cart.subtotal - (top.discountAmount ?? 0),
+            ),
+            endsAt: new Date(top.endsAt).toISOString(),
+          }
+        : null,
+      eligibleCount: eligible.length,
+      totalChecked: vouchers.length,
+    };
   }
 
   previewVoucher(

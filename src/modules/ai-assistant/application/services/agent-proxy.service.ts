@@ -5,6 +5,7 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { AiAssistantErrorCodes } from '@/core/index.js';
 import { AiAssistantDomainException } from '../../domain/exceptions/ai-assistant.exception.js';
+import type { UpstreamRuntimeContext } from '../../domain/types/ai-assistant.types.js';
 
 const SSE_PASSTHROUGH_HEADERS = [
   'content-type',
@@ -21,6 +22,9 @@ export interface UpstreamChatPayload {
   channelType?: string;
   sessionType?: string;
   allowedProviders?: readonly string[];
+  runtimeContext?: UpstreamRuntimeContext;
+  model?: string;
+  enableCriticReflection?: boolean;
 }
 
 export interface UpstreamApprovePayload {
@@ -29,6 +33,17 @@ export interface UpstreamApprovePayload {
   action: 'approve' | 'reject';
   selectedCandidateId?: string;
   selectedProvider?: string;
+}
+
+export interface UpstreamStopPayload {
+  sessionId: string;
+  messageId: string;
+}
+
+export interface StopTurnResult {
+  stopped: boolean;
+  sessionId: string;
+  messageId: string;
 }
 
 @Injectable()
@@ -94,6 +109,36 @@ export class AgentProxyService {
       throw await this.toDomainException(upstream);
     }
     return upstream.json();
+  }
+
+  async stopTurn(
+    body: UpstreamStopPayload,
+    delegationToken?: string,
+  ): Promise<StopTurnResult> {
+    const upstream = await this.fetchUpstream('/api/stop', {
+      method: 'POST',
+      body: this.compactObject(body),
+      delegationToken,
+    });
+
+    if (!upstream.ok) {
+      throw await this.toDomainException(upstream);
+    }
+    const payload: unknown = await upstream.json();
+    return this.unwrapEnvelope<StopTurnResult>(payload);
+  }
+
+  private unwrapEnvelope<T>(payload: unknown): T {
+    if (
+      payload &&
+      typeof payload === 'object' &&
+      'statusCode' in payload &&
+      'data' in payload &&
+      (payload as { data?: unknown }).data !== undefined
+    ) {
+      return (payload as { data: T }).data;
+    }
+    return payload as T;
   }
 
   private async pipeUpstreamSse(

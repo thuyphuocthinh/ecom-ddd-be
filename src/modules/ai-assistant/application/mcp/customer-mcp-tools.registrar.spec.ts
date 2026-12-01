@@ -36,6 +36,7 @@ describe('CustomerMcpToolsRegistrar', () => {
     setCartItemQuantity: ReturnType<typeof vi.fn>;
     removeCartItem: ReturnType<typeof vi.fn>;
     listVouchers: ReturnType<typeof vi.fn>;
+    findBestVoucherForCart: ReturnType<typeof vi.fn>;
     previewVoucher: ReturnType<typeof vi.fn>;
     listAddresses: ReturnType<typeof vi.fn>;
     estimateShippingFee: ReturnType<typeof vi.fn>;
@@ -58,6 +59,7 @@ describe('CustomerMcpToolsRegistrar', () => {
       setCartItemQuantity: vi.fn(),
       removeCartItem: vi.fn(),
       listVouchers: vi.fn(),
+      findBestVoucherForCart: vi.fn(),
       previewVoucher: vi.fn(),
       listAddresses: vi.fn(),
       estimateShippingFee: vi.fn(),
@@ -76,6 +78,7 @@ describe('CustomerMcpToolsRegistrar', () => {
       const { tools } = await client.listTools();
       const names = tools.map((t) => t.name);
       expect(names).toContain('prepare_checkout_draft');
+      expect(names).toContain('find_best_voucher_for_cart');
       expect(names).toContain('add_to_cart');
       expect(names).not.toContain('place_order');
       expect(names).not.toContain('start_payment');

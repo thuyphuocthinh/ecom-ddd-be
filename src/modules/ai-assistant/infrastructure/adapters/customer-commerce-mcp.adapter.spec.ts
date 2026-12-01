@@ -152,4 +152,63 @@ describe('CustomerCommerceMcpAdapter', () => {
     });
     await expect(adapter.removeCartItem('u1', 's1')).resolves.toBeUndefined();
   });
+
+  it('finds best usable voucher on current cart sorted by max discount and earliest expiry', async () => {
+    queryBus.execute
+      .mockResolvedValueOnce({
+        items: [],
+        subtotal: 500000,
+        lineCount: 1,
+        quantityCount: 2,
+      })
+      .mockResolvedValueOnce([
+        {
+          code: 'EXPIRED_SOON_LOW',
+          name: 'Giam 20k',
+          discountType: 'FIXED',
+          usable: true,
+          discountAmount: 20000,
+          endsAt: new Date('2026-12-01T00:00:00.000Z'),
+        },
+        {
+          code: 'BEST50',
+          name: 'Giam 50k',
+          discountType: 'FIXED',
+          usable: true,
+          discountAmount: 50000,
+          endsAt: new Date('2026-12-05T00:00:00.000Z'),
+        },
+        {
+          code: 'BEST50_LATER',
+          name: 'Giam 50k muon',
+          discountType: 'FIXED',
+          usable: true,
+          discountAmount: 50000,
+          endsAt: new Date('2026-12-10T00:00:00.000Z'),
+        },
+        {
+          code: 'MIN_1M',
+          name: 'Khong du dieu kien',
+          discountType: 'PERCENT',
+          usable: false,
+          discountAmount: 200000,
+          endsAt: new Date('2026-12-02T00:00:00.000Z'),
+        },
+      ]);
+
+    const res = await adapter.findBestVoucherForCart('u1');
+    expect(res).toEqual({
+      cartSubtotal: 500000,
+      bestVoucher: {
+        code: 'BEST50',
+        name: 'Giam 50k',
+        discountType: 'FIXED',
+        discountAmount: 50000,
+        estimatedTotal: 450000,
+        endsAt: '2026-12-05T00:00:00.000Z',
+      },
+      eligibleCount: 3,
+      totalChecked: 4,
+    });
+  });
 });

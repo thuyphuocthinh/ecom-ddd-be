@@ -6,6 +6,7 @@ import {
   AiApproveRequestDto,
   AiChatRequestDto,
   AiHistoryQueryDto,
+  AiStopRequestDto,
   AiStreamReconnectQueryDto,
 } from './ai-chat.dto.js';
 
@@ -118,6 +119,22 @@ describe('AiChat DTOs', () => {
       expect(await validate(tooLow)).toHaveLength(1);
       expect(await validate(tooHigh)).toHaveLength(1);
       expect(await validate(floatVal)).toHaveLength(1);
+    });
+  });
+
+  describe('AiStopRequestDto', () => {
+    it('validates UUID sessionId and non-empty messageId', async () => {
+      const valid = plainToInstance(AiStopRequestDto, {
+        sessionId: VALID_UUID,
+        messageId: 'msg-running-1',
+      });
+      expect(await validate(valid)).toHaveLength(0);
+
+      const invalid = plainToInstance(AiStopRequestDto, {
+        sessionId: 'bad-uuid',
+        messageId: '',
+      });
+      expect(await validate(invalid)).toHaveLength(2);
     });
   });
 });
