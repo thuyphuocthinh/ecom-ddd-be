@@ -7,6 +7,8 @@ export interface McpProductSkuView {
   compareAtPrice: number | null;
   attributes: Record<string, string>;
   inStock: boolean;
+  /** Số lượng khả dụng thực tế (chỉ điền ở get_product_detail, undefined nếu kho tạm gián đoạn). */
+  availableQty?: number;
 }
 
 export interface McpProductSummaryView {
@@ -20,6 +22,10 @@ export interface McpProductSummaryView {
   discountPercent: number;
   inStock: boolean;
   skus: McpProductSkuView[];
+}
+
+export interface McpProductDetailView extends McpProductSummaryView {
+  description: string | null;
 }
 
 export interface McpSearchProductsInput {
@@ -51,7 +57,7 @@ export interface ICatalogToolPort {
     input: McpSearchProductsInput,
   ): Promise<McpSearchProductsResult>;
   suggestProducts(query: string, limit: number): Promise<unknown>;
-  getProductDetail(idOrSlug: string): Promise<McpProductSummaryView>;
+  getProductDetail(idOrSlug: string): Promise<McpProductDetailView>;
   getCategories(parentId?: string): Promise<McpCategoryView[]>;
   getProductFacets(
     parentId: string | null,

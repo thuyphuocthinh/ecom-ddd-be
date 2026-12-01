@@ -247,6 +247,42 @@ export class CustomerMcpToolsRegistrar {
           this.buildCheckoutDraft(userId, addressId, voucherCode),
         ),
     );
+
+    server.registerTool(
+      'cancel_my_order',
+      {
+        description:
+          'Cancel a PENDING or CONFIRMED order belonging to the signed-in customer. Destructive action requiring explicit user confirmation.',
+        inputSchema: {
+          orderId: z.string().trim().min(1),
+        },
+        annotations: {
+          readOnlyHint: false,
+          destructiveHint: true,
+          idempotentHint: true,
+        },
+      },
+      async ({ orderId }) =>
+        runMcpTool(() => this.commercePort.cancelMyOrder(userId, orderId)),
+    );
+
+    server.registerTool(
+      'reorder_from_order',
+      {
+        description:
+          'Re-add available items from a previous customer order into the current shopping cart.',
+        inputSchema: {
+          orderId: z.string().trim().min(1),
+        },
+        annotations: {
+          readOnlyHint: false,
+          destructiveHint: false,
+          idempotentHint: false,
+        },
+      },
+      async ({ orderId }) =>
+        runMcpTool(() => this.commercePort.reorderFromOrder(userId, orderId)),
+    );
   }
 
   private async buildCheckoutDraft(
@@ -305,7 +341,10 @@ export class CustomerMcpToolsRegistrar {
       }
     }
 
-    const subtotal = cart.subtotal;
+    const subtotal = orderableItems.reduce(
+      (sum, item) => sum + item.price! * item.quantity,
+      0,
+    );
     const estimatedTotal = Math.max(
       0,
       subtotal - discountAmount + estimatedShippingFee,

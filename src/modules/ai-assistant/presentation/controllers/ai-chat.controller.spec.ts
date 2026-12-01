@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import type { Response } from 'express';
-import type { ICurrentUser } from '@/core/index.js';
+import type { Request, Response } from 'express';
+import type { ICurrentUser, ValidatedImageFile } from '@/core/index.js';
 import type { AiChatService } from '../../application/services/ai-chat.service.js';
+import type { AiImageUploadService } from '../../application/services/ai-image-upload.service.js';
 import { AiChatController } from './ai-chat.controller.js';
 
 const USER: ICurrentUser = {
@@ -20,6 +21,7 @@ describe('AiChatController (Presentation Delegation)', () => {
   let aiChatService: {
     streamGuestChat: ReturnType<typeof vi.fn>;
     stopGuestTurn: ReturnType<typeof vi.fn>;
+    reconnectGuestStream: ReturnType<typeof vi.fn>;
     streamCustomerChat: ReturnType<typeof vi.fn>;
     approveCustomerAction: ReturnType<typeof vi.fn>;
     stopCustomerTurn: ReturnType<typeof vi.fn>;
@@ -29,11 +31,21 @@ describe('AiChatController (Presentation Delegation)', () => {
     streamAllOpsChat: ReturnType<typeof vi.fn>;
     approveOpsAction: ReturnType<typeof vi.fn>;
     stopOpsTurn: ReturnType<typeof vi.fn>;
+    reconnectOpsStream: ReturnType<typeof vi.fn>;
+    getOpsHistory: ReturnType<typeof vi.fn>;
   };
+  let aiImageUploadService: { uploadChatImage: ReturnType<typeof vi.fn> };
   let controller: AiChatController;
   let res: Response;
 
   beforeEach(() => {
+    aiImageUploadService = {
+      uploadChatImage: vi.fn().mockResolvedValue({
+        url: 'https://cdn.example.com/ai-chat/img.png',
+        mimeType: 'image/png',
+        sizeBytes: 1200,
+      }),
+    };
     aiChatService = {
       streamGuestChat: vi.fn().mockResolvedValue(undefined),
       stopGuestTurn: vi.fn().mockResolvedValue({
@@ -41,6 +53,7 @@ describe('AiChatController (Presentation Delegation)', () => {
         sessionId: 's1',
         messageId: 'm1',
       }),
+      reconnectGuestStream: vi.fn().mockResolvedValue(undefined),
       streamCustomerChat: vi.fn().mockResolvedValue(undefined),
       approveCustomerAction: vi.fn().mockResolvedValue(undefined),
       stopCustomerTurn: vi.fn().mockResolvedValue({
@@ -58,22 +71,51 @@ describe('AiChatController (Presentation Delegation)', () => {
         sessionId: 's1',
         messageId: 'm1',
       }),
+      reconnectOpsStream: vi.fn().mockResolvedValue(undefined),
+      getOpsHistory: vi.fn().mockResolvedValue({ messages: [] }),
     };
     controller = new AiChatController(
       aiChatService as unknown as AiChatService,
+      aiImageUploadService as unknown as AiImageUploadService,
     );
     res = {} as Response;
   });
 
-  it('delegates guestChat and guestStop cleanly', async () => {
+  it('delegates guestChat, guestStop, and guestReconnectStream with isolated guest owner key', async () => {
+    const guestReq = {
+      headers: { 'x-guest-id': 'guest_client_12345678' },
+      ip: '10.0.0.5',
+    } as unknown as Request;
     const chatDto = { prompt: 'Có áo khoác nào không?' };
-    await controller.guestChat(chatDto, res);
-    expect(aiChatService.streamGuestChat).toHaveBeenCalledWith(chatDto, res);
+    await controller.guestChat(guestReq, chatDto, res);
+    expect(aiChatService.streamGuestChat).toHaveBeenCalledWith(
+      chatDto,
+      res,
+      'guest:guest_client_12345678',
+    );
 
     const stopDto = { sessionId: 'sess-g1', messageId: 'msg-g1' };
-    const stopped = await controller.guestStop(stopDto);
-    expect(aiChatService.stopGuestTurn).toHaveBeenCalledWith(stopDto);
+    const stopped = await controller.guestStop(guestReq, stopDto);
+    expect(aiChatService.stopGuestTurn).toHaveBeenCalledWith(
+      stopDto,
+      'guest:guest_client_12345678',
+    );
     expect(stopped.stopped).toBe(true);
+
+    const fallbackReq = {
+      headers: {},
+      ip: '203.0.113.9',
+    } as unknown as Request;
+    await controller.guestReconnectStream(
+      fallbackReq,
+      { sessionId: 'sess-g1', messageId: 'msg-g1' },
+      res,
+    );
+    expect(aiChatService.reconnectGuestStream).toHaveBeenCalledWith(
+      { sessionId: 'sess-g1', messageId: 'msg-g1' },
+      res,
+      'guest:ip:203.0.113.9',
+    );
   });
 
   it('delegates customer endpoints with CurrentUser id', async () => {
@@ -174,6 +216,47 @@ describe('AiChatController (Presentation Delegation)', () => {
       'staff-1',
       dto,
       res,
+    );
+
+    await controller.opsReconnectStream(
+      ADMIN_USER,
+      { sessionId: 'ops-sess', messageId: 'm-ops' },
+      res,
+    );
+    expect(aiChatService.reconnectOpsStream).toHaveBeenCalledWith(
+      'staff-1',
+      { sessionId: 'ops-sess', messageId: 'm-ops' },
+      res,
+    );
+
+    const opsHist = await controller.opsHistory(ADMIN_USER, {
+      sessionId: 'ops-sess',
+      limit: 30,
+    });
+    expect(aiChatService.getOpsHistory).toHaveBeenCalledWith('staff-1', {
+      sessionId: 'ops-sess',
+      limit: 30,
+    });
+    expect(opsHist).toEqual({ messages: [] });
+
+    const validatedImg = {
+      buffer: Buffer.from([1, 2]),
+      type: 'png',
+      mime: 'image/png',
+      sizeBytes: 1200,
+      sizeKb: 1.17,
+      sizeMb: 0,
+      dimensions: null,
+    } as ValidatedImageFile;
+    await controller.uploadCustomerImage(USER, validatedImg);
+    expect(aiImageUploadService.uploadChatImage).toHaveBeenCalledWith(
+      'customer-user-123',
+      validatedImg,
+    );
+    await controller.uploadAdminImage(ADMIN_USER, validatedImg);
+    expect(aiImageUploadService.uploadChatImage).toHaveBeenCalledWith(
+      'admin-staff-1',
+      validatedImg,
     );
   });
 });

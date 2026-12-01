@@ -29,21 +29,25 @@ export class AiSessionOwnershipService {
     userId: string,
   ): Promise<void> {
     const key = this.buildKey(sessionId);
+    const claimed = await this.redis.setNx(
+      key,
+      userId,
+      SESSION_OWNER_TTL_SECONDS,
+    );
+    if (claimed) return;
+
     const existing = await this.redis.get<string>(key);
-    if (existing && existing !== userId) {
+    if (existing !== userId) {
       throw new AiAssistantDomainException(
         AiAssistantErrorCodes.SESSION_FORBIDDEN,
       );
-    }
-    if (!existing) {
-      await this.redis.set(key, userId, SESSION_OWNER_TTL_SECONDS);
     }
   }
 
   async bindSessionOwner(sessionId: string, userId: string): Promise<void> {
     if (!sessionId.trim() || !userId.trim()) return;
     try {
-      await this.redis.set(
+      await this.redis.setNx(
         this.buildKey(sessionId),
         userId,
         SESSION_OWNER_TTL_SECONDS,

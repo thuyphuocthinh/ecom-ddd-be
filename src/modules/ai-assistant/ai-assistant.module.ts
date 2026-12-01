@@ -16,6 +16,7 @@ import { OPS_TOOL_PORT } from './application/ports/ops-tool.port.js';
 import { AdminKnowledgeService } from './application/services/admin-knowledge.service.js';
 import { AgentProxyService } from './application/services/agent-proxy.service.js';
 import { AiChatService } from './application/services/ai-chat.service.js';
+import { AiImageUploadService } from './application/services/ai-image-upload.service.js';
 import { AiSessionOwnershipService } from './application/services/ai-session-ownership.service.js';
 import { DelegationTokenService } from './application/services/delegation-token.service.js';
 import { KnowledgeFileParserService } from './application/services/knowledge-file-parser.service.js';
@@ -46,6 +47,7 @@ import { InternalMcpGuard } from './presentation/guards/internal-mcp.guard.js';
     DelegationTokenService,
     AgentProxyService,
     AiChatService,
+    AiImageUploadService,
     AiSessionOwnershipService,
     KnowledgeFileParserService,
     AdminKnowledgeService,

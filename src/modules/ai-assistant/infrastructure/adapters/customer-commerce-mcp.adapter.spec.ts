@@ -211,4 +211,37 @@ describe('CustomerCommerceMcpAdapter', () => {
       totalChecked: 4,
     });
   });
+
+  it('cancels customer order via CancelOrderCommand and reorders items with partial failure reporting', async () => {
+    commandBus.execute.mockResolvedValueOnce(undefined);
+    await expect(adapter.cancelMyOrder('u1', 'ord-1')).resolves.toEqual({
+      cancelled: true,
+      orderId: 'ord-1',
+    });
+
+    queryBus.execute.mockResolvedValueOnce({
+      id: 'ord-2',
+      items: [
+        { skuId: 'sku-ok', productName: 'Áo thun', quantity: 2 },
+        { skuId: 'sku-oos', productName: 'Quần jean', quantity: 1 },
+      ],
+    });
+    commandBus.execute
+      .mockResolvedValueOnce({ skuId: 'sku-ok', quantity: 2 })
+      .mockRejectedValueOnce(new Error('Hết hàng'));
+
+    const reorder = await adapter.reorderFromOrder('u1', 'ord-2');
+    expect(reorder).toEqual({
+      orderId: 'ord-2',
+      addedCount: 1,
+      addedSkuIds: ['sku-ok'],
+      skipped: [
+        {
+          skuId: 'sku-oos',
+          productName: 'Quần jean',
+          reason: 'Hết hàng',
+        },
+      ],
+    });
+  });
 });

@@ -118,14 +118,14 @@ export class KnowledgeMcpAdapter implements IKnowledgeToolPort {
           "id",
           ROW_NUMBER() OVER (
             ORDER BY GREATEST(
-              word_similarity(q.uq, lower(public.immutable_unaccent("heading"))),
-              word_similarity(q.uq, lower(public.immutable_unaccent("content")))
+              word_similarity(q.uq, public.immutable_unaccent("heading")),
+              word_similarity(q.uq, public.immutable_unaccent("content"))
             ) DESC, "chunkIndex" ASC
           ) AS rank
         FROM scoped
         CROSS JOIN q
-        WHERE lower(public.immutable_unaccent("heading")) %> q.uq
-           OR lower(public.immutable_unaccent("content")) %> q.uq
+        WHERE public.immutable_unaccent("heading") %> q.uq
+           OR public.immutable_unaccent("content") %> q.uq
         LIMIT ${BRANCH_CANDIDATE_LIMIT}
       )
       SELECT

@@ -10,6 +10,7 @@ import {
 } from '../../../cart/application/index.js';
 import type { CartView } from '../../../cart/domain/index.js';
 import {
+  CancelOrderCommand,
   GetOrderQuery,
   ListOrdersQuery,
 } from '../../../orders/application/index.js';
@@ -27,9 +28,12 @@ import type {
   ICustomerCommercePort,
   McpAddressSummary,
   McpBestVoucherResult,
+  McpCancelOrderResult,
   McpCartSummary,
   McpOrderDetailView,
   McpOrderSummaryView,
+  McpReorderResult,
+  McpReorderSkippedItem,
   McpVoucherPreviewResult,
 } from '../../application/ports/customer-commerce.port.js';
 
@@ -200,6 +204,47 @@ export class CustomerCommerceMcpAdapter implements ICustomerCommercePort {
       shippingAddress: order.shippingAddress,
       items: order.items,
       createdAt: order.createdAt.toISOString(),
+    };
+  }
+
+  async cancelMyOrder(
+    userId: string,
+    orderId: string,
+  ): Promise<McpCancelOrderResult> {
+    await this.commandBus.execute(new CancelOrderCommand(userId, orderId));
+    return { cancelled: true, orderId };
+  }
+
+  async reorderFromOrder(
+    userId: string,
+    orderId: string,
+  ): Promise<McpReorderResult> {
+    const order = await this.queryBus.execute<GetOrderQuery, Order>(
+      new GetOrderQuery(userId, orderId),
+    );
+    const addedSkuIds: string[] = [];
+    const skipped: McpReorderSkippedItem[] = [];
+
+    for (const item of order.items) {
+      try {
+        await this.commandBus.execute(
+          new AddCartItemCommand(userId, item.skuId, item.quantity),
+        );
+        addedSkuIds.push(item.skuId);
+      } catch (error) {
+        skipped.push({
+          skuId: item.skuId,
+          productName: item.productName,
+          reason: error instanceof Error ? error.message : 'Unable to add item',
+        });
+      }
+    }
+
+    return {
+      orderId,
+      addedCount: addedSkuIds.length,
+      addedSkuIds,
+      skipped,
     };
   }
 }

@@ -7,14 +7,14 @@ const EXPECTED_TTL_SECONDS = 30 * 24 * 60 * 60;
 describe('AiSessionOwnershipService', () => {
   let redis: {
     get: ReturnType<typeof vi.fn>;
-    set: ReturnType<typeof vi.fn>;
+    setNx: ReturnType<typeof vi.fn>;
   };
   let service: AiSessionOwnershipService;
 
   beforeEach(() => {
     redis = {
       get: vi.fn(),
-      set: vi.fn().mockResolvedValue(undefined),
+      setNx: vi.fn().mockResolvedValue(true),
     };
     service = new AiSessionOwnershipService(redis as unknown as RedisService);
   });
@@ -52,43 +52,45 @@ describe('AiSessionOwnershipService', () => {
   });
 
   describe('claimIfUnownedOrVerify', () => {
-    it('claims unowned sessionId with 30-day TTL', async () => {
-      redis.get.mockResolvedValue(null);
+    it('atomically claims unowned sessionId via SET NX with 30-day TTL', async () => {
+      redis.setNx.mockResolvedValue(true);
 
       await service.claimIfUnownedOrVerify('sess-new', 'user-1');
 
-      expect(redis.set).toHaveBeenCalledWith(
+      expect(redis.setNx).toHaveBeenCalledWith(
         'ai:session-owner:sess-new',
         'user-1',
         EXPECTED_TTL_SECONDS,
       );
+      expect(redis.get).not.toHaveBeenCalled();
     });
 
-    it('passes without rewriting when session is already owned by same user', async () => {
+    it('passes when SET NX fails because session is already owned by same user', async () => {
+      redis.setNx.mockResolvedValue(false);
       redis.get.mockResolvedValue('user-1');
 
       await service.claimIfUnownedOrVerify('sess-1', 'user-1');
 
-      expect(redis.set).not.toHaveBeenCalled();
+      expect(redis.get).toHaveBeenCalledWith('ai:session-owner:sess-1');
     });
 
-    it('throws AI-008 SESSION_FORBIDDEN when session is owned by another user', async () => {
-      redis.get.mockResolvedValue('guest');
+    it('throws AI-008 SESSION_FORBIDDEN when SET NX loses race or session belongs to another owner', async () => {
+      redis.setNx.mockResolvedValue(false);
+      redis.get.mockResolvedValue('guest:client-a');
 
       await expect(
         service.claimIfUnownedOrVerify('sess-1', 'user-2'),
       ).rejects.toMatchObject({
         code: AiAssistantErrorCodes.SESSION_FORBIDDEN.code,
       });
-      expect(redis.set).not.toHaveBeenCalled();
     });
   });
 
   describe('bindSessionOwner', () => {
-    it('binds session owner in Redis with 30-day TTL', async () => {
+    it('binds session owner via SET NX in Redis with 30-day TTL', async () => {
       await service.bindSessionOwner('sess-abc', 'user-9');
 
-      expect(redis.set).toHaveBeenCalledWith(
+      expect(redis.setNx).toHaveBeenCalledWith(
         'ai:session-owner:sess-abc',
         'user-9',
         EXPECTED_TTL_SECONDS,
@@ -99,11 +101,11 @@ describe('AiSessionOwnershipService', () => {
       await service.bindSessionOwner('   ', 'user-1');
       await service.bindSessionOwner('sess-1', '');
 
-      expect(redis.set).not.toHaveBeenCalled();
+      expect(redis.setNx).not.toHaveBeenCalled();
     });
 
     it('swallows Redis errors gracefully so active SSE streams are not broken', async () => {
-      redis.set.mockRejectedValue(new Error('Redis down'));
+      redis.setNx.mockRejectedValue(new Error('Redis down'));
 
       await expect(
         service.bindSessionOwner('sess-1', 'user-1'),

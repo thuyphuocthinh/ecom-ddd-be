@@ -217,4 +217,59 @@ describe('InternalMcpGuard', () => {
       code: AiAssistantErrorCodes.INSUFFICIENT_DELEGATION_SCOPE.code,
     });
   });
+
+  it('sets canWriteOrders only when ops-orders token has ops:orders:write AND live RBAC has ORDERS_CANCEL', async () => {
+    delegationTokenService.verifyToken.mockResolvedValue({
+      sub: 'admin-cancel',
+      aud: 'ecom-mcp',
+      iss: 'ecom-api',
+      scope: 'ops:orders:read ops:orders:write',
+      jti: 'jti-write-1',
+    });
+    userPermissionPort.hasAllPermissions
+      .mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(true);
+
+    const grantedReq: Partial<McpAuthenticatedRequest> = {
+      headers: {
+        'x-internal-api-key': 'current-secret-key',
+        authorization: 'Bearer ops-orders-write-jwt',
+      },
+      params: { domain: 'ops-orders' },
+    };
+
+    await expect(guard.canActivate(createContext(grantedReq))).resolves.toBe(
+      true,
+    );
+    expect(grantedReq.mcpAuth).toEqual({
+      domain: 'ops-orders',
+      userId: 'admin-cancel',
+      canWriteOrders: true,
+    });
+    expect(userPermissionPort.hasAllPermissions).toHaveBeenNthCalledWith(
+      2,
+      'admin-cancel',
+      [Permission.ORDERS_CANCEL],
+    );
+
+    // Revoked ORDERS_CANCEL still allows read-only ops-orders without canWriteOrders
+    userPermissionPort.hasAllPermissions
+      .mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(false);
+    const revokedReq: Partial<McpAuthenticatedRequest> = {
+      headers: {
+        'x-internal-api-key': 'current-secret-key',
+        authorization: 'Bearer ops-orders-write-jwt',
+      },
+      params: { domain: 'ops-orders' },
+    };
+
+    await expect(guard.canActivate(createContext(revokedReq))).resolves.toBe(
+      true,
+    );
+    expect(revokedReq.mcpAuth).toEqual({
+      domain: 'ops-orders',
+      userId: 'admin-cancel',
+    });
+  });
 });

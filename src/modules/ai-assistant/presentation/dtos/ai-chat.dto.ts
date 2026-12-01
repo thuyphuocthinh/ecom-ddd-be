@@ -75,9 +75,9 @@ export class AiApproveRequestDto {
   @IsNotEmpty()
   messageId!: string;
 
-  @ApiProperty({ enum: ['approve', 'reject'] })
-  @IsIn(['approve', 'reject'])
-  action!: 'approve' | 'reject';
+  @ApiProperty({ enum: ['approve', 'reject', 'clarify'] })
+  @IsIn(['approve', 'reject', 'clarify'])
+  action!: 'approve' | 'reject' | 'clarify';
 
   @ApiPropertyOptional()
   @IsOptional()
@@ -88,6 +88,14 @@ export class AiApproveRequestDto {
   @IsOptional()
   @IsString()
   selectedProvider?: string;
+
+  @ApiPropertyOptional({
+    description: 'Câu trả lời tự do khi giải quyết clarification',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  customAnswer?: string;
 }
 
 export class AiStreamReconnectQueryDto {

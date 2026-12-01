@@ -94,6 +94,14 @@ export class RedisService implements OnModuleDestroy {
     }
   }
 
+  async setNx(key: string, value: any, ttl?: TtlValue): Promise<boolean> {
+    const serialized = this.serialize(value);
+    const result = ttl
+      ? await this.redisClient.set(key, serialized, 'EX', ttl, 'NX')
+      : await this.redisClient.set(key, serialized, 'NX');
+    return result === 'OK';
+  }
+
   async del(key: string): Promise<void> {
     try {
       await this.redisClient.del(key);

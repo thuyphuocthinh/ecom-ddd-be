@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Response } from 'express';
-import { AiAssistantErrorCodes } from '@/core/index.js';
+import { AiAssistantErrorCodes, Permission } from '@/core/index.js';
 import { AiAssistantDomainException } from '../../domain/exceptions/ai-assistant.exception.js';
 import {
   CUSTOMER_DELEGATION_SCOPES,
@@ -12,6 +12,7 @@ import {
   GUEST_SYSTEM_INSTRUCTIONS,
   OPS_DOMAIN_REQUIRED_PERMISSIONS,
   OPS_DOMAIN_TO_MCP_PROVIDERS,
+  OPS_ORDERS_WRITE_SCOPE,
   OPS_SYSTEM_INSTRUCTIONS,
   OPS_UNIFIED_SYSTEM_INSTRUCTIONS,
   resolveOpsProvidersForScopes,
@@ -54,11 +55,15 @@ export class AiChatService {
     private readonly config: ConfigService,
   ) {}
 
-  async streamGuestChat(dto: AiChatRequestDto, res: Response): Promise<void> {
+  async streamGuestChat(
+    dto: AiChatRequestDto,
+    res: Response,
+    guestOwnerKey: string,
+  ): Promise<void> {
     if (dto.sessionId) {
       await this.sessionOwnership.claimIfUnownedOrVerify(
         dto.sessionId,
-        'guest',
+        guestOwnerKey,
       );
     }
     await this.agentProxy.streamChat(
@@ -73,13 +78,29 @@ export class AiChatService {
       },
       undefined,
       res,
-      (sid) => this.sessionOwnership.bindSessionOwner(sid, 'guest'),
+      (sid) => this.sessionOwnership.bindSessionOwner(sid, guestOwnerKey),
     );
   }
 
-  async stopGuestTurn(dto: AiStopRequestDto): Promise<StopTurnResult> {
-    await this.sessionOwnership.assertOwner(dto.sessionId, 'guest');
+  async stopGuestTurn(
+    dto: AiStopRequestDto,
+    guestOwnerKey: string,
+  ): Promise<StopTurnResult> {
+    await this.sessionOwnership.assertOwner(dto.sessionId, guestOwnerKey);
     return this.agentProxy.stopTurn(dto);
+  }
+
+  async reconnectGuestStream(
+    query: AiStreamReconnectQueryDto,
+    res: Response,
+    guestOwnerKey: string,
+  ): Promise<void> {
+    await this.sessionOwnership.assertOwner(query.sessionId, guestOwnerKey);
+    await this.agentProxy.reconnectStream(
+      { sessionId: query.sessionId, messageId: query.messageId },
+      undefined,
+      res,
+    );
   }
 
   async streamCustomerChat(
@@ -177,8 +198,16 @@ export class AiChatService {
     if (dto.sessionId) {
       await this.sessionOwnership.claimIfUnownedOrVerify(dto.sessionId, userId);
     }
-    const scope = OPS_DOMAIN_REQUIRED_PERMISSIONS[domain].scope;
-    const token = await this.delegationTokenService.mintToken(userId, [scope]);
+    const scopes: string[] = [OPS_DOMAIN_REQUIRED_PERMISSIONS[domain].scope];
+    if (
+      domain === 'ops-orders' &&
+      (await this.userPermissionPort.hasAllPermissions(userId, [
+        Permission.ORDERS_CANCEL,
+      ]))
+    ) {
+      scopes.push(OPS_ORDERS_WRITE_SCOPE);
+    }
+    const token = await this.delegationTokenService.mintToken(userId, scopes);
     const opsComplexModel = this.getOpsComplexModel();
     await this.agentProxy.streamChat(
       {
@@ -255,6 +284,39 @@ export class AiChatService {
   ): Promise<StopTurnResult> {
     const token = await this.mintOpsTokenForOwnedSession(userId, dto.sessionId);
     return this.agentProxy.stopTurn(dto, token);
+  }
+
+  async reconnectOpsStream(
+    userId: string,
+    query: AiStreamReconnectQueryDto,
+    res: Response,
+  ): Promise<void> {
+    const token = await this.mintOpsTokenForOwnedSession(
+      userId,
+      query.sessionId,
+    );
+    await this.agentProxy.reconnectStream(
+      { sessionId: query.sessionId, messageId: query.messageId },
+      token,
+      res,
+    );
+  }
+
+  async getOpsHistory(
+    userId: string,
+    query: AiHistoryQueryDto,
+  ): Promise<unknown> {
+    const token = await this.mintOpsTokenForOwnedSession(
+      userId,
+      query.sessionId,
+    );
+    return this.agentProxy.getHistory(
+      {
+        sessionId: query.sessionId,
+        ...(query.limit !== undefined ? { limit: String(query.limit) } : {}),
+      },
+      token,
+    );
   }
 
   private async mintCustomerTokenForOwnedSession(

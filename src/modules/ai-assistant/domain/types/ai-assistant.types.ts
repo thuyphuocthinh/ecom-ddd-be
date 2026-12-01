@@ -89,7 +89,17 @@ export const CUSTOMER_DELEGATION_SCOPES = [
   'address:read',
   'shipping:read',
   'order:read',
+  'order:write',
   'checkout:prepare',
+] as const;
+
+export const OPS_ORDERS_WRITE_SCOPE = 'ops:orders:write' as const;
+
+export const OPS_OPTIONAL_WRITE_PERMISSIONS = [
+  {
+    scope: OPS_ORDERS_WRITE_SCOPE,
+    permissions: [Permission.ORDERS_CANCEL] as readonly Permission[],
+  },
 ] as const;
 
 export const OPS_DOMAIN_REQUIRED_PERMISSIONS: Record<

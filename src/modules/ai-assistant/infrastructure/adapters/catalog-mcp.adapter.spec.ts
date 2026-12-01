@@ -131,9 +131,64 @@ describe('CatalogMcpAdapter', () => {
       id: 'p-1',
       slug: 'ao-hoodie',
       inStock: false,
+      description: null,
     });
     expect(await adapter.getProductFacets('cat-1', { inStock: true })).toEqual([
       { categoryId: 'cat-1', count: 5 },
     ]);
+  });
+
+  it('enriches getProductDetail with sanitized description and live SKU availableQty with graceful fallback', async () => {
+    const stockAvailability = {
+      getAvailable: vi
+        .fn()
+        .mockResolvedValueOnce(new Map([['sku-1', 7]]))
+        .mockRejectedValueOnce(new Error('Redis offline')),
+    };
+    const enrichedAdapter = new CatalogMcpAdapter(
+      queryBus as unknown as QueryBus,
+      stockAvailability as never,
+    );
+
+    const productMock = {
+      id: 'p-2',
+      name: 'Áo Polo Cotton',
+      slug: 'ao-polo-cotton',
+      categoryName: 'Áo',
+      description: '<p>Chất liệu <b>100% Cotton</b> co giãn 4 chiều.</p>',
+      minPrice: 199000,
+      onSale: false,
+      discountPercent: 0,
+      skus: [
+        {
+          id: 'sku-1',
+          skuCode: 'POLO-M',
+          price: { amount: 199000 },
+          compareAtPrice: null,
+          attributes: { toPlainObject: () => ({ size: 'M' }) },
+        },
+      ],
+    };
+
+    queryBus.execute
+      .mockResolvedValueOnce({
+        product: productMock,
+        inStockSkuIds: new Set(['sku-1']),
+      })
+      .mockResolvedValueOnce({
+        product: productMock,
+        inStockSkuIds: new Set(['sku-1']),
+      });
+
+    const detail = await enrichedAdapter.getProductDetail('ao-polo-cotton');
+    expect(detail.description).toBe('Chất liệu 100% Cotton co giãn 4 chiều.');
+    expect(detail.skus[0].availableQty).toBe(7);
+
+    const fallbackDetail =
+      await enrichedAdapter.getProductDetail('ao-polo-cotton');
+    expect(fallbackDetail.description).toBe(
+      'Chất liệu 100% Cotton co giãn 4 chiều.',
+    );
+    expect(fallbackDetail.skus[0].availableQty).toBeUndefined();
   });
 });

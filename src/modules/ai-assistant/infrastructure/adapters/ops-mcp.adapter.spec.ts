@@ -184,4 +184,20 @@ describe('OpsMcpAdapter', () => {
       new Date('2026-11-10T23:59:59Z'),
     );
   });
+
+  it('delegates cancelOrder to CommandBus with AdminCancelOrderCommand', async () => {
+    const commandBus = { execute: vi.fn().mockResolvedValue(undefined) };
+    const writableAdapter = new OpsMcpAdapter(
+      adminOrderService as unknown as AdminOrderService,
+      adminInventoryService as unknown as AdminInventoryService,
+      adminDashboardService as unknown as AdminDashboardService,
+      commandBus as never,
+    );
+
+    const res = await writableAdapter.cancelOrder('ord-1', 'Hết hàng');
+    expect(res).toEqual({ cancelled: true, orderId: 'ord-1' });
+    expect(commandBus.execute).toHaveBeenCalledWith(
+      expect.objectContaining({ orderId: 'ord-1', reason: 'Hết hàng' }),
+    );
+  });
 });

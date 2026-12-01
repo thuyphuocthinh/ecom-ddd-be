@@ -53,13 +53,21 @@ describe('AiChat DTOs', () => {
   });
 
   describe('AiApproveRequestDto', () => {
-    it('accepts approve/reject actions with UUID sessionId', async () => {
-      const dto = plainToInstance(AiApproveRequestDto, {
+    it('accepts approve/reject/clarify actions with optional customAnswer', async () => {
+      const approveDto = plainToInstance(AiApproveRequestDto, {
         sessionId: VALID_UUID,
         messageId: 'msg-1',
         action: 'approve',
       });
-      expect(await validate(dto)).toHaveLength(0);
+      expect(await validate(approveDto)).toHaveLength(0);
+
+      const clarifyDto = plainToInstance(AiApproveRequestDto, {
+        sessionId: VALID_UUID,
+        messageId: 'msg-2',
+        action: 'clarify',
+        customAnswer: 'Tôi muốn hủy đơn vì đặt nhầm size',
+      });
+      expect(await validate(clarifyDto)).toHaveLength(0);
     });
 
     it('rejects invalid action values and empty messageId', async () => {

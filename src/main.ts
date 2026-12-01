@@ -49,10 +49,15 @@ async function bootstrap() {
   app.enableCors({
     origin: rawOrigins ? rawOrigins.split(',').map((o) => o.trim()) : '*',
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key'],
+    allowedHeaders: [
+      'Content-Type',
+      'Authorization',
+      'Idempotency-Key',
+      'X-Guest-Id',
+    ],
     // A browser on another origin can only read these response headers if they are listed: a
     // repeated request is told apart from a new one by Idempotency-Replayed
-    exposedHeaders: ['Idempotency-Replayed'],
+    exposedHeaders: ['Idempotency-Replayed', 'x-playground-session'],
     credentials: false, // tokens are in body, not cookies
   });
 

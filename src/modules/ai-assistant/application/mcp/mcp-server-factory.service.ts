@@ -9,6 +9,10 @@ import { CustomerMcpToolsRegistrar } from './customer-mcp-tools.registrar.js';
 import { GuestMcpToolsRegistrar } from './guest-mcp-tools.registrar.js';
 import { OpsMcpToolsRegistrar } from './ops-mcp-tools.registrar.js';
 
+export interface McpRequestCapabilities {
+  canWriteOrders?: boolean;
+}
+
 @Injectable()
 export class McpServerFactoryService {
   constructor(
@@ -22,8 +26,9 @@ export class McpServerFactoryService {
     userId: string | undefined,
     req: Request,
     res: Response,
+    capabilities?: McpRequestCapabilities,
   ): Promise<void> {
-    const server = this.createServerForDomain(domain, userId);
+    const server = this.createServerForDomain(domain, userId, capabilities);
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
     });
@@ -40,6 +45,7 @@ export class McpServerFactoryService {
   private createServerForDomain(
     domain: McpDomain,
     userId: string | undefined,
+    capabilities?: McpRequestCapabilities,
   ): McpServer {
     const server = new McpServer({
       name: `ecom-mcp-${domain}`,
@@ -60,7 +66,10 @@ export class McpServerFactoryService {
         this.customerTools.register(server, userId);
         return server;
       case 'ops-orders':
-        this.opsTools.registerOrders(server);
+        this.opsTools.registerOrders(
+          server,
+          Boolean(capabilities?.canWriteOrders),
+        );
         return server;
       case 'ops-inventory':
         this.opsTools.registerInventory(server);

@@ -29,6 +29,7 @@ export * from './http/guards/jwt-auth.guard.js';
 export * from './http/guards/roles.guard.js';
 export * from './http/guards/permissions.guard.js';
 export * from './http/guards/max-body-size.guard.js';
+export * from './http/pipes/validate-image.pipe.js';
 export * from './http/decorators/rate-limit.decorator.js';
 export * from './http/decorators/timeout.decorator.js';
 export * from './http/decorators/idempotent.decorator.js';

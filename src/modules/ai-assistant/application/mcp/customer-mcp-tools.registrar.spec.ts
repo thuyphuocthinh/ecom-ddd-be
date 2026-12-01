@@ -42,6 +42,8 @@ describe('CustomerMcpToolsRegistrar', () => {
     estimateShippingFee: ReturnType<typeof vi.fn>;
     listOrders: ReturnType<typeof vi.fn>;
     getOrderDetail: ReturnType<typeof vi.fn>;
+    cancelMyOrder: ReturnType<typeof vi.fn>;
+    reorderFromOrder: ReturnType<typeof vi.fn>;
   };
   let registrar: CustomerMcpToolsRegistrar;
 
@@ -65,6 +67,8 @@ describe('CustomerMcpToolsRegistrar', () => {
       estimateShippingFee: vi.fn(),
       listOrders: vi.fn(),
       getOrderDetail: vi.fn(),
+      cancelMyOrder: vi.fn(),
+      reorderFromOrder: vi.fn(),
     };
     registrar = new CustomerMcpToolsRegistrar(
       commercePort as unknown as ICustomerCommercePort,
@@ -80,9 +84,12 @@ describe('CustomerMcpToolsRegistrar', () => {
       expect(names).toContain('prepare_checkout_draft');
       expect(names).toContain('find_best_voucher_for_cart');
       expect(names).toContain('add_to_cart');
+      expect(names).toContain('cancel_my_order');
+      expect(names).toContain('reorder_from_order');
       expect(names).not.toContain('place_order');
       expect(names).not.toContain('start_payment');
       expect(names).not.toContain('admin_list_orders');
+      expect(names).not.toContain('admin_cancel_order');
       expect(names).not.toContain('get_dashboard_kpis');
     } finally {
       await close();
@@ -174,7 +181,9 @@ describe('CustomerMcpToolsRegistrar', () => {
         name: 'prepare_checkout_draft',
         arguments: { addressId: 'addr-1', voucherCode: 'SALE50' },
       });
-      const draft = JSON.parse((res.content[0] as { text: string }).text);
+      const draft = JSON.parse(
+        ((res.content as Array<{ text: string }>)[0] as { text: string }).text,
+      );
 
       expect(draft).toEqual({
         type: 'checkout_draft',
@@ -239,7 +248,9 @@ describe('CustomerMcpToolsRegistrar', () => {
         name: 'prepare_checkout_draft',
         arguments: { addressId: 'bad-addr', voucherCode: 'BAD' },
       });
-      const draft = JSON.parse((res.content[0] as { text: string }).text);
+      const draft = JSON.parse(
+        ((res.content as Array<{ text: string }>)[0] as { text: string }).text,
+      );
 
       expect(draft.discountAmount).toBe(0);
       expect(draft.estimatedShippingFee).toBe(0);
@@ -248,6 +259,55 @@ describe('CustomerMcpToolsRegistrar', () => {
         'Voucher BAD: Expired voucher',
         'Shipping estimate unavailable: Address not found',
       ]);
+    } finally {
+      await close();
+    }
+  });
+
+  it('recomputes subtotal from orderableItems when cart.subtotal includes blocked items', async () => {
+    commercePort.getCart.mockResolvedValue({
+      items: [
+        {
+          skuId: 'sku-ok',
+          productId: 'prod-1',
+          productName: 'Ao Polo',
+          attributes: { size: 'M' },
+          quantity: 2,
+          price: 150000,
+          available: 5,
+          flags: [],
+        },
+        {
+          skuId: 'sku-oos',
+          productId: 'prod-2',
+          productName: 'Quan Dai',
+          attributes: { size: 'L' },
+          quantity: 1,
+          price: 400000,
+          available: 0,
+          flags: ['outOfStock'],
+        },
+      ],
+      subtotal: 700000,
+      lineCount: 2,
+      quantityCount: 3,
+    });
+    commercePort.estimateShippingFee.mockResolvedValue({ shippingFee: 25000 });
+
+    const { client, close } = await connectCustomerClient(registrar, 'user-a');
+    try {
+      const res = await client.callTool({
+        name: 'prepare_checkout_draft',
+        arguments: { addressId: 'addr-1' },
+      });
+      const draft = JSON.parse(
+        ((res.content as Array<{ text: string }>)[0] as { text: string }).text,
+      );
+
+      expect(draft.subtotal).toBe(300000);
+      expect(draft.estimatedShippingFee).toBe(25000);
+      expect(draft.estimatedTotal).toBe(325000);
+      expect(draft.items).toHaveLength(1);
     } finally {
       await close();
     }
@@ -359,6 +419,34 @@ describe('CustomerMcpToolsRegistrar', () => {
         wardCode: undefined,
         weightInGrams: 500,
       });
+
+      commercePort.cancelMyOrder.mockResolvedValue({
+        cancelled: true,
+        orderId: 'ord-cancel-1',
+      });
+      await client.callTool({
+        name: 'cancel_my_order',
+        arguments: { orderId: 'ord-cancel-1' },
+      });
+      expect(commercePort.cancelMyOrder).toHaveBeenCalledWith(
+        'verified-user-a',
+        'ord-cancel-1',
+      );
+
+      commercePort.reorderFromOrder.mockResolvedValue({
+        orderId: 'ord-old-1',
+        addedCount: 2,
+        addedSkuIds: ['sku-1', 'sku-2'],
+        skipped: [],
+      });
+      await client.callTool({
+        name: 'reorder_from_order',
+        arguments: { orderId: 'ord-old-1' },
+      });
+      expect(commercePort.reorderFromOrder).toHaveBeenCalledWith(
+        'verified-user-a',
+        'ord-old-1',
+      );
     } finally {
       await close();
     }

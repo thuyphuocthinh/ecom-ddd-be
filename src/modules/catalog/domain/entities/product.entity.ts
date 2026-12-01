@@ -76,6 +76,9 @@ export class Product extends AggregateRoot<ProductProps> {
   get slug(): string | null {
     return this.props.slug ?? null;
   }
+  get description(): string | null {
+    return this.props.description ?? null;
+  }
   get thumbnail(): string | null {
     return this.props.thumbnail ?? null;
   }

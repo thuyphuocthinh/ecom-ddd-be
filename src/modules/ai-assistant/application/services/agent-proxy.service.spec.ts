@@ -156,10 +156,13 @@ describe('AgentProxyService', () => {
 
   it('omits Authorization header when guest chat has no delegation token', async () => {
     const fetchMock = vi.fn().mockResolvedValue(
-      new globalThis.Response(JSON.stringify({ data: [] }), {
-        status: 200,
-        headers: { 'content-type': 'application/json' },
-      }),
+      new globalThis.Response(
+        JSON.stringify({ statusCode: 200, data: { turns: [] } }),
+        {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        },
+      ),
     );
     globalThis.fetch = fetchMock;
 
@@ -168,7 +171,7 @@ describe('AgentProxyService', () => {
     );
     const data = await service.getHistory({ sessionId: 'guest-1' });
 
-    expect(data).toEqual({ data: [] });
+    expect(data).toEqual({ turns: [] });
     const [, init] = fetchMock.mock.calls[0] as [
       string,
       { headers: Record<string, string> },

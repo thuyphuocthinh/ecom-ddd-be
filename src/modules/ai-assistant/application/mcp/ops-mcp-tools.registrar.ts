@@ -29,7 +29,7 @@ export class OpsMcpToolsRegistrar {
     private readonly knowledgePort?: IKnowledgeToolPort,
   ) {}
 
-  registerOrders(server: McpServer): void {
+  registerOrders(server: McpServer, canWriteOrders: boolean = false): void {
     server.registerTool(
       'admin_list_orders',
       {
@@ -88,6 +88,27 @@ export class OpsMcpToolsRegistrar {
       },
       async () => runMcpTool(() => this.opsPort.getOrderCounts()),
     );
+
+    if (canWriteOrders) {
+      server.registerTool(
+        'admin_cancel_order',
+        {
+          description:
+            'Cancel an unshipped order as Admin Ops with an audit reason. Requires ORDERS_CANCEL permission and HITL confirmation.',
+          inputSchema: {
+            orderId: z.string().trim().min(1),
+            reason: z.string().trim().min(3).max(300),
+          },
+          annotations: {
+            readOnlyHint: false,
+            destructiveHint: true,
+            idempotentHint: true,
+          },
+        },
+        async ({ orderId, reason }) =>
+          runMcpTool(() => this.opsPort.cancelOrder(orderId, reason)),
+      );
+    }
 
     this.registerPendingStockRiskTool(server);
     this.registerSharedKnowledgeTool(server);

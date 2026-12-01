@@ -77,6 +77,24 @@ export interface McpOrderDetailView {
   createdAt: string;
 }
 
+export interface McpCancelOrderResult {
+  cancelled: true;
+  orderId: string;
+}
+
+export interface McpReorderSkippedItem {
+  skuId: string;
+  productName: string;
+  reason: string;
+}
+
+export interface McpReorderResult {
+  orderId: string;
+  addedCount: number;
+  addedSkuIds: string[];
+  skipped: McpReorderSkippedItem[];
+}
+
 export interface ICustomerCommercePort {
   getCart(userId: string): Promise<McpCartSummary>;
   addToCart(userId: string, skuId: string, quantity: number): Promise<unknown>;
@@ -106,4 +124,6 @@ export interface ICustomerCommercePort {
     status?: string;
   }): Promise<{ data: McpOrderSummaryView[]; meta: CursorPageMeta }>;
   getOrderDetail(userId: string, orderId: string): Promise<McpOrderDetailView>;
+  cancelMyOrder(userId: string, orderId: string): Promise<McpCancelOrderResult>;
+  reorderFromOrder(userId: string, orderId: string): Promise<McpReorderResult>;
 }

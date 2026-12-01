@@ -6,29 +6,44 @@ import {
   HttpStatus,
   Post,
   Query,
+  Req,
   Res,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import {
   ApiBearerAuth,
+  ApiBody,
+  ApiConsumes,
   ApiOperation,
   ApiProduces,
   ApiTags,
 } from '@nestjs/swagger';
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
 import {
   buildTTL,
   CurrentUser,
   JwtAuthGuard,
+  MaxBodySizeGuard,
   Permission,
   PermissionsGuard,
   RateLimit,
   RequirePermissions,
   SkipTimeout,
+  ValidateImagePipe,
   type ICurrentUser,
+  type ValidatedImageFile,
 } from '@/core/index.js';
 import type { StopTurnResult } from '../../application/services/agent-proxy.service.js';
 import { AiChatService } from '../../application/services/ai-chat.service.js';
+import {
+  AI_CHAT_IMAGE_MAX_BYTES,
+  AI_CHAT_IMAGE_REQUEST_MAX_BYTES,
+  AiImageUploadService,
+  type UploadedAiImageResult,
+} from '../../application/services/ai-image-upload.service.js';
 import {
   AiApproveRequestDto,
   AiChatRequestDto,
@@ -55,10 +70,45 @@ const READ_LIMIT = {
   key: 'user',
 } as const;
 
+const IMAGE_UPLOAD_LIMIT = {
+  limit: 10,
+  window: buildTTL('MINUTE', 1),
+  key: 'user',
+} as const;
+
+const AI_IMAGE_INTERCEPTOR = FileInterceptor('file', {
+  limits: {
+    fileSize: AI_CHAT_IMAGE_MAX_BYTES,
+    files: 1,
+    fields: 0,
+    parts: 1,
+    headerPairs: 20,
+  },
+});
+
+const AI_IMAGE_PIPE = new ValidateImagePipe({
+  maxBytes: AI_CHAT_IMAGE_MAX_BYTES,
+});
+
+const GUEST_ID_PATTERN = /^[A-Za-z0-9_-]{16,64}$/;
+
+function resolveGuestOwnerKey(req: Request): string {
+  const rawHeader = req.headers?.['x-guest-id'];
+  const guestId = (Array.isArray(rawHeader) ? rawHeader[0] : rawHeader)?.trim();
+  if (guestId && GUEST_ID_PATTERN.test(guestId)) {
+    return `guest:${guestId}`;
+  }
+  const clientIp = req.ip?.trim() || 'anonymous';
+  return `guest:ip:${clientIp}`;
+}
+
 @ApiTags('AI Assistant')
 @Controller()
 export class AiChatController {
-  constructor(private readonly aiChatService: AiChatService) {}
+  constructor(
+    private readonly aiChatService: AiChatService,
+    private readonly aiImageUploadService: AiImageUploadService,
+  ) {}
 
   @Post('ai/guest/chat')
   @RateLimit(GUEST_CHAT_LIMIT)
@@ -69,18 +119,43 @@ export class AiChatController {
   })
   @ApiProduces('text/event-stream')
   guestChat(
+    @Req() req: Request,
     @Body() dto: AiChatRequestDto,
     @Res() res: Response,
   ): Promise<void> {
-    return this.aiChatService.streamGuestChat(dto, res);
+    return this.aiChatService.streamGuestChat(
+      dto,
+      res,
+      resolveGuestOwnerKey(req),
+    );
   }
 
   @Post('ai/guest/stop')
   @RateLimit(GUEST_CHAT_LIMIT)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Stop active guest AI stream turn' })
-  guestStop(@Body() dto: AiStopRequestDto): Promise<StopTurnResult> {
-    return this.aiChatService.stopGuestTurn(dto);
+  guestStop(
+    @Req() req: Request,
+    @Body() dto: AiStopRequestDto,
+  ): Promise<StopTurnResult> {
+    return this.aiChatService.stopGuestTurn(dto, resolveGuestOwnerKey(req));
+  }
+
+  @Get('ai/guest/stream')
+  @RateLimit(GUEST_CHAT_LIMIT)
+  @SkipTimeout()
+  @ApiOperation({ summary: 'Reconnect to an active guest AI SSE stream' })
+  @ApiProduces('text/event-stream')
+  guestReconnectStream(
+    @Req() req: Request,
+    @Query() query: AiStreamReconnectQueryDto,
+    @Res() res: Response,
+  ): Promise<void> {
+    return this.aiChatService.reconnectGuestStream(
+      query,
+      res,
+      resolveGuestOwnerKey(req),
+    );
   }
 
   @Post('ai/chat')
@@ -156,6 +231,31 @@ export class AiChatController {
     @Query() query: AiHistoryQueryDto,
   ): Promise<unknown> {
     return this.aiChatService.getCustomerHistory(user.id, query);
+  }
+
+  @Post('ai/images')
+  @UseGuards(JwtAuthGuard, MaxBodySizeGuard(AI_CHAT_IMAGE_REQUEST_MAX_BYTES))
+  @ApiBearerAuth()
+  @RateLimit(IMAGE_UPLOAD_LIMIT)
+  @HttpCode(HttpStatus.CREATED)
+  @UseInterceptors(AI_IMAGE_INTERCEPTOR)
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['file'],
+      properties: { file: { type: 'string', format: 'binary' } },
+    },
+  })
+  @ApiOperation({ summary: 'Upload an image attachment for Customer AI chat' })
+  uploadCustomerImage(
+    @CurrentUser() user: ICurrentUser,
+    @UploadedFile(AI_IMAGE_PIPE) image: ValidatedImageFile,
+  ): Promise<UploadedAiImageResult> {
+    return this.aiImageUploadService.uploadChatImage(
+      `customer-${user.id}`,
+      image,
+    );
   }
 
   @Post('admin/ai/orders/chat')
@@ -257,5 +357,57 @@ export class AiChatController {
     @Body() dto: AiStopRequestDto,
   ): Promise<StopTurnResult> {
     return this.aiChatService.stopOpsTurn(user.id, dto);
+  }
+
+  @Get('admin/ai/stream')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @RateLimit(READ_LIMIT)
+  @SkipTimeout()
+  @ApiOperation({ summary: 'Reconnect to an active Ops Copilot SSE stream' })
+  @ApiProduces('text/event-stream')
+  opsReconnectStream(
+    @CurrentUser() user: ICurrentUser,
+    @Query() query: AiStreamReconnectQueryDto,
+    @Res() res: Response,
+  ): Promise<void> {
+    return this.aiChatService.reconnectOpsStream(user.id, query, res);
+  }
+
+  @Get('admin/ai/history')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @RateLimit(READ_LIMIT)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Get Ops Copilot AI chat history for a session' })
+  opsHistory(
+    @CurrentUser() user: ICurrentUser,
+    @Query() query: AiHistoryQueryDto,
+  ): Promise<unknown> {
+    return this.aiChatService.getOpsHistory(user.id, query);
+  }
+
+  @Post('admin/ai/images')
+  @UseGuards(JwtAuthGuard, MaxBodySizeGuard(AI_CHAT_IMAGE_REQUEST_MAX_BYTES))
+  @ApiBearerAuth()
+  @RateLimit(IMAGE_UPLOAD_LIMIT)
+  @HttpCode(HttpStatus.CREATED)
+  @UseInterceptors(AI_IMAGE_INTERCEPTOR)
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['file'],
+      properties: { file: { type: 'string', format: 'binary' } },
+    },
+  })
+  @ApiOperation({
+    summary: 'Upload an image attachment for Ops Copilot AI chat',
+  })
+  uploadAdminImage(
+    @CurrentUser() user: ICurrentUser,
+    @UploadedFile(AI_IMAGE_PIPE) image: ValidatedImageFile,
+  ): Promise<UploadedAiImageResult> {
+    return this.aiImageUploadService.uploadChatImage(`admin-${user.id}`, image);
   }
 }

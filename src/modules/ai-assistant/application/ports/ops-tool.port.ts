@@ -44,4 +44,8 @@ export interface IOpsToolPort {
     fromDate: string;
     toDate: string;
   }): Promise<unknown>;
+  cancelOrder(
+    orderId: string,
+    reason?: string,
+  ): Promise<{ cancelled: true; orderId: string }>;
 }

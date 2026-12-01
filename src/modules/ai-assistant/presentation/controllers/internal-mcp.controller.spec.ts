@@ -25,6 +25,7 @@ describe('InternalMcpController', () => {
       'cust-1',
       req,
       res,
+      { canWriteOrders: undefined },
     );
   });
 
@@ -48,6 +49,7 @@ describe('InternalMcpController', () => {
       undefined,
       req,
       res,
+      { canWriteOrders: undefined },
     );
   });
 });

@@ -16,6 +16,7 @@ import {
 } from '@/core/index.js';
 import type { IMcpUserPermissionPort } from './application/ports/mcp-user-permission.port.js';
 import { AgentProxyService } from './application/services/agent-proxy.service.js';
+import type { AiImageUploadService } from './application/services/ai-image-upload.service.js';
 import { AiChatService } from './application/services/ai-chat.service.js';
 import { AiSessionOwnershipService } from './application/services/ai-session-ownership.service.js';
 import { DelegationTokenService } from './application/services/delegation-token.service.js';
@@ -146,7 +147,13 @@ describe('AI Assistant Security, Decorator & Infra Verification (AC-1..AC-8)', (
       sessionOwnership,
       permissionPort,
     );
-    const controller = new AiChatController(aiChatService);
+    const aiImageUploadService = {
+      upload: vi.fn(),
+    } as unknown as AiImageUploadService;
+    const controller = new AiChatController(
+      aiChatService,
+      aiImageUploadService,
+    );
 
     const user: ICurrentUser = {
       id: 'cust-hitl',
@@ -180,18 +187,29 @@ describe('AI Assistant Security, Decorator & Infra Verification (AC-1..AC-8)', (
   it('AC-5 / AC-6: verifies @SkipTimeout, @RequirePermissions, and @RateLimit metadata on controllers', () => {
     const sseHandlers = [
       'guestChat',
+      'guestReconnectStream',
       'customerChat',
       'customerApprove',
       'reconnectStream',
       'opsOrdersChat',
       'opsInventoryChat',
       'opsAnalyticsChat',
+      'opsAllChat',
       'opsApprove',
+      'opsReconnectStream',
     ] as const;
 
     for (const method of sseHandlers) {
       const handler = AiChatController.prototype[method];
       expect(Reflect.getMetadata(SKIP_TIMEOUT_KEY, handler)).toBe(true);
+      expect(Reflect.getMetadata(RATE_LIMIT_KEY, handler)).toBeDefined();
+    }
+
+    for (const uploadMethod of [
+      'uploadCustomerImage',
+      'uploadAdminImage',
+    ] as const) {
+      const handler = AiChatController.prototype[uploadMethod];
       expect(Reflect.getMetadata(RATE_LIMIT_KEY, handler)).toBeDefined();
     }
 
@@ -231,9 +249,45 @@ describe('AI Assistant Security, Decorator & Infra Verification (AC-1..AC-8)', (
       resolve(process.cwd(), 'docker/nginx.conf'),
       'utf8',
     );
-    expect(nginxConf).toMatch(
-      /location ~ \^\/api\/v\[0-9\]\+\/\(admin\/\)\?ai\/\(guest\/\)\?\(chat\|approve\|stream\)\$[\s\S]*?proxy_buffering off;[\s\S]*?proxy_cache off;[\s\S]*?chunked_transfer_encoding off;/,
+    const sseBlockMatch = nginxConf.match(
+      /location ~ (\^\/api\/v\[0-9\]\+[^\s{]*ai[^\s{]+)\s*\{[\s\S]*?proxy_buffering off;[\s\S]*?proxy_cache off;[\s\S]*?chunked_transfer_encoding off;/,
     );
+    expect(sseBlockMatch).not.toBeNull();
+    const sseRegex = new RegExp(sseBlockMatch![1]);
+
+    const expectedSseRoutes = [
+      '/api/v1/ai/guest/chat',
+      '/api/v1/ai/guest/stream',
+      '/api/v1/ai/chat',
+      '/api/v1/ai/approve',
+      '/api/v1/ai/stream',
+      '/api/v1/admin/ai/orders/chat',
+      '/api/v1/admin/ai/inventory/chat',
+      '/api/v1/admin/ai/analytics/chat',
+      '/api/v1/admin/ai/all/chat',
+      '/api/v1/admin/ai/approve',
+      '/api/v1/admin/ai/stream',
+    ];
+    for (const route of expectedSseRoutes) {
+      expect(
+        sseRegex.test(route),
+        `Expected SSE route to match: ${route}`,
+      ).toBe(true);
+    }
+
+    const nonSseRoutes = [
+      '/api/v1/ai/history',
+      '/api/v1/ai/stop',
+      '/api/v1/admin/ai/history',
+      '/api/v1/admin/ai/stop',
+    ];
+    for (const route of nonSseRoutes) {
+      expect(
+        sseRegex.test(route),
+        `Expected REST route not to match SSE block: ${route}`,
+      ).toBe(false);
+    }
+
     expect(nginxConf).toMatch(
       /location \/api\/v1\/internal\/[\s\S]*?deny all;[\s\S]*?return 403;/,
     );

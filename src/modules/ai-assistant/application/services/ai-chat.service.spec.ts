@@ -84,10 +84,10 @@ describe('AiChatService', () => {
     res = {} as Response;
   });
 
-  describe('guest chat & stop', () => {
-    it('streams guest chat with single sessionType, guest providers, and storefront runtimeContext', async () => {
+  describe('guest chat, stop & reconnect', () => {
+    it('streams guest chat with single sessionType, guest providers, isolated guest owner key, and storefront runtimeContext', async () => {
       const dto = { prompt: 'Có áo khoác nào không?' };
-      await service.streamGuestChat(dto, res);
+      await service.streamGuestChat(dto, res, 'guest:client-abc');
 
       expect(delegationTokenService.mintToken).not.toHaveBeenCalled();
       expect(agentProxy.streamChat).toHaveBeenCalledWith(
@@ -116,20 +116,31 @@ describe('AiChatService', () => {
       await onSessionId('guest-sess-1');
       expect(sessionOwnership.bindSessionOwner).toHaveBeenCalledWith(
         'guest-sess-1',
-        'guest',
+        'guest:client-abc',
       );
     });
 
-    it('asserts guest ownership before calling stopTurn', async () => {
+    it('asserts isolated guest ownership before stopTurn and reconnectGuestStream', async () => {
       const dto = { sessionId: 'guest-sess', messageId: 'msg-1' };
-      const result = await service.stopGuestTurn(dto);
+      const result = await service.stopGuestTurn(dto, 'guest:client-abc');
 
       expect(sessionOwnership.assertOwner).toHaveBeenCalledWith(
         'guest-sess',
-        'guest',
+        'guest:client-abc',
       );
       expect(agentProxy.stopTurn).toHaveBeenCalledWith(dto);
       expect(result.stopped).toBe(true);
+
+      await service.reconnectGuestStream(
+        { sessionId: 'guest-sess', messageId: 'msg-1' },
+        res,
+        'guest:client-abc',
+      );
+      expect(agentProxy.reconnectStream).toHaveBeenCalledWith(
+        { sessionId: 'guest-sess', messageId: 'msg-1' },
+        undefined,
+        res,
+      );
     });
   });
 
@@ -292,6 +303,30 @@ describe('AiChatService', () => {
         { sessionId: 'ops-1', messageId: 'm2' },
         'minted-jwt',
       );
+
+      await service.reconnectOpsStream(
+        'staff-1',
+        { sessionId: 'ops-1', messageId: 'm2' },
+        res,
+      );
+      expect(delegationTokenService.mintToken).toHaveBeenLastCalledWith(
+        'staff-1',
+        ['ops:orders:read', 'ops:analytics:read'],
+      );
+      expect(agentProxy.reconnectStream).toHaveBeenCalledWith(
+        { sessionId: 'ops-1', messageId: 'm2' },
+        'minted-jwt',
+        res,
+      );
+
+      await service.getOpsHistory('staff-1', {
+        sessionId: 'ops-1',
+        limit: 15,
+      });
+      expect(agentProxy.getHistory).toHaveBeenCalledWith(
+        { sessionId: 'ops-1', limit: '15' },
+        'minted-jwt',
+      );
     });
 
     it('streams unified cross-domain ops chat with granted providers, critic reflection, and configured model', async () => {
@@ -376,6 +411,22 @@ describe('AiChatService', () => {
         'minted-jwt',
         res,
         expect.any(Function),
+      );
+    });
+
+    it('includes ops:orders:write scope on streamOpsChat(ops-orders) when staff holds ORDERS_CANCEL', async () => {
+      userPermissionPort.hasAllPermissions.mockResolvedValueOnce(true);
+
+      await service.streamOpsChat(
+        'ops-orders',
+        'staff-cancel',
+        { prompt: 'Hủy đơn #ORD-1' },
+        res,
+      );
+
+      expect(delegationTokenService.mintToken).toHaveBeenLastCalledWith(
+        'staff-cancel',
+        ['ops:orders:read', 'ops:orders:write'],
       );
     });
   });

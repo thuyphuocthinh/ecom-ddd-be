@@ -30,9 +30,10 @@ export interface UpstreamChatPayload {
 export interface UpstreamApprovePayload {
   sessionId: string;
   messageId: string;
-  action: 'approve' | 'reject';
+  action: 'approve' | 'reject' | 'clarify';
   selectedCandidateId?: string;
   selectedProvider?: string;
+  customAnswer?: string;
 }
 
 export interface UpstreamStopPayload {
@@ -108,7 +109,8 @@ export class AgentProxyService {
     if (!upstream.ok) {
       throw await this.toDomainException(upstream);
     }
-    return upstream.json();
+    const payload: unknown = await upstream.json();
+    return this.unwrapEnvelope<unknown>(payload);
   }
 
   async stopTurn(

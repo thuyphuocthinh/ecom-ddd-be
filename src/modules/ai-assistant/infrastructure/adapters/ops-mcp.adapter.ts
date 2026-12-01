@@ -1,8 +1,10 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
+import { CommandBus } from '@nestjs/cqrs';
 import { CoreErrorCodes } from '@/core/index.js';
 import { AdminDashboardService } from '../../../dashboard/application/services/admin-dashboard.service.js';
 import type { InventoryStockFilter } from '../../../inventory/application/admin-inventory.types.js';
 import { AdminInventoryService } from '../../../inventory/application/services/admin-inventory.service.js';
+import { AdminCancelOrderCommand } from '../../../orders/application/index.js';
 import { AdminOrderService } from '../../../orders/application/services/admin-order.service.js';
 import type {
   OrderStatus,
@@ -21,6 +23,8 @@ export class OpsMcpAdapter implements IOpsToolPort {
     private readonly adminOrderService: AdminOrderService,
     private readonly adminInventoryService: AdminInventoryService,
     private readonly adminDashboardService: AdminDashboardService,
+    @Optional()
+    private readonly commandBus?: CommandBus,
   ) {}
 
   listOrders(params: {
@@ -133,5 +137,19 @@ export class OpsMcpAdapter implements IOpsToolPort {
       );
     }
     return this.adminDashboardService.getSalesSummaryByRange(from, to);
+  }
+
+  async cancelOrder(
+    orderId: string,
+    reason?: string,
+  ): Promise<{ cancelled: true; orderId: string }> {
+    if (!this.commandBus) {
+      throw new AiAssistantDomainException(
+        CoreErrorCodes.SYSTEM_ERROR,
+        'CommandBus is not available for admin order cancellation',
+      );
+    }
+    await this.commandBus.execute(new AdminCancelOrderCommand(orderId, reason));
+    return { cancelled: true, orderId };
   }
 }

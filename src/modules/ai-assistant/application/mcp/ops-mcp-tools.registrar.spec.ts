@@ -42,6 +42,7 @@ describe('OpsMcpToolsRegistrar', () => {
     getTopProducts: ReturnType<typeof vi.fn>;
     getPendingOrdersStockRisk: ReturnType<typeof vi.fn>;
     getSalesSummaryByRange: ReturnType<typeof vi.fn>;
+    cancelOrder: ReturnType<typeof vi.fn>;
   };
   let registrar: OpsMcpToolsRegistrar;
 
@@ -57,6 +58,7 @@ describe('OpsMcpToolsRegistrar', () => {
       getTopProducts: vi.fn(),
       getPendingOrdersStockRisk: vi.fn(),
       getSalesSummaryByRange: vi.fn(),
+      cancelOrder: vi.fn(),
     };
     registrar = new OpsMcpToolsRegistrar(opsPort as unknown as IOpsToolPort);
   });
@@ -232,6 +234,32 @@ describe('OpsMcpToolsRegistrar', () => {
       });
     } finally {
       await Promise.all([orders.close(), inventory.close(), analytics.close()]);
+    }
+  });
+
+  it('registers destructive admin_cancel_order only when canWriteOrders is true', async () => {
+    opsPort.cancelOrder.mockResolvedValue({
+      cancelled: true,
+      orderId: 'ord-7',
+    });
+    const writableOrders = await listToolsFor((s) =>
+      registrar.registerOrders(s, true),
+    );
+    try {
+      expect(writableOrders.tools).toContain('admin_cancel_order');
+      await writableOrders.client.callTool({
+        name: 'admin_cancel_order',
+        arguments: {
+          orderId: 'ord-7',
+          reason: 'Khách yêu cầu hủy qua hotline',
+        },
+      });
+      expect(opsPort.cancelOrder).toHaveBeenCalledWith(
+        'ord-7',
+        'Khách yêu cầu hủy qua hotline',
+      );
+    } finally {
+      await writableOrders.close();
     }
   });
 });

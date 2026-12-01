@@ -5,7 +5,10 @@ import { RolePermissionCacheService, type Permission } from '@/core/index.js';
 import { GetMeQuery } from '../../../users/application/index.js';
 import type { User } from '../../../users/domain/index.js';
 import type { IMcpUserPermissionPort } from '../../application/ports/mcp-user-permission.port.js';
-import { OPS_DOMAIN_REQUIRED_PERMISSIONS } from '../../domain/types/ai-assistant.types.js';
+import {
+  OPS_DOMAIN_REQUIRED_PERMISSIONS,
+  OPS_OPTIONAL_WRITE_PERMISSIONS,
+} from '../../domain/types/ai-assistant.types.js';
 
 type ResolvedPermissions = 'ALL' | ReadonlySet<string> | null;
 
@@ -30,12 +33,13 @@ export class McpUserPermissionAdapter implements IMcpUserPermissionPort {
     const resolved = await this.resolvePermissions(userId);
     if (resolved === null) return [];
 
-    const entries = Object.values(OPS_DOMAIN_REQUIRED_PERMISSIONS);
+    const readEntries = Object.values(OPS_DOMAIN_REQUIRED_PERMISSIONS);
+    const allEntries = [...readEntries, ...OPS_OPTIONAL_WRITE_PERMISSIONS];
     if (resolved === 'ALL') {
-      return entries.map((entry) => entry.scope);
+      return allEntries.map((entry) => entry.scope);
     }
 
-    return entries
+    return allEntries
       .filter((entry) => entry.permissions.every((perm) => resolved.has(perm)))
       .map((entry) => entry.scope);
   }

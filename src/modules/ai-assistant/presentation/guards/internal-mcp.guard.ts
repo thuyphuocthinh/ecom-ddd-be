@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Request } from 'express';
-import { AiAssistantErrorCodes, HashUtil } from '@/core/index.js';
+import { AiAssistantErrorCodes, HashUtil, Permission } from '@/core/index.js';
 import {
   MCP_USER_PERMISSION_PORT,
   type IMcpUserPermissionPort,
@@ -15,12 +15,14 @@ import { DelegationTokenService } from '../../application/services/delegation-to
 import { AiAssistantDomainException } from '../../domain/exceptions/ai-assistant.exception.js';
 import {
   OPS_DOMAIN_REQUIRED_PERMISSIONS,
+  OPS_ORDERS_WRITE_SCOPE,
   type McpDomain,
 } from '../../domain/types/ai-assistant.types.js';
 
 export interface McpAuthContext {
   domain: McpDomain;
   userId?: string;
+  canWriteOrders?: boolean;
 }
 
 export interface McpAuthenticatedRequest extends Request {
@@ -90,7 +92,27 @@ export class InternalMcpGuard implements CanActivate {
       );
     }
 
-    request.mcpAuth = { domain, userId: claims.sub };
+    let canWriteOrders = false;
+    if (domain === 'ops-orders') {
+      const tokenScopes = new Set(
+        (claims.scope ?? '')
+          .split(/\s+/)
+          .map((s) => s.trim())
+          .filter(Boolean),
+      );
+      if (tokenScopes.has(OPS_ORDERS_WRITE_SCOPE)) {
+        canWriteOrders = await this.userPermissionPort.hasAllPermissions(
+          claims.sub,
+          [Permission.ORDERS_CANCEL],
+        );
+      }
+    }
+
+    request.mcpAuth = {
+      domain,
+      userId: claims.sub,
+      ...(canWriteOrders ? { canWriteOrders: true } : {}),
+    };
     return true;
   }
 

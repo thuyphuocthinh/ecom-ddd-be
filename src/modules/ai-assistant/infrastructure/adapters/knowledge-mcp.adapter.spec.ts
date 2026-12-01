@@ -65,8 +65,16 @@ describe('KnowledgeMcpAdapter', () => {
 
     expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
     const sqlArg = prisma.$queryRaw.mock.calls[0][0];
-    expect(sqlArg.strings.join(' ')).toContain('immutable_unaccent');
-    expect(sqlArg.strings.join(' ')).toContain('titleVector');
+    const joinedSql = sqlArg.strings.join(' ');
+    expect(joinedSql).toContain('immutable_unaccent');
+    expect(joinedSql).toContain('titleVector');
+    // pg_trgm is case-insensitive; avoid wrapping column expression in lower() so Postgres can use the GIN expression index
+    expect(joinedSql).not.toContain(
+      'lower(public.immutable_unaccent("heading"))',
+    );
+    expect(joinedSql).not.toContain(
+      'lower(public.immutable_unaccent("content"))',
+    );
     expect(sqlArg.values).toContain('doi | tra | 7 | ngay');
     expect(sqlArg.values).toContain('STOREFRONT');
     expect(sqlArg.values).toContain('ALL');

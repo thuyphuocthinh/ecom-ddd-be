@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { QueryBus } from '@nestjs/cqrs';
 import {
   GetCategoriesQuery,
@@ -15,17 +15,24 @@ import type {
   Product,
   ProductSuggestResult,
 } from '../../../catalog/domain/index.js';
+import { StockAvailabilityService } from '../../../inventory/application/index.js';
 import type {
   ICatalogToolPort,
   McpCategoryView,
+  McpProductDetailView,
   McpProductSummaryView,
   McpSearchProductsInput,
   McpSearchProductsResult,
 } from '../../application/ports/catalog-tool.port.js';
+import { sanitizeProductDescription } from '../../domain/services/product-description.util.js';
 
 @Injectable()
 export class CatalogMcpAdapter implements ICatalogToolPort {
-  constructor(private readonly queryBus: QueryBus) {}
+  constructor(
+    private readonly queryBus: QueryBus,
+    @Optional()
+    private readonly stockAvailability?: StockAvailabilityService,
+  ) {}
 
   async searchProducts(
     input: McpSearchProductsInput,
@@ -49,12 +56,24 @@ export class CatalogMcpAdapter implements ICatalogToolPort {
     );
   }
 
-  async getProductDetail(idOrSlug: string): Promise<McpProductSummaryView> {
+  async getProductDetail(idOrSlug: string): Promise<McpProductDetailView> {
     const view = await this.queryBus.execute<
       GetPublishedProductByIdQuery,
       PublishedProductView
     >(new GetPublishedProductByIdQuery(idOrSlug));
-    return this.mapProductSummary(view.product, view.inStockSkuIds);
+
+    const availableBySku = await this.safeReadSkuAvailability(
+      view.product.skus.map((sku) => sku.id),
+    );
+
+    return {
+      ...this.mapProductSummary(
+        view.product,
+        view.inStockSkuIds,
+        availableBySku,
+      ),
+      description: sanitizeProductDescription(view.product.description),
+    };
   }
 
   async getCategories(parentId?: string): Promise<McpCategoryView[]> {
@@ -80,18 +99,34 @@ export class CatalogMcpAdapter implements ICatalogToolPort {
     );
   }
 
+  private async safeReadSkuAvailability(
+    skuIds: string[],
+  ): Promise<Map<string, number> | undefined> {
+    if (!this.stockAvailability || skuIds.length === 0) return undefined;
+    try {
+      return await this.stockAvailability.getAvailable(skuIds);
+    } catch {
+      return undefined;
+    }
+  }
+
   private mapProductSummary(
     product: Product,
     inStockSkuIds: Set<string>,
+    availableBySku?: Map<string, number>,
   ): McpProductSummaryView {
-    const skus = product.skus.map((sku) => ({
-      id: sku.id,
-      skuCode: sku.skuCode,
-      price: sku.price.amount,
-      compareAtPrice: sku.compareAtPrice ? sku.compareAtPrice.amount : null,
-      attributes: sku.attributes.toPlainObject(),
-      inStock: inStockSkuIds.has(sku.id),
-    }));
+    const skus = product.skus.map((sku) => {
+      const availableQty = availableBySku?.get(sku.id);
+      return {
+        id: sku.id,
+        skuCode: sku.skuCode,
+        price: sku.price.amount,
+        compareAtPrice: sku.compareAtPrice ? sku.compareAtPrice.amount : null,
+        attributes: sku.attributes.toPlainObject(),
+        inStock: inStockSkuIds.has(sku.id),
+        ...(availableQty !== undefined ? { availableQty } : {}),
+      };
+    });
 
     return {
       id: product.id,
