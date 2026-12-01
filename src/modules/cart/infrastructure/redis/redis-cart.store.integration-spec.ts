@@ -236,6 +236,97 @@ describe('RedisCartStore (Integration)', () => {
     });
   });
 
+  describe('merge (AC-18, AC-19, AC-20)', () => {
+    const line = (skuId: string, quantity: number, price = 1000) => ({
+      skuId,
+      quantity,
+      price,
+    });
+
+    it('adds up existing lines, creates new ones, records the price now and keeps the first time', async () => {
+      await store.add(U1, 'A', 2, 3990000);
+      const first = await lineOf(U1, 'A');
+      await new Promise((resolve) => setTimeout(resolve, 20));
+
+      const outcome = await store.merge(U1, [
+        line('A', 3, 4990000),
+        line('B', 1, 500),
+      ]);
+
+      expect(outcome).toEqual({
+        lineCount: 2,
+        lines: [
+          { skuId: 'A', kind: 'merged', quantity: 5 },
+          { skuId: 'B', kind: 'merged', quantity: 1 },
+        ],
+      });
+      const a = await lineOf(U1, 'A');
+      expect(a).toMatchObject({ quantity: 5, addedPrice: 4990000 });
+      expect(a!.addedAt).toBe(first!.addedAt);
+      expect(await lineOf(U1, 'B')).toMatchObject({
+        quantity: 1,
+        addedPrice: 500,
+      });
+    });
+
+    it('holds a line at 99 instead of refusing, and never lowers what the cart has', async () => {
+      await store.add(U1, 'A', 95, 1000);
+
+      const outcome = await store.merge(U1, [line('A', 10), line('NEW', 150)]);
+
+      expect(outcome.lines).toEqual([
+        { skuId: 'A', kind: 'capped', quantity: 99 },
+        { skuId: 'NEW', kind: 'capped', quantity: 99 },
+      ]);
+      expect((await lineOf(U1, 'A'))!.quantity).toBe(99);
+    });
+
+    it('takes new items in order until the cart has 50 lines, and still adds to lines already there', async () => {
+      for (let i = 0; i < 48; i++) await store.add(U1, `S${i}`, 1, 1000);
+
+      const outcome = await store.merge(U1, [
+        line('N1', 1),
+        line('N2', 1),
+        line('N3', 1),
+        line('S0', 2),
+      ]);
+
+      expect(outcome).toEqual({
+        lineCount: 50,
+        lines: [
+          { skuId: 'N1', kind: 'merged', quantity: 1 },
+          { skuId: 'N2', kind: 'merged', quantity: 1 },
+          { skuId: 'N3', kind: 'cartFull' },
+          { skuId: 'S0', kind: 'merged', quantity: 3 },
+        ],
+      });
+      expect(await lineOf(U1, 'N3')).toBeUndefined();
+    });
+
+    it('starts the 30 days again', async () => {
+      await store.add(U1, 'A', 1, 1000);
+      await client.expire(KEY(U1), 100);
+
+      await store.merge(U1, [line('A', 1)]);
+
+      expect(await client.ttl(KEY(U1))).toBeGreaterThan(THIRTY_DAYS - 60);
+    });
+
+    it('loses no unit and goes over no limit when merges and adds come at the same moment', async () => {
+      await Promise.all([
+        ...Array.from({ length: 10 }, () => store.merge(U1, [line('A', 5)])),
+        ...Array.from({ length: 10 }, () => store.add(U1, 'A', 1, 1000)),
+      ]);
+
+      expect((await lineOf(U1, 'A'))!.quantity).toBe(60);
+
+      await Promise.all(
+        Array.from({ length: 20 }, () => store.merge(U1, [line('A', 5)])),
+      );
+      expect((await lineOf(U1, 'A'))!.quantity).toBe(99);
+    });
+  });
+
   describe('carts of different users (AC-13)', () => {
     it('are separate, also for the same SKU', async () => {
       await store.add(U1, 'A', 2, 1000);
@@ -378,6 +469,10 @@ describe('RedisCartStore (Integration)', () => {
       ['remove', () => broken.remove(U1, 'A')],
       ['clear', () => broken.clear(U1)],
       ['read', () => broken.read(U1)],
+      [
+        'merge',
+        () => broken.merge(U1, [{ skuId: 'A', quantity: 1, price: 1 }]),
+      ],
     ])('%s fails with CART-005 instead of guessing', async (_, call) => {
       await expect(call()).rejects.toMatchObject({
         code: CartErrorCodes.CART_UNAVAILABLE.code,

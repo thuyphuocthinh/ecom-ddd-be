@@ -22,15 +22,21 @@ import {
   AddCartItemCommand,
   ClearCartCommand,
   GetCartQuery,
+  MergeCartItemsCommand,
   RemoveCartItemCommand,
   SetCartItemQuantityCommand,
 } from '../../application/index.js';
-import type { CartItemResult } from '../../application/index.js';
+import type {
+  CartItemResult,
+  MergeCartResult,
+} from '../../application/index.js';
 import type { CartView } from '../../domain/index.js';
 import {
   AddCartItemDto,
   CartItemResponseDto,
   CartResponseDto,
+  MergeCartDto,
+  MergeCartResponseDto,
   SetCartItemQuantityDto,
 } from '../dtos/cart.dto.js';
 import {
@@ -90,6 +96,28 @@ export class CartController {
   ): Promise<CartItemResult> {
     return this.commandBus.execute(
       new AddCartItemCommand(user.id, dto.skuId, dto.quantity),
+    );
+  }
+
+  @Post('merge')
+  @HttpCode(HttpStatus.OK)
+  @Idempotent({ scope: 'cart:merge' })
+  @RateLimit(LIMIT)
+  @ApiOperation({
+    summary:
+      'Merge a guest cart into my cart in one step (units added up; a limit skips or holds an item instead of refusing the request)',
+  })
+  @ApiResponse({ status: 200, type: MergeCartResponseDto })
+  @ApiResponse({ status: 503, description: 'Cart unavailable (CART-005)' })
+  async merge(
+    @CurrentUser() user: ICurrentUser,
+    @Body() dto: MergeCartDto,
+  ): Promise<MergeCartResult> {
+    return this.commandBus.execute(
+      new MergeCartItemsCommand(
+        user.id,
+        dto.items.map(({ skuId, quantity }) => ({ skuId, quantity })),
+      ),
     );
   }
 

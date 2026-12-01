@@ -6,6 +6,8 @@ export * from './commands/remove-cart-item.command.js';
 export * from './commands/remove-cart-item.handler.js';
 export * from './commands/clear-cart.command.js';
 export * from './commands/clear-cart.handler.js';
+export * from './commands/merge-cart-items.command.js';
+export * from './commands/merge-cart-items.handler.js';
 export * from './queries/get-cart.query.js';
 export * from './queries/get-cart.handler.js';
 export * from './services/cart-ordering.service.js';

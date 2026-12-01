@@ -7,10 +7,14 @@ import {
   type AddOutcome,
   type CartLine,
   type ICartStore,
+  type MergeLine,
+  type MergeLineOutcome,
+  type MergeOutcome,
   type SetOutcome,
 } from '../../domain/index.js';
 import {
   ADD_SCRIPT,
+  MERGE_SCRIPT,
   READ_SCRIPT,
   REMOVE_SCRIPT,
   SET_SCRIPT,
@@ -24,6 +28,9 @@ const DONE = 0;
 const LINES_FULL = 1; // for ADD
 const NOT_IN_CART = 1; // for SET
 const OVER_QUANTITY = 2;
+const MERGED = 0; // for MERGE, per line
+const MERGE_CART_FULL = 1;
+const MERGE_CAPPED = 2;
 
 /**
  * The carts in Redis, through the Lua scripts. Any Redis error becomes CART-005: the cart is not
@@ -100,6 +107,46 @@ export class RedisCartStore implements ICartStore {
       default:
         throw this.unexpected(reply);
     }
+  }
+
+  async merge(userId: string, lines: MergeLine[]): Promise<MergeOutcome> {
+    const args = lines.flatMap((line) => [
+      line.skuId,
+      line.quantity,
+      line.price,
+    ]);
+    const reply = (await this.run((client) =>
+      client.eval(
+        MERGE_SCRIPT,
+        1,
+        KEY(userId),
+        MAX_CART_LINES,
+        MAX_QUANTITY_PER_LINE,
+        TTL_SECONDS,
+        ...args,
+      ),
+    )) as number[];
+
+    if (!Array.isArray(reply) || reply.length !== 1 + lines.length * 2) {
+      throw this.unexpected(reply);
+    }
+    return {
+      lineCount: Number(reply[0]),
+      lines: lines.map((line, i): MergeLineOutcome => {
+        const code = Number(reply[1 + i * 2]);
+        const quantity = Number(reply[2 + i * 2]);
+        switch (code) {
+          case MERGED:
+            return { skuId: line.skuId, kind: 'merged', quantity };
+          case MERGE_CAPPED:
+            return { skuId: line.skuId, kind: 'capped', quantity };
+          case MERGE_CART_FULL:
+            return { skuId: line.skuId, kind: 'cartFull' };
+          default:
+            throw this.unexpected(reply);
+        }
+      }),
+    };
   }
 
   async remove(userId: string, skuId: string): Promise<void> {

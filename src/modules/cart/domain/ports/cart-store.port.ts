@@ -13,6 +13,28 @@ export type SetOutcome =
   | { kind: 'NOT_IN_CART' }
   | { kind: 'QUANTITY_EXCEEDED' };
 
+/** One item of a guest cart to merge, with the price it has now. */
+export interface MergeLine {
+  skuId: string;
+  quantity: number;
+  price: number;
+}
+
+/**
+ * What merging did to one item. `merged` and `capped` wrote the line (capped: held at the most
+ * units per line); `cartFull` was a new item while the cart already had the most lines (skipped).
+ */
+export type MergeLineOutcome =
+  | { skuId: string; kind: 'merged' | 'capped'; quantity: number }
+  | { skuId: string; kind: 'cartFull' };
+
+export interface MergeOutcome {
+  /** One per line given, in the same order */
+  lines: MergeLineOutcome[];
+  /** Lines in the cart after the merge */
+  lineCount: number;
+}
+
 /**
  * Where the carts are kept (Redis). Every writing method checks the limits and writes in ONE
  * indivisible step, so many requests of the same user at the same moment cannot lose an addition
@@ -40,6 +62,14 @@ export interface ICartStore {
     quantity: number,
     price: number | null,
   ): Promise<SetOutcome>;
+
+  /**
+   * Adds every line to the cart in ONE indivisible step, in order. An item already there gets the
+   * units added (held at the most units per line, never lowered) and `price` as its price; a new
+   * item is created while the cart has room for another line, and skipped otherwise. Never rejects
+   * for a limit: each line says what happened to it.
+   */
+  merge(userId: string, lines: MergeLine[]): Promise<MergeOutcome>;
 
   /** Removes the item; nothing happens when it is not there. */
   remove(userId: string, skuId: string): Promise<void>;

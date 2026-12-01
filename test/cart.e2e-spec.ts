@@ -158,6 +158,89 @@ describe('Cart (e2e)', () => {
     await http().put(`${CART}/items/x`).send({ quantity: 1 }).expect(401);
     await http().delete(`${CART}/items/x`).expect(401);
     await http().delete(CART).expect(401);
+    await http()
+      .post(`${CART}/merge`)
+      .send({ items: [{ skuId: 'x', quantity: 1 }] })
+      .expect(401);
+  });
+
+  describe('merging a guest cart (AC-18 to AC-23)', () => {
+    const merge = (token: string, items: unknown, key?: string) => {
+      const req = http().post(`${CART}/merge`).set(authed(token));
+      if (key) req.set('Idempotency-Key', key);
+      return req.send({ items });
+    };
+
+    it('adds the guest items to the cart in one call, at the price now, and says what happened to each', async () => {
+      const token = await registerWithPassword('jane@example.com');
+      await add(token, 'E_S1', 2).expect(201);
+
+      const res = await merge(token, [
+        { skuId: 'E_S1', quantity: 3 },
+        { skuId: 'E_S3', quantity: 1 }, // product not on sale
+        { skuId: 'NOPE', quantity: 1 }, // no such SKU
+        { skuId: 'E_S2', quantity: 120 }, // over 99
+      ]).expect(200);
+
+      expect(res.body.data).toEqual({
+        results: [
+          { skuId: 'E_S1', outcome: 'merged', quantity: 5 },
+          { skuId: 'E_S3', outcome: 'unavailable', quantity: null },
+          { skuId: 'NOPE', outcome: 'unavailable', quantity: null },
+          { skuId: 'E_S2', outcome: 'capped', quantity: 99 },
+        ],
+        lineCount: 2,
+      });
+      const cart = (await view(token).expect(200)).body.data;
+      expect(
+        Object.fromEntries(
+          cart.items.map((i: { skuId: string; quantity: number }) => [
+            i.skuId,
+            i.quantity,
+          ]),
+        ),
+      ).toEqual({ E_S1: 5, E_S2: 99 });
+      expect(
+        cart.items.find((i: { skuId: string }) => i.skuId === 'E_S2')
+          .addedPrice,
+      ).toBe(500000);
+    });
+
+    it('answers 400 for a body that makes no sense, and changes nothing', async () => {
+      const token = await registerWithPassword('jane@example.com');
+      const tooMany = Array.from({ length: 51 }, (_, i) => ({
+        skuId: `S${i}`,
+        quantity: 1,
+      }));
+
+      for (const items of [
+        [],
+        tooMany,
+        [{ skuId: '', quantity: 1 }],
+        [{ skuId: 'x'.repeat(101), quantity: 1 }],
+        [{ skuId: 'E_S1', quantity: 0 }],
+        [{ skuId: 'E_S1', quantity: 1001 }],
+        [{ skuId: 'E_S1', quantity: 1.5 }],
+        [{ skuId: 'E_S1', quantity: 1, price: 1 }],
+        'E_S1',
+        null,
+      ]) {
+        await merge(token, items).expect(400);
+      }
+      expect((await view(token).expect(200)).body.data.items).toEqual([]);
+    });
+
+    it('does not add twice when the same Idempotency-Key is sent again (AC-22)', async () => {
+      const token = await registerWithPassword('jane@example.com');
+      const items = [{ skuId: 'E_S1', quantity: 2 }];
+
+      const first = await merge(token, items, 'merge-key-0001').expect(200);
+      const again = await merge(token, items, 'merge-key-0001').expect(200);
+
+      expect(again.body.data).toEqual(first.body.data);
+      const cart = (await view(token).expect(200)).body.data;
+      expect(cart.items[0].quantity).toBe(2);
+    });
   });
 
   it('works end to end: empty, add, merge, view with flags, set, remove, clear (AC-1 to AC-8)', async () => {

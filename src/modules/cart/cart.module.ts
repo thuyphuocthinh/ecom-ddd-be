@@ -7,6 +7,7 @@ import {
   SetCartItemQuantityHandler,
   RemoveCartItemHandler,
   ClearCartHandler,
+  MergeCartItemsHandler,
   GetCartHandler,
   CartOrderingService,
 } from './application/index.js';
@@ -27,6 +28,7 @@ import { CartController } from './presentation/controllers/cart.controller.js';
     SetCartItemQuantityHandler,
     RemoveCartItemHandler,
     ClearCartHandler,
+    MergeCartItemsHandler,
     GetCartHandler,
     CartOrderingService,
   ],

@@ -98,6 +98,81 @@ return {0, line.q, tostring(line.p)}
 `;
 
 /**
+ * Merges a guest cart into the cart in one step, item by item in the order given. Never refuses
+ * because of a limit: an item already there is held at the most units (never lowered below what
+ * the cart has), a new item is skipped once the cart has the most lines.
+ *
+ * KEYS[1]  the cart
+ * ARGV[1]  most lines   ARGV[2]  most units per line   ARGV[3]  time to live, in seconds
+ * ARGV[4...]  triples: sku id, units to add, the price now
+ *
+ * Returns { lines now, code 1, units 1, code 2, units 2, ... } one pair per triple, where code is
+ *         0 merged   1 skipped, the cart already has the most lines (units 0)   2 held at the most
+ */
+export const MERGE_SCRIPT = `
+local maxLines = tonumber(ARGV[1])
+local maxQuantity = tonumber(ARGV[2])
+local result = {0}
+local wrote = false
+local now = nil
+
+for i = 4, #ARGV, 3 do
+  local sku = ARGV[i]
+  local delta = tonumber(ARGV[i + 1])
+  local price = tonumber(ARGV[i + 2])
+
+  local line = nil
+  local raw = redis.call('HGET', KEYS[1], sku)
+  if raw then
+    local ok, decoded = pcall(cjson.decode, raw)
+    if ok and type(decoded) == 'table' and decoded.q then
+      line = decoded
+    end
+  end
+
+  local code = 0
+  if line then
+    local total = line.q + delta
+    if total > maxQuantity then
+      total = math.max(line.q, maxQuantity)
+      code = 2
+    end
+    line.q = total
+    line.p = price
+  elseif raw or redis.call('HLEN', KEYS[1]) < maxLines then
+    if not now then
+      local time = redis.call('TIME')
+      now = time[1] * 1000 + math.floor(time[2] / 1000)
+    end
+    local units = delta
+    if units > maxQuantity then
+      units = maxQuantity
+      code = 2
+    end
+    line = {q = units, p = price, t = now}
+  else
+    code = 1
+  end
+
+  if code == 1 then
+    table.insert(result, 1)
+    table.insert(result, 0)
+  else
+    redis.call('HSET', KEYS[1], sku, cjson.encode(line))
+    wrote = true
+    table.insert(result, code)
+    table.insert(result, line.q)
+  end
+end
+
+if wrote then
+  redis.call('EXPIRE', KEYS[1], tonumber(ARGV[3]))
+end
+result[1] = redis.call('HLEN', KEYS[1])
+return result
+`;
+
+/**
  * Removes one or more lines in one step. The time to live starts again only while lines remain
  * (an empty hash is gone). A SKU that is not in the cart is skipped.
  *

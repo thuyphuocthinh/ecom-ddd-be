@@ -1,12 +1,18 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
   IsInt,
   IsNotEmpty,
   IsString,
   Max,
   MaxLength,
   Min,
+  ValidateNested,
 } from 'class-validator';
+import { MAX_CART_LINES } from '../../domain/index.js';
 
 // The real limit of a cart (99 a line) is checked in the cart (CART-002); the bounds here only
 // turn away values that make no sense at all.
@@ -37,6 +43,69 @@ export class SetCartItemQuantityDto {
   @Min(1)
   @Max(1000)
   quantity: number;
+}
+
+export class MergeCartItemDto {
+  @ApiProperty({
+    description: 'A SKU of the guest cart',
+    example: 'seed_sku_flash',
+  })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(100)
+  skuId: string;
+
+  @ApiProperty({
+    description: 'Units the guest cart holds (ADDED to what the cart has)',
+    example: 1,
+  })
+  @IsInt()
+  @Min(1)
+  @Max(1000)
+  quantity: number;
+}
+
+export class MergeCartDto {
+  @ApiProperty({
+    type: [MergeCartItemDto],
+    description: `The guest cart, 1 to ${MAX_CART_LINES} items`,
+  })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(MAX_CART_LINES)
+  @ValidateNested({ each: true })
+  @Type(() => MergeCartItemDto)
+  items: MergeCartItemDto[];
+}
+
+export class MergeCartResultItemDto {
+  @ApiProperty()
+  skuId: string;
+
+  @ApiProperty({
+    enum: ['merged', 'capped', 'unavailable', 'cartFull'],
+    description:
+      'merged: added in full; capped: added, the line held at 99; unavailable: not on sale, skipped; cartFull: a new item but the cart already has 50 lines, skipped',
+  })
+  outcome: 'merged' | 'capped' | 'unavailable' | 'cartFull';
+
+  @ApiProperty({
+    nullable: true,
+    type: Number,
+    description: 'Units of the line after the merge; null when skipped',
+  })
+  quantity: number | null;
+}
+
+export class MergeCartResponseDto {
+  @ApiProperty({
+    type: [MergeCartResultItemDto],
+    description: 'One per SKU, in the order of the request',
+  })
+  results: MergeCartResultItemDto[];
+
+  @ApiProperty({ description: 'Lines in the cart after the merge' })
+  lineCount: number;
 }
 
 export class CartItemResponseDto {

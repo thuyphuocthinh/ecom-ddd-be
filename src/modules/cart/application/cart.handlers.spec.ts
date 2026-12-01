@@ -4,6 +4,7 @@ import { SetCartItemQuantityHandler } from './commands/set-cart-item-quantity.ha
 import { RemoveCartItemHandler } from './commands/remove-cart-item.handler.js';
 import { ClearCartHandler } from './commands/clear-cart.handler.js';
 import { GetCartHandler } from './queries/get-cart.handler.js';
+import { MergeCartItemsHandler } from './commands/merge-cart-items.handler.js';
 import type { SkuLookupService } from '../../catalog/application/index.js';
 import type { StockAvailabilityService } from '../../inventory/application/index.js';
 import type { ICartStore, CartLine } from '../domain/index.js';
@@ -25,6 +26,7 @@ const fakeStore = () => {
     remove: vi.fn(async () => undefined),
     clear: vi.fn(async () => undefined),
     read: vi.fn(async (): Promise<CartLine[]> => []),
+    merge: vi.fn(),
   };
   return store as typeof store & ICartStore;
 };
@@ -281,5 +283,99 @@ describe('GetCartHandler (AC-1, AC-8, AC-9)', () => {
 
     expect(cart.items.map((i) => i.flags)).toEqual([['unpublished'], []]);
     expect(cart.subtotal).toBe(3990000);
+  });
+});
+
+describe('MergeCartItemsHandler (AC-18, AC-19, AC-20, AC-21)', () => {
+  const HIDDEN = { ...SKU, skuId: 'HIDDEN', published: false };
+  const B = { ...SKU, skuId: 'B', price: 500 };
+
+  it('asks the catalog once, merges what can be bought at the price now, and answers in request order', async () => {
+    const store = fakeStore();
+    store.merge.mockResolvedValue({
+      lineCount: 3,
+      lines: [
+        { skuId: 'A', kind: 'merged', quantity: 5 },
+        { skuId: 'B', kind: 'capped', quantity: 99 },
+      ],
+    });
+    const skus = fakeSkus([SKU, B, HIDDEN]);
+    const handler = new MergeCartItemsHandler(store, skus);
+
+    const result = await handler.execute({
+      userId: 'u1',
+      items: [
+        { skuId: 'A', quantity: 3 },
+        { skuId: 'GONE', quantity: 1 },
+        { skuId: 'HIDDEN', quantity: 1 },
+        { skuId: 'B', quantity: 120 },
+      ],
+    });
+
+    expect(skus.findMany).toHaveBeenCalledTimes(1);
+    expect(skus.findMany).toHaveBeenCalledWith(['A', 'GONE', 'HIDDEN', 'B']);
+    expect(store.merge).toHaveBeenCalledTimes(1);
+    expect(store.merge).toHaveBeenCalledWith('u1', [
+      { skuId: 'A', quantity: 3, price: 3990000 },
+      { skuId: 'B', quantity: 120, price: 500 },
+    ]);
+    expect(result).toEqual({
+      lineCount: 3,
+      results: [
+        { skuId: 'A', outcome: 'merged', quantity: 5 },
+        { skuId: 'GONE', outcome: 'unavailable', quantity: null },
+        { skuId: 'HIDDEN', outcome: 'unavailable', quantity: null },
+        { skuId: 'B', outcome: 'capped', quantity: 99 },
+      ],
+    });
+  });
+
+  it('adds up a SKU sent more than once and answers it once, where it first appears', async () => {
+    const store = fakeStore();
+    store.merge.mockResolvedValue({
+      lineCount: 2,
+      lines: [
+        { skuId: 'A', kind: 'merged', quantity: 5 },
+        { skuId: 'B', kind: 'cartFull' },
+      ],
+    });
+    const handler = new MergeCartItemsHandler(store, fakeSkus([SKU, B]));
+
+    const result = await handler.execute({
+      userId: 'u1',
+      items: [
+        { skuId: 'A', quantity: 2 },
+        { skuId: 'B', quantity: 1 },
+        { skuId: 'A', quantity: 3 },
+      ],
+    });
+
+    expect(store.merge).toHaveBeenCalledWith('u1', [
+      { skuId: 'A', quantity: 5, price: 3990000 },
+      { skuId: 'B', quantity: 1, price: 500 },
+    ]);
+    expect(result.results).toEqual([
+      { skuId: 'A', outcome: 'merged', quantity: 5 },
+      { skuId: 'B', outcome: 'cartFull', quantity: null },
+    ]);
+  });
+
+  it('writes nothing when no item can be bought, and still says how many lines the cart has', async () => {
+    const store = fakeStore();
+    store.read.mockResolvedValue([
+      { skuId: 'OLD', quantity: 1, addedPrice: 1, addedAt: 1 },
+    ]);
+    const handler = new MergeCartItemsHandler(store, fakeSkus([HIDDEN]));
+
+    const result = await handler.execute({
+      userId: 'u1',
+      items: [{ skuId: 'HIDDEN', quantity: 1 }],
+    });
+
+    expect(store.merge).not.toHaveBeenCalled();
+    expect(result).toEqual({
+      lineCount: 1,
+      results: [{ skuId: 'HIDDEN', outcome: 'unavailable', quantity: null }],
+    });
   });
 });
