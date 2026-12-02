@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { Request, Response } from 'express';
 import type { ICurrentUser, ValidatedImageFile } from '@/core/index.js';
+import type { AiChatSessionService } from '../../application/services/ai-chat-session.service.js';
 import type { AiChatService } from '../../application/services/ai-chat.service.js';
 import type { AiImageUploadService } from '../../application/services/ai-image-upload.service.js';
 import { AiChatController } from './ai-chat.controller.js';
@@ -35,6 +36,12 @@ describe('AiChatController (Presentation Delegation)', () => {
     getOpsHistory: ReturnType<typeof vi.fn>;
   };
   let aiImageUploadService: { uploadChatImage: ReturnType<typeof vi.fn> };
+  let aiChatSessionService: {
+    listCustomerSessions: ReturnType<typeof vi.fn>;
+    archiveCustomerSession: ReturnType<typeof vi.fn>;
+    listOpsSessions: ReturnType<typeof vi.fn>;
+    archiveOpsSession: ReturnType<typeof vi.fn>;
+  };
   let controller: AiChatController;
   let res: Response;
 
@@ -45,6 +52,32 @@ describe('AiChatController (Presentation Delegation)', () => {
         mimeType: 'image/png',
         sizeBytes: 1200,
       }),
+    };
+    aiChatSessionService = {
+      listCustomerSessions: vi.fn().mockResolvedValue({
+        data: [],
+        meta: {
+          page: 1,
+          limit: 20,
+          total: 0,
+          totalPages: 1,
+          hasMore: false,
+          totalCapped: false,
+        },
+      }),
+      archiveCustomerSession: vi.fn().mockResolvedValue(undefined),
+      listOpsSessions: vi.fn().mockResolvedValue({
+        data: [],
+        meta: {
+          page: 1,
+          limit: 20,
+          total: 0,
+          totalPages: 1,
+          hasMore: false,
+          totalCapped: false,
+        },
+      }),
+      archiveOpsSession: vi.fn().mockResolvedValue(undefined),
     };
     aiChatService = {
       streamGuestChat: vi.fn().mockResolvedValue(undefined),
@@ -77,6 +110,7 @@ describe('AiChatController (Presentation Delegation)', () => {
     controller = new AiChatController(
       aiChatService as unknown as AiChatService,
       aiImageUploadService as unknown as AiImageUploadService,
+      aiChatSessionService as unknown as AiChatSessionService,
     );
     res = {} as Response;
   });
@@ -257,6 +291,36 @@ describe('AiChatController (Presentation Delegation)', () => {
     expect(aiImageUploadService.uploadChatImage).toHaveBeenCalledWith(
       'admin-staff-1',
       validatedImg,
+    );
+  });
+
+  it('delegates customer and admin session list & archive routes', async () => {
+    await controller.listCustomerSessions(USER, { page: 1, limit: 20 });
+    expect(aiChatSessionService.listCustomerSessions).toHaveBeenCalledWith(
+      'user-123',
+      { page: 1, limit: 20 },
+    );
+
+    await controller.archiveCustomerSession(USER, { sessionId: 'sess-c1' });
+    expect(aiChatSessionService.archiveCustomerSession).toHaveBeenCalledWith(
+      'user-123',
+      'sess-c1',
+    );
+
+    await controller.listOpsSessions(ADMIN_USER, {
+      domain: 'ops-orders',
+      page: 1,
+      limit: 10,
+    });
+    expect(aiChatSessionService.listOpsSessions).toHaveBeenCalledWith(
+      'staff-1',
+      { domain: 'ops-orders', page: 1, limit: 10 },
+    );
+
+    await controller.archiveOpsSession(ADMIN_USER, { sessionId: 'ops-sess' });
+    expect(aiChatSessionService.archiveOpsSession).toHaveBeenCalledWith(
+      'staff-1',
+      'ops-sess',
     );
   });
 });

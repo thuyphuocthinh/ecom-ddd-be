@@ -1,8 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { AiAssistantErrorCodes, RedisService } from '@/core/index.js';
+import { AiAssistantErrorCodes, CACHE, RedisService } from '@/core/index.js';
+import {
+  AiChatScope,
+  type IAiChatSessionRepository,
+} from '../../domain/types/ai-chat-session.types.js';
 import { AiSessionOwnershipService } from './ai-session-ownership.service.js';
 
-const EXPECTED_TTL_SECONDS = 30 * 24 * 60 * 60;
+const EXPECTED_TTL_SECONDS = CACHE.AI.SETTINGS.SESSION_OWNER_TTL;
 
 describe('AiSessionOwnershipService', () => {
   let redis: {
@@ -26,7 +30,9 @@ describe('AiSessionOwnershipService', () => {
       await expect(
         service.assertOwner('sess-1', 'user-1'),
       ).resolves.toBeUndefined();
-      expect(redis.get).toHaveBeenCalledWith('ai:session-owner:sess-1');
+      expect(redis.get).toHaveBeenCalledWith(
+        CACHE.AI.KEYS.SESSION_OWNER('sess-1'),
+      );
     });
 
     it('throws AI-008 SESSION_FORBIDDEN when session has no recorded owner', async () => {
@@ -58,7 +64,7 @@ describe('AiSessionOwnershipService', () => {
       await service.claimIfUnownedOrVerify('sess-new', 'user-1');
 
       expect(redis.setNx).toHaveBeenCalledWith(
-        'ai:session-owner:sess-new',
+        CACHE.AI.KEYS.SESSION_OWNER('sess-new'),
         'user-1',
         EXPECTED_TTL_SECONDS,
       );
@@ -71,7 +77,9 @@ describe('AiSessionOwnershipService', () => {
 
       await service.claimIfUnownedOrVerify('sess-1', 'user-1');
 
-      expect(redis.get).toHaveBeenCalledWith('ai:session-owner:sess-1');
+      expect(redis.get).toHaveBeenCalledWith(
+        CACHE.AI.KEYS.SESSION_OWNER('sess-1'),
+      );
     });
 
     it('throws AI-008 SESSION_FORBIDDEN when SET NX loses race or session belongs to another owner', async () => {
@@ -91,7 +99,7 @@ describe('AiSessionOwnershipService', () => {
       await service.bindSessionOwner('sess-abc', 'user-9');
 
       expect(redis.setNx).toHaveBeenCalledWith(
-        'ai:session-owner:sess-abc',
+        CACHE.AI.KEYS.SESSION_OWNER('sess-abc'),
         'user-9',
         EXPECTED_TTL_SECONDS,
       );
@@ -110,6 +118,84 @@ describe('AiSessionOwnershipService', () => {
       await expect(
         service.bindSessionOwner('sess-1', 'user-1'),
       ).resolves.toBeUndefined();
+    });
+  });
+
+  describe('PostgreSQL durable fallback when Redis misses', () => {
+    let repo: { findOwnerById: ReturnType<typeof vi.fn> };
+    let durableService: AiSessionOwnershipService;
+
+    beforeEach(() => {
+      repo = {
+        findOwnerById: vi.fn(),
+      };
+      durableService = new AiSessionOwnershipService(
+        redis as unknown as RedisService,
+        repo as unknown as IAiChatSessionRepository,
+      );
+    });
+
+    it('falls back to DB on Redis miss, allows matching owner & scope, and re-warms Redis', async () => {
+      redis.get.mockResolvedValue(null);
+      repo.findOwnerById.mockResolvedValue({
+        id: 'sess-old',
+        userId: 'user-1',
+        scope: AiChatScope.CUSTOMER,
+      });
+
+      await expect(
+        durableService.assertOwner('sess-old', 'user-1', AiChatScope.CUSTOMER),
+      ).resolves.toBeUndefined();
+
+      expect(redis.setNx).toHaveBeenCalledWith(
+        CACHE.AI.KEYS.SESSION_OWNER('sess-old'),
+        'user-1',
+        EXPECTED_TTL_SECONDS,
+      );
+    });
+
+    it('rejects cross-scope access even for the same userId on DB fallback', async () => {
+      redis.get.mockResolvedValue(null);
+      repo.findOwnerById.mockResolvedValue({
+        id: 'sess-admin',
+        userId: 'dual-user',
+        scope: AiChatScope.ADMIN,
+      });
+
+      await expect(
+        durableService.assertOwner(
+          'sess-admin',
+          'dual-user',
+          AiChatScope.CUSTOMER,
+        ),
+      ).rejects.toMatchObject({
+        code: AiAssistantErrorCodes.SESSION_FORBIDDEN.code,
+      });
+    });
+
+    it('prevents session hijacking in claimIfUnownedOrVerify after Redis flush', async () => {
+      redis.get.mockResolvedValue(null);
+      repo.findOwnerById.mockResolvedValue({
+        id: 'sess-victim',
+        userId: 'victim-1',
+        scope: AiChatScope.CUSTOMER,
+      });
+
+      await expect(
+        durableService.claimIfUnownedOrVerify(
+          'sess-victim',
+          'attacker-2',
+          AiChatScope.CUSTOMER,
+        ),
+      ).rejects.toMatchObject({
+        code: AiAssistantErrorCodes.SESSION_FORBIDDEN.code,
+      });
+      // Cache re-warmed with victim-1, never attacker-2
+      expect(redis.setNx).toHaveBeenCalledWith(
+        CACHE.AI.KEYS.SESSION_OWNER('sess-victim'),
+        'victim-1',
+        EXPECTED_TTL_SECONDS,
+      );
     });
   });
 });

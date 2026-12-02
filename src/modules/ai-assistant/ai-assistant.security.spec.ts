@@ -16,6 +16,7 @@ import {
 } from '@/core/index.js';
 import type { IMcpUserPermissionPort } from './application/ports/mcp-user-permission.port.js';
 import { AgentProxyService } from './application/services/agent-proxy.service.js';
+import type { AiChatSessionService } from './application/services/ai-chat-session.service.js';
 import type { AiImageUploadService } from './application/services/ai-image-upload.service.js';
 import { AiChatService } from './application/services/ai-chat.service.js';
 import { AiSessionOwnershipService } from './application/services/ai-session-ownership.service.js';
@@ -150,9 +151,16 @@ describe('AI Assistant Security, Decorator & Infra Verification (AC-1..AC-8)', (
     const aiImageUploadService = {
       upload: vi.fn(),
     } as unknown as AiImageUploadService;
+    const aiChatSessionService = {
+      listCustomerSessions: vi.fn(),
+      archiveCustomerSession: vi.fn(),
+      listOpsSessions: vi.fn(),
+      archiveOpsSession: vi.fn(),
+    } as unknown as AiChatSessionService;
     const controller = new AiChatController(
       aiChatService,
       aiImageUploadService,
+      aiChatSessionService,
     );
 
     const user: ICurrentUser = {

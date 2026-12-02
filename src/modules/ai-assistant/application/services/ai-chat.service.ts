@@ -1,8 +1,12 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Response } from 'express';
 import { AiAssistantErrorCodes, Permission } from '@/core/index.js';
 import { AiAssistantDomainException } from '../../domain/exceptions/ai-assistant.exception.js';
+import {
+  AiChatScope,
+  type RecordAiChatTurnInput,
+} from '../../domain/types/ai-chat-session.types.js';
 import {
   CUSTOMER_DELEGATION_SCOPES,
   CUSTOMER_MCP_PROVIDERS,
@@ -39,6 +43,7 @@ import {
   AgentProxyService,
   type StopTurnResult,
 } from './agent-proxy.service.js';
+import { AiChatSessionService } from './ai-chat-session.service.js';
 import { AiSessionOwnershipService } from './ai-session-ownership.service.js';
 import { DelegationTokenService } from './delegation-token.service.js';
 
@@ -53,6 +58,8 @@ export class AiChatService {
     @Inject(CUSTOMER_COMMERCE_PORT)
     private readonly customerCommercePort: ICustomerCommercePort,
     private readonly config: ConfigService,
+    @Optional()
+    private readonly chatSessionService?: AiChatSessionService,
   ) {}
 
   async streamGuestChat(
@@ -109,7 +116,11 @@ export class AiChatService {
     res: Response,
   ): Promise<void> {
     if (dto.sessionId) {
-      await this.sessionOwnership.claimIfUnownedOrVerify(dto.sessionId, userId);
+      await this.sessionOwnership.claimIfUnownedOrVerify(
+        dto.sessionId,
+        userId,
+        AiChatScope.CUSTOMER,
+      );
     }
     const token = await this.delegationTokenService.mintToken(
       userId,
@@ -129,7 +140,11 @@ export class AiChatService {
       },
       token,
       res,
-      (sid) => this.sessionOwnership.bindSessionOwner(sid, userId),
+      this.createSessionBinder({
+        userId,
+        scope: AiChatScope.CUSTOMER,
+        prompt: dto.prompt,
+      }),
     );
   }
 
@@ -196,7 +211,11 @@ export class AiChatService {
     res: Response,
   ): Promise<void> {
     if (dto.sessionId) {
-      await this.sessionOwnership.claimIfUnownedOrVerify(dto.sessionId, userId);
+      await this.sessionOwnership.claimIfUnownedOrVerify(
+        dto.sessionId,
+        userId,
+        AiChatScope.ADMIN,
+      );
     }
     const scopes: string[] = [OPS_DOMAIN_REQUIRED_PERMISSIONS[domain].scope];
     if (
@@ -227,7 +246,12 @@ export class AiChatService {
       },
       token,
       res,
-      (sid) => this.sessionOwnership.bindSessionOwner(sid, userId),
+      this.createSessionBinder({
+        userId,
+        scope: AiChatScope.ADMIN,
+        domain,
+        prompt: dto.prompt,
+      }),
     );
   }
 
@@ -237,7 +261,11 @@ export class AiChatService {
     res: Response,
   ): Promise<void> {
     if (dto.sessionId) {
-      await this.sessionOwnership.claimIfUnownedOrVerify(dto.sessionId, userId);
+      await this.sessionOwnership.claimIfUnownedOrVerify(
+        dto.sessionId,
+        userId,
+        AiChatScope.ADMIN,
+      );
     }
     const scopes = await this.userPermissionPort.getGrantedOpsScopes(userId);
     const allowedProviders = resolveOpsProvidersForScopes(scopes);
@@ -265,7 +293,12 @@ export class AiChatService {
       },
       token,
       res,
-      (sid) => this.sessionOwnership.bindSessionOwner(sid, userId),
+      this.createSessionBinder({
+        userId,
+        scope: AiChatScope.ADMIN,
+        domain: 'ops-all',
+        prompt: dto.prompt,
+      }),
     );
   }
 
@@ -319,11 +352,24 @@ export class AiChatService {
     );
   }
 
+  private createSessionBinder(
+    params: Omit<RecordAiChatTurnInput, 'sessionId'>,
+  ): (sessionId: string) => Promise<void> {
+    return async (sessionId) => {
+      await this.sessionOwnership.bindSessionOwner(sessionId, params.userId);
+      await this.chatSessionService?.recordTurn({ ...params, sessionId });
+    };
+  }
+
   private async mintCustomerTokenForOwnedSession(
     userId: string,
     sessionId: string,
   ): Promise<string> {
-    await this.sessionOwnership.assertOwner(sessionId, userId);
+    await this.sessionOwnership.assertOwner(
+      sessionId,
+      userId,
+      AiChatScope.CUSTOMER,
+    );
     return this.delegationTokenService.mintToken(
       userId,
       CUSTOMER_DELEGATION_SCOPES,
@@ -341,7 +387,11 @@ export class AiChatService {
         'No operational permissions granted',
       );
     }
-    await this.sessionOwnership.assertOwner(sessionId, userId);
+    await this.sessionOwnership.assertOwner(
+      sessionId,
+      userId,
+      AiChatScope.ADMIN,
+    );
     return this.delegationTokenService.mintToken(userId, scopes);
   }
 

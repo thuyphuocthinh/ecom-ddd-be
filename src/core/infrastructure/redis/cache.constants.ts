@@ -248,6 +248,16 @@ export const CACHE = {
         `${GLOBAL_PREFIX}:${GLOBAL_VER}:shipping:${CACHE.SHIPPING._VER}:loc:${carrier}:${wardCode}`,
     },
   },
+  AI: {
+    _VER: 'v1',
+    SETTINGS: {
+      SESSION_OWNER_TTL: buildTTL('DAY', 30),
+    },
+    KEYS: {
+      SESSION_OWNER: (sessionId: string): string =>
+        `${GLOBAL_PREFIX}:${GLOBAL_VER}:ai:${CACHE.AI._VER}:session_owner:${sessionId}`,
+    },
+  },
 } as const;
 
 /*

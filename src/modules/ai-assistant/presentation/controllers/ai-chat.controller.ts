@@ -1,9 +1,11 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
+  Param,
   Post,
   Query,
   Req,
@@ -34,9 +36,11 @@ import {
   SkipTimeout,
   ValidateImagePipe,
   type ICurrentUser,
+  type NumberedPage,
   type ValidatedImageFile,
 } from '@/core/index.js';
 import type { StopTurnResult } from '../../application/services/agent-proxy.service.js';
+import { AiChatSessionService } from '../../application/services/ai-chat-session.service.js';
 import { AiChatService } from '../../application/services/ai-chat.service.js';
 import {
   AI_CHAT_IMAGE_MAX_BYTES,
@@ -44,10 +48,14 @@ import {
   AiImageUploadService,
   type UploadedAiImageResult,
 } from '../../application/services/ai-image-upload.service.js';
+import type { AiChatSessionSummary } from '../../domain/types/ai-chat-session.types.js';
 import {
+  AiAdminListSessionsQueryDto,
   AiApproveRequestDto,
   AiChatRequestDto,
   AiHistoryQueryDto,
+  AiListSessionsQueryDto,
+  AiSessionIdParamDto,
   AiStopRequestDto,
   AiStreamReconnectQueryDto,
 } from '../dtos/ai-chat.dto.js';
@@ -108,6 +116,7 @@ export class AiChatController {
   constructor(
     private readonly aiChatService: AiChatService,
     private readonly aiImageUploadService: AiImageUploadService,
+    private readonly aiChatSessionService: AiChatSessionService,
   ) {}
 
   @Post('ai/guest/chat')
@@ -231,6 +240,35 @@ export class AiChatController {
     @Query() query: AiHistoryQueryDto,
   ): Promise<unknown> {
     return this.aiChatService.getCustomerHistory(user.id, query);
+  }
+
+  @Get('ai/sessions')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @RateLimit(READ_LIMIT)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'List customer AI chat sessions' })
+  listCustomerSessions(
+    @CurrentUser() user: ICurrentUser,
+    @Query() query: AiListSessionsQueryDto,
+  ): Promise<NumberedPage<AiChatSessionSummary>> {
+    return this.aiChatSessionService.listCustomerSessions(user.id, query);
+  }
+
+  @Delete('ai/sessions/:sessionId')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @RateLimit(USER_CHAT_LIMIT)
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Archive a customer AI chat session' })
+  archiveCustomerSession(
+    @CurrentUser() user: ICurrentUser,
+    @Param() params: AiSessionIdParamDto,
+  ): Promise<void> {
+    return this.aiChatSessionService.archiveCustomerSession(
+      user.id,
+      params.sessionId,
+    );
   }
 
   @Post('ai/images')
@@ -385,6 +423,35 @@ export class AiChatController {
     @Query() query: AiHistoryQueryDto,
   ): Promise<unknown> {
     return this.aiChatService.getOpsHistory(user.id, query);
+  }
+
+  @Get('admin/ai/sessions')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @RateLimit(READ_LIMIT)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'List Ops Copilot AI chat sessions' })
+  listOpsSessions(
+    @CurrentUser() user: ICurrentUser,
+    @Query() query: AiAdminListSessionsQueryDto,
+  ): Promise<NumberedPage<AiChatSessionSummary>> {
+    return this.aiChatSessionService.listOpsSessions(user.id, query);
+  }
+
+  @Delete('admin/ai/sessions/:sessionId')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @RateLimit(USER_CHAT_LIMIT)
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Archive an Ops Copilot AI chat session' })
+  archiveOpsSession(
+    @CurrentUser() user: ICurrentUser,
+    @Param() params: AiSessionIdParamDto,
+  ): Promise<void> {
+    return this.aiChatSessionService.archiveOpsSession(
+      user.id,
+      params.sessionId,
+    );
   }
 
   @Post('admin/ai/images')

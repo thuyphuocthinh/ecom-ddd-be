@@ -14,6 +14,10 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
+import {
+  ADMIN_SESSION_DOMAINS,
+  type AdminSessionDomain,
+} from '../../domain/types/ai-chat-session.types.js';
 
 const IMAGE_URL_OPTIONS = {
   require_protocol: true,
@@ -132,4 +136,34 @@ export class AiStopRequestDto {
   @IsString()
   @IsNotEmpty()
   messageId!: string;
+}
+
+export class AiListSessionsQueryDto {
+  @ApiPropertyOptional({ minimum: 1 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  page?: number;
+
+  @ApiPropertyOptional({ minimum: 1, maximum: 50 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(50)
+  limit?: number;
+}
+
+export class AiAdminListSessionsQueryDto extends AiListSessionsQueryDto {
+  @ApiPropertyOptional({ enum: ADMIN_SESSION_DOMAINS })
+  @IsOptional()
+  @IsIn(ADMIN_SESSION_DOMAINS)
+  domain?: AdminSessionDomain;
+}
+
+export class AiSessionIdParamDto {
+  @ApiProperty({ description: 'UUID phiên hội thoại AI' })
+  @IsUUID('all')
+  sessionId!: string;
 }

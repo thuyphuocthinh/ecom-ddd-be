@@ -174,8 +174,11 @@ model User {
   credentials UserCredential[]
   sessions    Session[]
   addresses   Address[]
-  orders      Order[]
-  userRoles   UserRoleAssignment[]
+  orders                 Order[]
+  userRoles              UserRoleAssignment[]
+  customerSupportTickets SupportTicket[]      @relation("CustomerSupportTickets")
+  assignedSupportTickets SupportTicket[]      @relation("AssignedSupportTickets")
+  aiChatSessions         AiChatSession[]
 
   @@index([createdAt(sort: Desc), id(sort: Desc)])
 }
@@ -762,6 +765,99 @@ model KnowledgeChunk {
   @@unique([documentId, chunkIndex])
   @@index([searchVector], type: Gin)
   @@index([content(ops: raw("gin_trgm_ops"))], type: Gin)
+}
+
+enum SupportTicketCategory {
+  ORDER_ISSUE
+  RETURN_REFUND
+  PAYMENT
+  PRODUCT_INQUIRY
+  OTHER
+}
+
+enum SupportTicketPriority {
+  NORMAL
+  HIGH
+  URGENT
+}
+
+enum SupportTicketStatus {
+  OPEN
+  IN_PROGRESS
+  WAITING_CUSTOMER
+  RESOLVED
+  CLOSED
+}
+
+enum SupportSenderType {
+  CUSTOMER
+  STAFF
+  SYSTEM
+}
+
+model SupportTicket {
+  id                String                @id
+  ticketCode        String                @unique @db.VarChar(24)
+  userId            String
+  orderId           String?
+  aiSessionId       String?               @db.VarChar(64)
+  subject           String                @db.VarChar(200)
+  category          SupportTicketCategory @default(OTHER)
+  priority          SupportTicketPriority @default(NORMAL)
+  status            SupportTicketStatus   @default(OPEN)
+  version           Int                   @default(1)
+  aiHandoverSummary String?               @db.Text
+  assignedToId      String?
+  lastRepliedAt     DateTime?
+  resolvedAt        DateTime?
+  createdAt         DateTime              @default(now())
+  updatedAt         DateTime              @updatedAt
+
+  user       User                   @relation("CustomerSupportTickets", fields: [userId], references: [id], onDelete: Cascade)
+  assignedTo User?                  @relation("AssignedSupportTickets", fields: [assignedToId], references: [id], onDelete: SetNull)
+  messages   SupportTicketMessage[]
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([status, priority, updatedAt(sort: Desc)])
+  @@index([assignedToId, status])
+  @@index([aiSessionId])
+}
+
+model SupportTicketMessage {
+  id         String            @id
+  ticketId   String
+  senderType SupportSenderType
+  senderId   String?
+  senderName String            @db.VarChar(120)
+  body       String            @db.Text
+  createdAt  DateTime          @default(now())
+
+  ticket SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  @@index([ticketId, createdAt(sort: Asc)])
+}
+
+enum AiChatScope {
+  CUSTOMER
+  ADMIN
+}
+
+model AiChatSession {
+  id                 String      @id @db.VarChar(64)
+  userId             String
+  scope              AiChatScope
+  domain             String?     @db.VarChar(32)
+  title              String      @db.VarChar(120)
+  lastMessagePreview String?     @db.VarChar(200)
+  messageCount       Int         @default(1)
+  lastActiveAt       DateTime    @default(now())
+  archivedAt         DateTime?
+  createdAt          DateTime    @default(now())
+  updatedAt          DateTime    @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, scope, archivedAt, lastActiveAt(sort: Desc)])
 }
 
 

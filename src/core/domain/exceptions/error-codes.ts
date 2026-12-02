@@ -807,4 +807,47 @@ export const AiAssistantErrorCodes = {
     message: 'Không tìm thấy tài liệu tri thức',
     status: HttpStatus.NOT_FOUND,
   },
+  SESSION_NOT_FOUND: {
+    code: 'AI-012',
+    message: 'Không tìm thấy phiên hội thoại AI',
+    status: HttpStatus.NOT_FOUND,
+  },
 };
+
+export const SupportErrorCodes = {
+  DOMAIN_EXCEPTION: {
+    code: 'SUP-000',
+    message: 'Dữ liệu phiếu hỗ trợ không hợp lệ',
+    status: HttpStatus.BAD_REQUEST,
+  },
+  TICKET_NOT_FOUND: {
+    code: 'SUP-001',
+    message: 'Không tìm thấy phiếu hỗ trợ',
+    status: HttpStatus.NOT_FOUND,
+  },
+  TICKET_FORBIDDEN: {
+    code: 'SUP-002',
+    message: 'Bạn không có quyền truy cập phiếu hỗ trợ này',
+    status: HttpStatus.FORBIDDEN,
+  },
+  TICKET_CLOSED: {
+    code: 'SUP-003',
+    message: 'Phiếu hỗ trợ đã đóng, không thể thao tác thêm',
+    status: HttpStatus.CONFLICT,
+  },
+  INVALID_STATUS_TRANSITION: {
+    code: 'SUP-004',
+    message: 'Không thể chuyển sang trạng thái này từ trạng thái hiện tại',
+    status: HttpStatus.CONFLICT,
+  },
+  TICKET_ALREADY_CLAIMED: {
+    code: 'SUP-005',
+    message: 'Phiếu hỗ trợ đã được nhân viên khác nhận xử lý',
+    status: HttpStatus.CONFLICT,
+  },
+  TICKET_VERSION_CONFLICT: {
+    code: 'SUP-006',
+    message: 'Phiếu hỗ trợ vừa được cập nhật bởi người khác, vui lòng tải lại',
+    status: HttpStatus.CONFLICT,
+  },
+} as const satisfies Record<string, ErrorCode>;

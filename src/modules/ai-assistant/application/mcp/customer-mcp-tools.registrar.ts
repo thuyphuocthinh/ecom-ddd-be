@@ -1,6 +1,11 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
+import {
+  SUPPORT_TICKET_PORT,
+  type ISupportTicketPort,
+} from '../../../support/application/index.js';
+import { SupportTicketCategory } from '../../../support/domain/index.js';
 import type { CheckoutDraftView } from '../../domain/types/ai-assistant.types.js';
 import {
   CUSTOMER_COMMERCE_PORT,
@@ -25,6 +30,9 @@ export class CustomerMcpToolsRegistrar {
     @Inject(CUSTOMER_COMMERCE_PORT)
     private readonly commercePort: ICustomerCommercePort,
     private readonly guestTools: GuestMcpToolsRegistrar,
+    @Optional()
+    @Inject(SUPPORT_TICKET_PORT)
+    private readonly supportPort?: ISupportTicketPort,
   ) {}
 
   register(server: McpServer, userId: string): void {
@@ -32,6 +40,7 @@ export class CustomerMcpToolsRegistrar {
     this.registerCartTools(server, userId);
     this.registerVoucherAndAddressTools(server, userId);
     this.registerOrderAndCheckoutDraftTools(server, userId);
+    this.registerSupportTools(server, userId);
   }
 
   private registerCartTools(server: McpServer, userId: string): void {
@@ -374,5 +383,40 @@ export class CustomerMcpToolsRegistrar {
         requiresIdempotencyKey: true,
       },
     };
+  }
+
+  private registerSupportTools(server: McpServer, userId: string): void {
+    if (!this.supportPort) return;
+    const supportPort = this.supportPort;
+
+    server.registerTool(
+      'create_support_ticket',
+      {
+        description:
+          'Create a human customer-support escalation ticket when the customer asks to talk to a human agent, reports an order/refund/payment issue, or needs help outside automated AI capabilities.',
+        inputSchema: {
+          subject: z.string().trim().min(4).max(200),
+          description: z.string().trim().min(8).max(4000),
+          category: z.nativeEnum(SupportTicketCategory).optional(),
+          orderId: z.string().trim().max(64).optional(),
+          handoverSummary: z.string().trim().max(2500).optional(),
+        },
+        annotations: {
+          readOnlyHint: false,
+          destructiveHint: false,
+          idempotentHint: false,
+        },
+      },
+      async ({ subject, description, category, orderId, handoverSummary }) =>
+        runMcpTool(() =>
+          supportPort.createFromAi(userId, {
+            subject,
+            description,
+            category,
+            orderId,
+            handoverSummary,
+          }),
+        ),
+    );
   }
 }

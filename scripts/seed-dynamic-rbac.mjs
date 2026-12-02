@@ -50,6 +50,9 @@ const PERMISSIONS = [
 
   { code: 'knowledge:read', module: 'knowledge', name: 'Xem tri thức AI', description: 'Xem danh sách và các chunk tài liệu RAG' },
   { code: 'knowledge:write', module: 'knowledge', name: 'Quản lý tri thức AI', description: 'Upload PDF/MD, chỉnh sửa, xuất bản và xóa tài liệu RAG' },
+
+  { code: 'support:read', module: 'support', name: 'Xem phiếu hỗ trợ CSKH', description: 'Xem danh sách, chi tiết phiếu hỗ trợ và tóm tắt bàn giao AI' },
+  { code: 'support:write', module: 'support', name: 'Xử lý phiếu hỗ trợ CSKH', description: 'Nhận xử lý, phản hồi khách hàng và cập nhật trạng thái phiếu hỗ trợ' },
 ];
 
 const ALL_PERMISSION_CODES = PERMISSIONS.map((p) => p.code);
@@ -78,6 +81,7 @@ const ROLE_PERMISSIONS = {
     'dashboard:read',
     'users:read',
     'knowledge:read', 'knowledge:write',
+    'support:read', 'support:write',
   ],
   CATALOG_MANAGER: [
     'products:read', 'products:create', 'products:update', 'products:delete',
@@ -103,6 +107,8 @@ const ROLE_PERMISSIONS = {
     'orders:read',
     'users:read',
     'vouchers:read',
+    'support:read',
+    'support:write',
   ],
   CUSTOMER: [],
 };

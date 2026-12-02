@@ -15,7 +15,9 @@ import {
   OPS_UNIFIED_SYSTEM_INSTRUCTIONS,
 } from '../../domain/types/ai-assistant.types.js';
 import { AiAssistantDomainException } from '../../domain/exceptions/ai-assistant.exception.js';
+import { AiChatScope } from '../../domain/types/ai-chat-session.types.js';
 import { AgentProxyService } from './agent-proxy.service.js';
+import { AiChatSessionService } from './ai-chat-session.service.js';
 import { AiChatService } from './ai-chat.service.js';
 import { AiSessionOwnershipService } from './ai-session-ownership.service.js';
 import { DelegationTokenService } from './delegation-token.service.js';
@@ -40,6 +42,7 @@ describe('AiChatService', () => {
   };
   let customerCommercePort: { getCart: ReturnType<typeof vi.fn> };
   let configService: { get: ReturnType<typeof vi.fn> };
+  let chatSessionService: { recordTurn: ReturnType<typeof vi.fn> };
   let service: AiChatService;
   let res: Response;
 
@@ -73,6 +76,9 @@ describe('AiChatService', () => {
     configService = {
       get: vi.fn().mockReturnValue(undefined),
     };
+    chatSessionService = {
+      recordTurn: vi.fn().mockResolvedValue(undefined),
+    };
     service = new AiChatService(
       delegationTokenService as unknown as DelegationTokenService,
       agentProxy as unknown as AgentProxyService,
@@ -80,6 +86,7 @@ describe('AiChatService', () => {
       userPermissionPort as unknown as IMcpUserPermissionPort,
       customerCommercePort as unknown as ICustomerCommercePort,
       configService as unknown as ConfigService,
+      chatSessionService as unknown as AiChatSessionService,
     );
     res = {} as Response;
   });
@@ -152,6 +159,7 @@ describe('AiChatService', () => {
       expect(sessionOwnership.claimIfUnownedOrVerify).toHaveBeenCalledWith(
         'sess-c1',
         'user-123',
+        AiChatScope.CUSTOMER,
       );
       expect(delegationTokenService.mintToken).toHaveBeenCalledWith(
         'user-123',
@@ -190,6 +198,7 @@ describe('AiChatService', () => {
       expect(sessionOwnership.assertOwner).toHaveBeenCalledWith(
         'sess-1',
         'user-123',
+        AiChatScope.CUSTOMER,
       );
       expect(agentProxy.streamApprove).toHaveBeenCalledWith(
         approveDto,

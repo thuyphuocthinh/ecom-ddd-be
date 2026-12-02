@@ -4,6 +4,7 @@ import { DashboardModule } from '../dashboard/dashboard.module.js';
 import { InventoryModule } from '../inventory/inventory.module.js';
 import { OrdersModule } from '../orders/orders.module.js';
 import { ShippingModule } from '../shipping/shipping.module.js';
+import { SupportModule } from '../support/support.module.js';
 import { CustomerMcpToolsRegistrar } from './application/mcp/customer-mcp-tools.registrar.js';
 import { GuestMcpToolsRegistrar } from './application/mcp/guest-mcp-tools.registrar.js';
 import { McpServerFactoryService } from './application/mcp/mcp-server-factory.service.js';
@@ -15,16 +16,19 @@ import { MCP_USER_PERMISSION_PORT } from './application/ports/mcp-user-permissio
 import { OPS_TOOL_PORT } from './application/ports/ops-tool.port.js';
 import { AdminKnowledgeService } from './application/services/admin-knowledge.service.js';
 import { AgentProxyService } from './application/services/agent-proxy.service.js';
+import { AiChatSessionService } from './application/services/ai-chat-session.service.js';
 import { AiChatService } from './application/services/ai-chat.service.js';
 import { AiImageUploadService } from './application/services/ai-image-upload.service.js';
 import { AiSessionOwnershipService } from './application/services/ai-session-ownership.service.js';
 import { DelegationTokenService } from './application/services/delegation-token.service.js';
 import { KnowledgeFileParserService } from './application/services/knowledge-file-parser.service.js';
+import { AI_CHAT_SESSION_REPOSITORY } from './domain/types/ai-chat-session.types.js';
 import { CatalogMcpAdapter } from './infrastructure/adapters/catalog-mcp.adapter.js';
 import { CustomerCommerceMcpAdapter } from './infrastructure/adapters/customer-commerce-mcp.adapter.js';
 import { KnowledgeMcpAdapter } from './infrastructure/adapters/knowledge-mcp.adapter.js';
 import { McpUserPermissionAdapter } from './infrastructure/adapters/mcp-user-permission.adapter.js';
 import { OpsMcpAdapter } from './infrastructure/adapters/ops-mcp.adapter.js';
+import { PrismaAiChatSessionRepository } from './infrastructure/database/prisma-ai-chat-session.repository.js';
 import { AdminKnowledgeController } from './presentation/controllers/admin-knowledge.controller.js';
 import { AiChatController } from './presentation/controllers/ai-chat.controller.js';
 import { InternalMcpController } from './presentation/controllers/internal-mcp.controller.js';
@@ -37,6 +41,7 @@ import { InternalMcpGuard } from './presentation/guards/internal-mcp.guard.js';
     OrdersModule,
     InventoryModule,
     DashboardModule,
+    SupportModule,
   ],
   controllers: [
     AiChatController,
@@ -46,9 +51,15 @@ import { InternalMcpGuard } from './presentation/guards/internal-mcp.guard.js';
   providers: [
     DelegationTokenService,
     AgentProxyService,
+    AiChatSessionService,
     AiChatService,
     AiImageUploadService,
     AiSessionOwnershipService,
+    PrismaAiChatSessionRepository,
+    {
+      provide: AI_CHAT_SESSION_REPOSITORY,
+      useExisting: PrismaAiChatSessionRepository,
+    },
     KnowledgeFileParserService,
     AdminKnowledgeService,
     GuestMcpToolsRegistrar,

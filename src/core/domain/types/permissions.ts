@@ -46,6 +46,10 @@ export const Permission = {
   // Knowledge Base (AI RAG)
   KNOWLEDGE_READ: 'knowledge:read',
   KNOWLEDGE_WRITE: 'knowledge:write',
+
+  // Customer Support & Escalation Tickets
+  SUPPORT_READ: 'support:read',
+  SUPPORT_WRITE: 'support:write',
 } as const;
 
 export type Permission = (typeof Permission)[keyof typeof Permission];
@@ -86,6 +90,8 @@ export const ROLE_PERMISSIONS_MAP: Record<UserRole, readonly Permission[]> = {
     Permission.DASHBOARD_READ,
     Permission.KNOWLEDGE_READ,
     Permission.KNOWLEDGE_WRITE,
+    Permission.SUPPORT_READ,
+    Permission.SUPPORT_WRITE,
   ],
 
   // Catalog Manager: product & category lifecycle
@@ -124,12 +130,14 @@ export const ROLE_PERMISSIONS_MAP: Record<UserRole, readonly Permission[]> = {
     Permission.DASHBOARD_READ,
   ],
 
-  // Customer Support: read-only customer & order assistance
+  // Customer Support: read-only customer & order assistance + escalation tickets
   [UserRole.CUSTOMER_SUPPORT]: [
     Permission.ORDERS_READ,
     Permission.USERS_READ,
     Permission.VOUCHERS_READ,
     Permission.PRODUCTS_READ,
+    Permission.SUPPORT_READ,
+    Permission.SUPPORT_WRITE,
   ],
 };
 
