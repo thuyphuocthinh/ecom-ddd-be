@@ -4,6 +4,7 @@ import {
   type SupportSenderType,
   type SupportTicket,
   type SupportTicketCategory,
+  type SupportTicketMessage,
   type SupportTicketPriority,
   type SupportTicketStatus,
   type SupportTicketStatusCounts,
@@ -21,6 +22,8 @@ export interface SupportTicketMessageResponse {
   senderId: string | null;
   senderName: string;
   body: string;
+  attachments: string[];
+  isInternal: boolean;
   createdAt: Date;
 }
 
@@ -53,6 +56,19 @@ function toParticipant(p: SupportParticipant): SupportParticipantResponse {
 }
 
 export class SupportTicketViewMapper {
+  static toMessage(m: SupportTicketMessage): SupportTicketMessageResponse {
+    return {
+      id: m.id,
+      senderType: m.senderType,
+      senderId: m.senderId,
+      senderName: m.senderName,
+      body: m.body,
+      attachments: [...m.attachments],
+      isInternal: m.isInternal,
+      createdAt: m.createdAt,
+    };
+  }
+
   static toSummary(ticket: SupportTicket): SupportTicketSummaryResponse {
     return {
       id: ticket.id,
@@ -78,14 +94,7 @@ export class SupportTicketViewMapper {
   static toDetail(ticket: SupportTicket): SupportTicketDetailResponse {
     return {
       ...SupportTicketViewMapper.toSummary(ticket),
-      messages: ticket.messages.map((m) => ({
-        id: m.id,
-        senderType: m.senderType,
-        senderId: m.senderId,
-        senderName: m.senderName,
-        body: m.body,
-        createdAt: m.createdAt,
-      })),
+      messages: ticket.messages.map(SupportTicketViewMapper.toMessage),
     };
   }
 

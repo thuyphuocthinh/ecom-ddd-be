@@ -48,13 +48,27 @@ export class AiChatSessionService {
 
   listCustomerSessions(
     userId: string,
-    query: { page?: number; limit?: number },
+    query: { q?: string; page?: number; limit?: number },
   ): Promise<NumberedPage<AiChatSessionSummary>> {
     return this.sessionRepo.listByUser({
       userId,
       scope: AiChatScope.CUSTOMER,
+      q: query.q,
       page: query.page,
       limit: query.limit,
+    });
+  }
+
+  renameCustomerSession(
+    userId: string,
+    sessionId: string,
+    title: string,
+  ): Promise<AiChatSessionSummary> {
+    return this.renameScopedSession({
+      sessionId,
+      userId,
+      scope: AiChatScope.CUSTOMER,
+      title,
     });
   }
 
@@ -68,15 +82,35 @@ export class AiChatSessionService {
 
   async listOpsSessions(
     userId: string,
-    query: { domain?: AdminSessionDomain; page?: number; limit?: number },
+    query: {
+      domain?: AdminSessionDomain;
+      q?: string;
+      page?: number;
+      limit?: number;
+    },
   ): Promise<NumberedPage<AiChatSessionSummary>> {
     await this.assertHasOpsScope(userId);
     return this.sessionRepo.listByUser({
       userId,
       scope: AiChatScope.ADMIN,
       domain: query.domain,
+      q: query.q,
       page: query.page,
       limit: query.limit,
+    });
+  }
+
+  async renameOpsSession(
+    userId: string,
+    sessionId: string,
+    title: string,
+  ): Promise<AiChatSessionSummary> {
+    await this.assertHasOpsScope(userId);
+    return this.renameScopedSession({
+      sessionId,
+      userId,
+      scope: AiChatScope.ADMIN,
+      title,
     });
   }
 
@@ -87,6 +121,25 @@ export class AiChatSessionService {
       userId,
       scope: AiChatScope.ADMIN,
     });
+  }
+
+  private async renameScopedSession(criteria: {
+    sessionId: string;
+    userId: string;
+    scope: AiChatScope;
+    title: string;
+  }): Promise<AiChatSessionSummary> {
+    const cleanTitle = criteria.title.replace(/\s+/g, ' ').trim();
+    const renamed = await this.sessionRepo.renameByUser({
+      ...criteria,
+      title: cleanTitle,
+    });
+    if (!renamed) {
+      throw new AiAssistantDomainException(
+        AiAssistantErrorCodes.SESSION_NOT_FOUND,
+      );
+    }
+    return renamed;
   }
 
   private async archiveScopedSession(criteria: {

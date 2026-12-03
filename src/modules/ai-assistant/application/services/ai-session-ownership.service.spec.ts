@@ -31,7 +31,7 @@ describe('AiSessionOwnershipService', () => {
         service.assertOwner('sess-1', 'user-1'),
       ).resolves.toBeUndefined();
       expect(redis.get).toHaveBeenCalledWith(
-        CACHE.AI.KEYS.SESSION_OWNER('sess-1'),
+        CACHE.AI.KEYS.SESSION_OWNER('GUEST', 'sess-1'),
       );
     });
 
@@ -64,7 +64,7 @@ describe('AiSessionOwnershipService', () => {
       await service.claimIfUnownedOrVerify('sess-new', 'user-1');
 
       expect(redis.setNx).toHaveBeenCalledWith(
-        CACHE.AI.KEYS.SESSION_OWNER('sess-new'),
+        CACHE.AI.KEYS.SESSION_OWNER('GUEST', 'sess-new'),
         'user-1',
         EXPECTED_TTL_SECONDS,
       );
@@ -78,7 +78,7 @@ describe('AiSessionOwnershipService', () => {
       await service.claimIfUnownedOrVerify('sess-1', 'user-1');
 
       expect(redis.get).toHaveBeenCalledWith(
-        CACHE.AI.KEYS.SESSION_OWNER('sess-1'),
+        CACHE.AI.KEYS.SESSION_OWNER('GUEST', 'sess-1'),
       );
     });
 
@@ -99,7 +99,7 @@ describe('AiSessionOwnershipService', () => {
       await service.bindSessionOwner('sess-abc', 'user-9');
 
       expect(redis.setNx).toHaveBeenCalledWith(
-        CACHE.AI.KEYS.SESSION_OWNER('sess-abc'),
+        CACHE.AI.KEYS.SESSION_OWNER('GUEST', 'sess-abc'),
         'user-9',
         EXPECTED_TTL_SECONDS,
       );
@@ -148,7 +148,7 @@ describe('AiSessionOwnershipService', () => {
       ).resolves.toBeUndefined();
 
       expect(redis.setNx).toHaveBeenCalledWith(
-        CACHE.AI.KEYS.SESSION_OWNER('sess-old'),
+        CACHE.AI.KEYS.SESSION_OWNER(AiChatScope.CUSTOMER, 'sess-old'),
         'user-1',
         EXPECTED_TTL_SECONDS,
       );
@@ -192,7 +192,7 @@ describe('AiSessionOwnershipService', () => {
       });
       // Cache re-warmed with victim-1, never attacker-2
       expect(redis.setNx).toHaveBeenCalledWith(
-        CACHE.AI.KEYS.SESSION_OWNER('sess-victim'),
+        CACHE.AI.KEYS.SESSION_OWNER(AiChatScope.CUSTOMER, 'sess-victim'),
         'victim-1',
         EXPECTED_TTL_SECONDS,
       );

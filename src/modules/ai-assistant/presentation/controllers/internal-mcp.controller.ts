@@ -26,7 +26,10 @@ export class InternalMcpController {
       auth.userId,
       req,
       res,
-      { canWriteOrders: auth.canWriteOrders },
+      {
+        canWriteOrders: auth.canWriteOrders,
+        canReadSupport: auth.canReadSupport,
+      },
     );
   }
 }

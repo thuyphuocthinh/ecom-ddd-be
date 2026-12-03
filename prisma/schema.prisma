@@ -824,17 +824,20 @@ model SupportTicket {
 }
 
 model SupportTicketMessage {
-  id         String            @id
-  ticketId   String
-  senderType SupportSenderType
-  senderId   String?
-  senderName String            @db.VarChar(120)
-  body       String            @db.Text
-  createdAt  DateTime          @default(now())
+  id          String            @id
+  ticketId    String
+  senderType  SupportSenderType
+  senderId    String?
+  senderName  String            @db.VarChar(120)
+  body        String            @db.Text
+  attachments String[]          @default([])
+  isInternal  Boolean           @default(false)
+  createdAt   DateTime          @default(now())
 
   ticket SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
 
   @@index([ticketId, createdAt(sort: Asc)])
+  @@index([ticketId, isInternal, createdAt(sort: Asc)])
 }
 
 enum AiChatScope {

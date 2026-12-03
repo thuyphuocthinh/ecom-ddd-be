@@ -5,7 +5,10 @@ import {
   SUPPORT_TICKET_PORT,
   type ISupportTicketPort,
 } from '../../../support/application/index.js';
-import { SupportTicketCategory } from '../../../support/domain/index.js';
+import {
+  SupportTicketCategory,
+  SupportTicketStatus,
+} from '../../../support/domain/index.js';
 import type { CheckoutDraftView } from '../../domain/types/ai-assistant.types.js';
 import {
   CUSTOMER_COMMERCE_PORT,
@@ -399,6 +402,7 @@ export class CustomerMcpToolsRegistrar {
           description: z.string().trim().min(8).max(4000),
           category: z.nativeEnum(SupportTicketCategory).optional(),
           orderId: z.string().trim().max(64).optional(),
+          aiSessionId: z.string().uuid().optional(),
           handoverSummary: z.string().trim().max(2500).optional(),
         },
         annotations: {
@@ -407,16 +411,98 @@ export class CustomerMcpToolsRegistrar {
           idempotentHint: false,
         },
       },
-      async ({ subject, description, category, orderId, handoverSummary }) =>
+      async ({
+        subject,
+        description,
+        category,
+        orderId,
+        aiSessionId,
+        handoverSummary,
+      }) =>
         runMcpTool(() =>
           supportPort.createFromAi(userId, {
             subject,
             description,
             category,
             orderId,
+            aiSessionId,
             handoverSummary,
           }),
         ),
+    );
+
+    server.registerTool(
+      'list_my_support_tickets',
+      {
+        description:
+          'List customer-support tickets created by the signed-in customer.',
+        inputSchema: {
+          status: z.nativeEnum(SupportTicketStatus).optional(),
+          page: z.number().int().min(1).max(50).optional(),
+          limit: z.number().int().min(1).max(20).optional(),
+        },
+        annotations: MCP_READ_ONLY_ANNOTATIONS,
+      },
+      async ({ status, page, limit }) =>
+        runMcpTool(async () => {
+          const result = await supportPort.listCustomerTickets({
+            userId,
+            status,
+            page: page ?? 1,
+            limit: limit ?? 10,
+          });
+          return {
+            items: result.data.map((t) => ({
+              ticketId: t.id,
+              ticketCode: t.ticketCode,
+              subject: t.subject,
+              category: t.category,
+              priority: t.priority,
+              status: t.status,
+              orderId: t.orderId,
+              messageCount: t.messageCount,
+              updatedAt: t.updatedAt.toISOString(),
+            })),
+            meta: result.meta,
+          };
+        }),
+    );
+
+    server.registerTool(
+      'get_my_support_ticket',
+      {
+        description:
+          'Get details and public conversation history of a specific support ticket belonging to the signed-in customer.',
+        inputSchema: {
+          ticketId: z.string().trim().min(1),
+        },
+        annotations: MCP_READ_ONLY_ANNOTATIONS,
+      },
+      async ({ ticketId }) =>
+        runMcpTool(async () => {
+          const ticket = await supportPort.getCustomerTicketDetail(
+            userId,
+            ticketId,
+          );
+          return {
+            ticketId: ticket.id,
+            ticketCode: ticket.ticketCode,
+            subject: ticket.subject,
+            category: ticket.category,
+            priority: ticket.priority,
+            status: ticket.status,
+            orderId: ticket.orderId,
+            updatedAt: ticket.updatedAt.toISOString(),
+            messages: ticket.messages.map((m) => ({
+              id: m.id,
+              senderType: m.senderType,
+              senderName: m.senderName,
+              body: m.body,
+              attachments: [...m.attachments],
+              createdAt: m.createdAt.toISOString(),
+            })),
+          };
+        }),
     );
   }
 }

@@ -32,6 +32,9 @@ import {
   type SupportTicketStatusCounts,
 } from '../../domain/index.js';
 import {
+  getSupportTicketDetailSelect,
+  SUPPORT_TICKET_CUSTOMER_DETAIL_SELECT,
+  SUPPORT_TICKET_CUSTOMER_SUMMARY_SELECT,
   SUPPORT_TICKET_DETAIL_SELECT,
   SUPPORT_TICKET_SUMMARY_SELECT,
   SupportTicketMapper,
@@ -68,6 +71,8 @@ export class PrismaSupportTicketRepository implements ISupportTicketRepository {
                   senderId: initialMsg.senderId,
                   senderName: initialMsg.senderName,
                   body: initialMsg.body,
+                  attachments: [...initialMsg.attachments],
+                  isInternal: initialMsg.isInternal,
                 },
               },
             }
@@ -78,10 +83,14 @@ export class PrismaSupportTicketRepository implements ISupportTicketRepository {
     return SupportTicketMapper.toDomainDetail(row);
   }
 
-  async findById(ticketId: string): Promise<SupportTicket | null> {
+  async findById(
+    ticketId: string,
+    options?: { includeInternal?: boolean },
+  ): Promise<SupportTicket | null> {
+    const includeInternal = options?.includeInternal ?? true;
     const row = await this.prisma.supportTicket.findUnique({
       where: { id: ticketId },
-      select: SUPPORT_TICKET_DETAIL_SELECT,
+      select: getSupportTicketDetailSelect(includeInternal),
     });
     return row ? SupportTicketMapper.toDomainDetail(row) : null;
   }
@@ -103,7 +112,7 @@ export class PrismaSupportTicketRepository implements ISupportTicketRepository {
     const [rows, total] = await Promise.all([
       this.prisma.supportTicket.findMany({
         where,
-        select: SUPPORT_TICKET_SUMMARY_SELECT,
+        select: SUPPORT_TICKET_CUSTOMER_SUMMARY_SELECT,
         orderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }],
         skip,
         take: limit,
@@ -252,27 +261,38 @@ export class PrismaSupportTicketRepository implements ISupportTicketRepository {
     staffId: string;
     expectedVersion: number;
     nextStatus: SupportTicketStatus;
+    isInternal?: boolean;
     message: SupportTicketMessage;
   }): Promise<StaffReplyResult> {
+    const isInternal = Boolean(params.isInternal || params.message.isInternal);
     const resolves = isResolvedOrClosedStatus(params.nextStatus);
 
     return this.prisma.$transaction(async (tx) => {
-      const changed = await tx.$queryRaw<{ id: string }[]>`
-        UPDATE "SupportTicket"
-        SET "status" = ${params.nextStatus}::"SupportTicketStatus",
-            "assignedToId" = COALESCE("assignedToId", ${params.staffId}),
-            "lastRepliedAt" = ${DATABASE_NOW},
-            "resolvedAt" = CASE
-              WHEN ${resolves}::boolean THEN COALESCE("resolvedAt", ${DATABASE_NOW})
-              ELSE NULL
-            END,
-            "version" = "version" + 1,
-            "updatedAt" = ${DATABASE_NOW}
-        WHERE "id" = ${params.ticketId}
-          AND ("assignedToId" IS NULL OR "assignedToId" = ${params.staffId})
-          AND "status" <> ${SupportTicketStatus.CLOSED}::"SupportTicketStatus"
-          AND "version" = ${params.expectedVersion}
-        RETURNING "id"`;
+      const changed = isInternal
+        ? await tx.$queryRaw<{ id: string }[]>`
+            UPDATE "SupportTicket"
+            SET "version" = "version" + 1,
+                "updatedAt" = ${DATABASE_NOW}
+            WHERE "id" = ${params.ticketId}
+              AND "status" <> ${SupportTicketStatus.CLOSED}::"SupportTicketStatus"
+              AND "version" = ${params.expectedVersion}
+            RETURNING "id"`
+        : await tx.$queryRaw<{ id: string }[]>`
+            UPDATE "SupportTicket"
+            SET "status" = ${params.nextStatus}::"SupportTicketStatus",
+                "assignedToId" = COALESCE("assignedToId", ${params.staffId}),
+                "lastRepliedAt" = ${DATABASE_NOW},
+                "resolvedAt" = CASE
+                  WHEN ${resolves}::boolean THEN COALESCE("resolvedAt", ${DATABASE_NOW})
+                  ELSE NULL
+                END,
+                "version" = "version" + 1,
+                "updatedAt" = ${DATABASE_NOW}
+            WHERE "id" = ${params.ticketId}
+              AND ("assignedToId" IS NULL OR "assignedToId" = ${params.staffId})
+              AND "status" <> ${SupportTicketStatus.CLOSED}::"SupportTicketStatus"
+              AND "version" = ${params.expectedVersion}
+            RETURNING "id"`;
 
       if (changed.length === 0) {
         const current = await tx.supportTicket.findUnique({
@@ -285,6 +305,7 @@ export class PrismaSupportTicketRepository implements ISupportTicketRepository {
           return { outcome: StaffReplyOutcome.CLOSED, ticket };
         }
         if (
+          !isInternal &&
           ticket.assignedToId !== null &&
           ticket.assignedToId !== params.staffId
         ) {
@@ -305,6 +326,8 @@ export class PrismaSupportTicketRepository implements ISupportTicketRepository {
           senderId: params.message.senderId,
           senderName: params.message.senderName,
           body: params.message.body,
+          attachments: [...params.message.attachments],
+          isInternal,
         },
       });
 
@@ -365,12 +388,14 @@ export class PrismaSupportTicketRepository implements ISupportTicketRepository {
           senderId: params.message.senderId,
           senderName: params.message.senderName,
           body: params.message.body,
+          attachments: [...params.message.attachments],
+          isInternal: false,
         },
       });
 
       const updated = await tx.supportTicket.findUniqueOrThrow({
         where: { id: params.ticketId },
-        select: SUPPORT_TICKET_DETAIL_SELECT,
+        select: SUPPORT_TICKET_CUSTOMER_DETAIL_SELECT,
       });
       return {
         outcome: CustomerReplyOutcome.REPLIED,

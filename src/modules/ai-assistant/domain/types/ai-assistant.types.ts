@@ -94,11 +94,16 @@ export const CUSTOMER_DELEGATION_SCOPES = [
 ] as const;
 
 export const OPS_ORDERS_WRITE_SCOPE = 'ops:orders:write' as const;
+export const OPS_SUPPORT_READ_SCOPE = 'ops:support:read' as const;
 
 export const OPS_OPTIONAL_WRITE_PERMISSIONS = [
   {
     scope: OPS_ORDERS_WRITE_SCOPE,
     permissions: [Permission.ORDERS_CANCEL] as readonly Permission[],
+  },
+  {
+    scope: OPS_SUPPORT_READ_SCOPE,
+    permissions: [Permission.SUPPORT_READ] as readonly Permission[],
   },
 ] as const;
 

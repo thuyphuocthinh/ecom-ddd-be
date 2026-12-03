@@ -17,6 +17,7 @@ import {
   OPS_DOMAIN_REQUIRED_PERMISSIONS,
   OPS_DOMAIN_TO_MCP_PROVIDERS,
   OPS_ORDERS_WRITE_SCOPE,
+  OPS_SUPPORT_READ_SCOPE,
   OPS_SYSTEM_INSTRUCTIONS,
   OPS_UNIFIED_SYSTEM_INSTRUCTIONS,
   resolveOpsProvidersForScopes,
@@ -226,6 +227,14 @@ export class AiChatService {
     ) {
       scopes.push(OPS_ORDERS_WRITE_SCOPE);
     }
+    if (
+      (domain === 'ops-orders' || domain === 'ops-analytics') &&
+      (await this.userPermissionPort.hasAllPermissions(userId, [
+        Permission.SUPPORT_READ,
+      ]))
+    ) {
+      scopes.push(OPS_SUPPORT_READ_SCOPE);
+    }
     const token = await this.delegationTokenService.mintToken(userId, scopes);
     const opsComplexModel = this.getOpsComplexModel();
     await this.agentProxy.streamChat(
@@ -356,7 +365,11 @@ export class AiChatService {
     params: Omit<RecordAiChatTurnInput, 'sessionId'>,
   ): (sessionId: string) => Promise<void> {
     return async (sessionId) => {
-      await this.sessionOwnership.bindSessionOwner(sessionId, params.userId);
+      await this.sessionOwnership.bindSessionOwner(
+        sessionId,
+        params.userId,
+        params.scope,
+      );
       await this.chatSessionService?.recordTurn({ ...params, sessionId });
     };
   }

@@ -11,6 +11,7 @@ import { OpsMcpToolsRegistrar } from './ops-mcp-tools.registrar.js';
 
 export interface McpRequestCapabilities {
   canWriteOrders?: boolean;
+  canReadSupport?: boolean;
 }
 
 @Injectable()
@@ -69,13 +70,17 @@ export class McpServerFactoryService {
         this.opsTools.registerOrders(
           server,
           Boolean(capabilities?.canWriteOrders),
+          Boolean(capabilities?.canReadSupport),
         );
         return server;
       case 'ops-inventory':
         this.opsTools.registerInventory(server);
         return server;
       case 'ops-analytics':
-        this.opsTools.registerAnalytics(server);
+        this.opsTools.registerAnalytics(
+          server,
+          Boolean(capabilities?.canReadSupport),
+        );
         return server;
       default:
         throw new AiAssistantDomainException(

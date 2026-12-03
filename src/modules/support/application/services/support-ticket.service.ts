@@ -1,7 +1,11 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import {
+  Permission,
   snowflake,
   SupportErrorCodes,
+  WEBSOCKET_DISPATCHER,
+  WsRoom,
+  type IWebSocketDispatcher,
   type NumberedPage,
 } from '@/core/index.js';
 import {
@@ -24,6 +28,8 @@ import {
   type ListCustomerTicketsCriteria,
   type SupportTicketStatusCounts,
 } from '../../domain/index.js';
+import { SupportTicketViewMapper } from '../../presentation/mappers/support-ticket-view.mapper.js';
+import { SupportWsEvent } from '../../presentation/realtime/support-ws.events.js';
 import type {
   CreateAiEscalationInput,
   CreatedSupportTicketCardView,
@@ -44,6 +50,7 @@ export interface CreateCustomerTicketInput {
   aiSessionId?: string;
   handoverSummary?: string;
   transcript?: readonly AiTranscriptSnippet[];
+  attachments?: readonly string[];
 }
 
 export interface UpdateTicketAsAdminInput {
@@ -61,6 +68,9 @@ export class SupportTicketService implements ISupportTicketPort {
     @Inject(SUPPORT_USER_CONTACT_PORT)
     private readonly contacts: ISupportUserContactPort,
     private readonly emailNotifier: SupportEmailNotifierService,
+    @Optional()
+    @Inject(WEBSOCKET_DISPATCHER)
+    private readonly wsDispatcher?: IWebSocketDispatcher,
   ) {}
 
   async createCustomerTicket(
@@ -77,6 +87,8 @@ export class SupportTicketService implements ISupportTicketPort {
       senderId: userId,
       senderName,
       body: input.description,
+      attachments: input.attachments,
+      isInternal: false,
     });
 
     const ticket = SupportTicket.create({
@@ -100,7 +112,31 @@ export class SupportTicketService implements ISupportTicketPort {
       initialMessage,
     });
 
-    return this.tickets.create(ticket);
+    const created = await this.tickets.create(ticket);
+
+    this.wsDispatcher?.emitToPermission(
+      Permission.SUPPORT_READ,
+      SupportWsEvent.TICKET_CREATED,
+      { ticketId: created.id, ticketCode: created.ticketCode },
+    );
+    this.wsDispatcher?.emitToPermission(
+      Permission.SUPPORT_READ,
+      SupportWsEvent.COUNTS_CHANGED,
+      { reason: 'CREATED' },
+    );
+
+    const customerEmail = created.customer.email;
+    if (customerEmail) {
+      void this.emailNotifier.notifyTicketCreated({
+        toEmail: customerEmail,
+        customerName: created.customer.displayName || customerEmail,
+        ticketId: created.id,
+        ticketCode: created.ticketCode,
+        subject: created.subject,
+      });
+    }
+
+    return created;
   }
 
   async createFromAi(
@@ -128,7 +164,9 @@ export class SupportTicketService implements ISupportTicketPort {
     userId: string,
     ticketId: string,
   ): Promise<SupportTicket> {
-    const ticket = await this.tickets.findById(ticketId);
+    const ticket = await this.tickets.findById(ticketId, {
+      includeInternal: false,
+    });
     if (!ticket) {
       throw new SupportDomainException(SupportErrorCodes.TICKET_NOT_FOUND);
     }
@@ -140,6 +178,7 @@ export class SupportTicketService implements ISupportTicketPort {
     userId: string,
     ticketId: string,
     body: string,
+    attachments?: readonly string[],
   ): Promise<SupportTicket> {
     const existing = await this.getCustomerTicketDetail(userId, ticketId);
     const nextStatus = existing.resolveNextStatusOnCustomerReply();
@@ -157,6 +196,8 @@ export class SupportTicketService implements ISupportTicketPort {
       senderId: userId,
       senderName,
       body,
+      attachments,
+      isInternal: false,
     });
 
     const result = await this.tickets.appendCustomerReplyAtomic({
@@ -168,8 +209,27 @@ export class SupportTicketService implements ISupportTicketPort {
     });
 
     switch (result.outcome) {
-      case CustomerReplyOutcome.REPLIED:
+      case CustomerReplyOutcome.REPLIED: {
+        this.wsDispatcher?.emitToRooms(
+          [
+            WsRoom.user(result.ticket.userId),
+            WsRoom.permission(Permission.SUPPORT_READ),
+          ],
+          SupportWsEvent.MESSAGE_NEW,
+          {
+            ticketId: result.ticket.id,
+            version: result.ticket.version,
+            status: result.ticket.status,
+            message: SupportTicketViewMapper.toMessage(message),
+          },
+        );
+        this.wsDispatcher?.emitToPermission(
+          Permission.SUPPORT_READ,
+          SupportWsEvent.COUNTS_CHANGED,
+          { reason: 'REPLIED' },
+        );
         return result.ticket;
+      }
       case CustomerReplyOutcome.NOT_FOUND:
         throw new SupportDomainException(SupportErrorCodes.TICKET_NOT_FOUND);
       case CustomerReplyOutcome.CLOSED:
@@ -192,7 +252,9 @@ export class SupportTicketService implements ISupportTicketPort {
   }
 
   async getAdminTicketDetail(ticketId: string): Promise<SupportTicket> {
-    const ticket = await this.tickets.findById(ticketId);
+    const ticket = await this.tickets.findById(ticketId, {
+      includeInternal: true,
+    });
     if (!ticket) {
       throw new SupportDomainException(SupportErrorCodes.TICKET_NOT_FOUND);
     }
@@ -207,6 +269,7 @@ export class SupportTicketService implements ISupportTicketPort {
 
     switch (result.outcome) {
       case ClaimTicketOutcome.CLAIMED:
+        this.emitTicketUpdated(result.ticket);
         return result.ticket;
       case ClaimTicketOutcome.NOT_FOUND:
         throw new SupportDomainException(SupportErrorCodes.TICKET_NOT_FOUND);
@@ -231,13 +294,18 @@ export class SupportTicketService implements ISupportTicketPort {
     input: {
       body: string;
       nextStatus?: SupportTicketStatus;
+      isInternal?: boolean;
+      attachments?: readonly string[];
       expectedVersion?: number;
     },
   ): Promise<SupportTicket> {
     const existing = await this.getAdminTicketDetail(ticketId);
-    const nextStatus = input.nextStatus ?? SupportTicketStatus.WAITING_CUSTOMER;
+    const isInternal = Boolean(input.isInternal);
+    const nextStatus = isInternal
+      ? existing.status
+      : (input.nextStatus ?? SupportTicketStatus.WAITING_CUSTOMER);
 
-    existing.assertCanStaffReply(staffId, nextStatus);
+    existing.assertCanStaffReply(staffId, nextStatus, { isInternal });
 
     const staffContact = await this.contacts.getContact(staffId);
     const staffName =
@@ -249,6 +317,8 @@ export class SupportTicketService implements ISupportTicketPort {
       senderId: staffId,
       senderName: staffName,
       body: input.body,
+      attachments: input.attachments,
+      isInternal,
     });
 
     const result = await this.tickets.appendStaffReplyAtomic({
@@ -256,6 +326,7 @@ export class SupportTicketService implements ISupportTicketPort {
       staffId,
       expectedVersion: input.expectedVersion ?? existing.version,
       nextStatus,
+      isInternal,
       message,
     });
 
@@ -279,11 +350,43 @@ export class SupportTicketService implements ISupportTicketPort {
           SupportErrorCodes.TICKET_VERSION_CONFLICT,
         );
       case StaffReplyOutcome.REPLIED: {
+        const messagePayload = {
+          ticketId: result.ticket.id,
+          version: result.ticket.version,
+          status: result.ticket.status,
+          message: SupportTicketViewMapper.toMessage(message),
+        };
+
+        if (isInternal) {
+          // Ghi chú nội bộ: CHỈ đẩy tới nhân viên có quyền support:read, KHÔNG gửi khách, KHÔNG gửi email
+          this.wsDispatcher?.emitToPermission(
+            Permission.SUPPORT_READ,
+            SupportWsEvent.MESSAGE_NEW,
+            messagePayload,
+          );
+          return result.ticket;
+        }
+
+        this.wsDispatcher?.emitToRooms(
+          [
+            WsRoom.user(result.ticket.userId),
+            WsRoom.permission(Permission.SUPPORT_READ),
+          ],
+          SupportWsEvent.MESSAGE_NEW,
+          messagePayload,
+        );
+        this.wsDispatcher?.emitToPermission(
+          Permission.SUPPORT_READ,
+          SupportWsEvent.COUNTS_CHANGED,
+          { reason: 'REPLIED' },
+        );
+
         const customerEmail = result.ticket.customer.email;
         if (customerEmail) {
           void this.emailNotifier.notifyStaffReply({
             toEmail: customerEmail,
             customerName: result.ticket.customer.displayName || customerEmail,
+            ticketId: result.ticket.id,
             ticketCode: result.ticket.ticketCode,
             subject: result.ticket.subject,
             staffName,
@@ -317,6 +420,27 @@ export class SupportTicketService implements ISupportTicketPort {
         SupportErrorCodes.TICKET_VERSION_CONFLICT,
       );
     }
+
+    this.emitTicketUpdated(updated);
     return updated;
+  }
+
+  private emitTicketUpdated(ticket: SupportTicket): void {
+    this.wsDispatcher?.emitToRooms(
+      [WsRoom.user(ticket.userId), WsRoom.permission(Permission.SUPPORT_READ)],
+      SupportWsEvent.TICKET_UPDATED,
+      {
+        ticketId: ticket.id,
+        version: ticket.version,
+        status: ticket.status,
+        priority: ticket.priority,
+        assignedToId: ticket.assignedToId,
+      },
+    );
+    this.wsDispatcher?.emitToPermission(
+      Permission.SUPPORT_READ,
+      SupportWsEvent.COUNTS_CHANGED,
+      { reason: 'UPDATED' },
+    );
   }
 }

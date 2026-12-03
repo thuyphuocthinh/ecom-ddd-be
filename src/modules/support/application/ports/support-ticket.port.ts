@@ -1,7 +1,12 @@
+import type { NumberedPage } from '@/core/index.js';
 import type {
+  ListAdminTicketsCriteria,
+  ListCustomerTicketsCriteria,
+  SupportTicket,
   SupportTicketCategory,
   SupportTicketPriority,
   SupportTicketStatus,
+  SupportTicketStatusCounts,
 } from '../../domain/index.js';
 
 export const SUPPORT_TICKET_PORT = Symbol('SUPPORT_TICKET_PORT');
@@ -30,4 +35,19 @@ export interface ISupportTicketPort {
     userId: string,
     input: CreateAiEscalationInput,
   ): Promise<CreatedSupportTicketCardView>;
+
+  listCustomerTickets(
+    criteria: ListCustomerTicketsCriteria,
+  ): Promise<NumberedPage<SupportTicket>>;
+
+  getCustomerTicketDetail(
+    userId: string,
+    ticketId: string,
+  ): Promise<SupportTicket>;
+
+  getAdminTicketCounts(): Promise<SupportTicketStatusCounts>;
+
+  listAdminTickets(
+    criteria: ListAdminTicketsCriteria,
+  ): Promise<NumberedPage<SupportTicket>>;
 }

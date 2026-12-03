@@ -60,7 +60,10 @@ export type CustomerReplyResult =
 
 export interface ISupportTicketRepository {
   create(ticket: SupportTicket): Promise<SupportTicket>;
-  findById(ticketId: string): Promise<SupportTicket | null>;
+  findById(
+    ticketId: string,
+    options?: { includeInternal?: boolean },
+  ): Promise<SupportTicket | null>;
   listByUser(
     criteria: ListCustomerTicketsCriteria,
   ): Promise<NumberedPage<SupportTicket>>;
@@ -76,6 +79,7 @@ export interface ISupportTicketRepository {
     staffId: string;
     expectedVersion: number;
     nextStatus: SupportTicketStatus;
+    isInternal?: boolean;
     message: SupportTicketMessage;
   }): Promise<StaffReplyResult>;
 

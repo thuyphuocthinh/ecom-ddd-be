@@ -16,6 +16,7 @@ import { AiAssistantDomainException } from '../../domain/exceptions/ai-assistant
 import {
   OPS_DOMAIN_REQUIRED_PERMISSIONS,
   OPS_ORDERS_WRITE_SCOPE,
+  OPS_SUPPORT_READ_SCOPE,
   type McpDomain,
 } from '../../domain/types/ai-assistant.types.js';
 
@@ -23,6 +24,7 @@ export interface McpAuthContext {
   domain: McpDomain;
   userId?: string;
   canWriteOrders?: boolean;
+  canReadSupport?: boolean;
 }
 
 export interface McpAuthenticatedRequest extends Request {
@@ -92,26 +94,37 @@ export class InternalMcpGuard implements CanActivate {
       );
     }
 
+    const tokenScopes = new Set(
+      (claims.scope ?? '')
+        .split(/\s+/)
+        .map((s) => s.trim())
+        .filter(Boolean),
+    );
+
     let canWriteOrders = false;
-    if (domain === 'ops-orders') {
-      const tokenScopes = new Set(
-        (claims.scope ?? '')
-          .split(/\s+/)
-          .map((s) => s.trim())
-          .filter(Boolean),
+    if (domain === 'ops-orders' && tokenScopes.has(OPS_ORDERS_WRITE_SCOPE)) {
+      canWriteOrders = await this.userPermissionPort.hasAllPermissions(
+        claims.sub,
+        [Permission.ORDERS_CANCEL],
       );
-      if (tokenScopes.has(OPS_ORDERS_WRITE_SCOPE)) {
-        canWriteOrders = await this.userPermissionPort.hasAllPermissions(
-          claims.sub,
-          [Permission.ORDERS_CANCEL],
-        );
-      }
+    }
+
+    let canReadSupport = false;
+    if (
+      (domain === 'ops-orders' || domain === 'ops-analytics') &&
+      tokenScopes.has(OPS_SUPPORT_READ_SCOPE)
+    ) {
+      canReadSupport = await this.userPermissionPort.hasAllPermissions(
+        claims.sub,
+        [Permission.SUPPORT_READ],
+      );
     }
 
     request.mcpAuth = {
       domain,
       userId: claims.sub,
       ...(canWriteOrders ? { canWriteOrders: true } : {}),
+      ...(canReadSupport ? { canReadSupport: true } : {}),
     };
     return true;
   }

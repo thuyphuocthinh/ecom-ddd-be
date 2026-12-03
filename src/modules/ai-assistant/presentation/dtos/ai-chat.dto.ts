@@ -139,6 +139,12 @@ export class AiStopRequestDto {
 }
 
 export class AiListSessionsQueryDto {
+  @ApiPropertyOptional({ description: 'Từ khóa tìm theo tiêu đề / preview' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  q?: string;
+
   @ApiPropertyOptional({ minimum: 1 })
   @IsOptional()
   @Type(() => Number)
@@ -160,6 +166,14 @@ export class AiAdminListSessionsQueryDto extends AiListSessionsQueryDto {
   @IsOptional()
   @IsIn(ADMIN_SESSION_DOMAINS)
   domain?: AdminSessionDomain;
+}
+
+export class AiRenameSessionDto {
+  @ApiProperty({ description: 'Tiêu đề mới của phiên hội thoại' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(120)
+  title!: string;
 }
 
 export class AiSessionIdParamDto {

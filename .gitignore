@@ -49,7 +49,7 @@ lerna-debug.log*
 /generated/prisma
 test/load/*.json
 test/logs/
-storage/
+/storage/
 
 temp/
 

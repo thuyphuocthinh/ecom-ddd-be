@@ -15,6 +15,7 @@ export * from './domain/types/permissions.js';
 export * from './http/types/problem-details.js';
 export * from './http/validation/validation-exception.factory.js';
 export * from './http/validation/defensive-pagination.util.js';
+export * from './http/filters/problem-details.mapper.js';
 export * from './http/filters/all-exceptions.filter.js';
 export * from './http/interceptors/logging.interceptor.js';
 export * from './http/interceptors/response.interceptor.js';
@@ -78,6 +79,12 @@ export * from './infrastructure/storage/cloudinary-image-storage.js';
 export * from './infrastructure/storage/unconfigured-image-storage.js';
 export * from './infrastructure/storage/image-storage.factory.js';
 export * from './infrastructure/storage/image-storage.module.js';
+export * from './infrastructure/websocket/websocket.events.js';
+export * from './infrastructure/websocket/filters/ws-exception.filter.js';
+export * from './infrastructure/websocket/adapters/redis-io.adapter.js';
+export * from './infrastructure/websocket/websocket.gateway.js';
+export * from './infrastructure/websocket/websocket-dispatcher.service.js';
+export * from './infrastructure/websocket/websocket.module.js';
 
 // Config — settings read from the environment
 export * from './config/app.config.js';

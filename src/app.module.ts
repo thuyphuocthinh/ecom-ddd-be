@@ -30,6 +30,7 @@ import { EventBusModule } from './core/infrastructure/messaging/events/event-bus
 import { EmailModule } from './core/infrastructure/email/email.module.js';
 import { ImageStorageModule } from './core/infrastructure/storage/image-storage.module.js';
 import { ElasticsearchModule } from './core/infrastructure/elasticsearch/elasticsearch.module.js';
+import { WebSocketModule } from './core/infrastructure/websocket/websocket.module.js';
 
 @Module({
   imports: [
@@ -54,6 +55,7 @@ import { ElasticsearchModule } from './core/infrastructure/elasticsearch/elastic
     EmailModule,
     ImageStorageModule,
     ElasticsearchModule,
+    WebSocketModule,
     UsersModule,
     AuthModule,
     CatalogModule,

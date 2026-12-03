@@ -6,6 +6,7 @@ import {
   HttpCode,
   HttpStatus,
   Param,
+  Patch,
   Post,
   Query,
   Req,
@@ -55,6 +56,7 @@ import {
   AiChatRequestDto,
   AiHistoryQueryDto,
   AiListSessionsQueryDto,
+  AiRenameSessionDto,
   AiSessionIdParamDto,
   AiStopRequestDto,
   AiStreamReconnectQueryDto,
@@ -255,6 +257,24 @@ export class AiChatController {
     return this.aiChatSessionService.listCustomerSessions(user.id, query);
   }
 
+  @Patch('ai/sessions/:sessionId')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @RateLimit(USER_CHAT_LIMIT)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Rename a customer AI chat session' })
+  renameCustomerSession(
+    @CurrentUser() user: ICurrentUser,
+    @Param() params: AiSessionIdParamDto,
+    @Body() dto: AiRenameSessionDto,
+  ): Promise<AiChatSessionSummary> {
+    return this.aiChatSessionService.renameCustomerSession(
+      user.id,
+      params.sessionId,
+      dto.title,
+    );
+  }
+
   @Delete('ai/sessions/:sessionId')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
@@ -436,6 +456,24 @@ export class AiChatController {
     @Query() query: AiAdminListSessionsQueryDto,
   ): Promise<NumberedPage<AiChatSessionSummary>> {
     return this.aiChatSessionService.listOpsSessions(user.id, query);
+  }
+
+  @Patch('admin/ai/sessions/:sessionId')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @RateLimit(USER_CHAT_LIMIT)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Rename an Ops Copilot AI chat session' })
+  renameOpsSession(
+    @CurrentUser() user: ICurrentUser,
+    @Param() params: AiSessionIdParamDto,
+    @Body() dto: AiRenameSessionDto,
+  ): Promise<AiChatSessionSummary> {
+    return this.aiChatSessionService.renameOpsSession(
+      user.id,
+      params.sessionId,
+      dto.title,
+    );
   }
 
   @Delete('admin/ai/sessions/:sessionId')

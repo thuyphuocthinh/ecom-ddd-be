@@ -112,6 +112,7 @@ export class SupportTicketController {
       user.id,
       id,
       dto.body,
+      dto.attachments,
     );
     return SupportTicketViewMapper.toDetail(ticket);
   }

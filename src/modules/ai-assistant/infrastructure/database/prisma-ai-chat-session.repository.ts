@@ -14,6 +14,7 @@ import {
   type IAiChatSessionRepository,
   type ListAiChatSessionsCriteria,
   type RecordAiChatTurnInput,
+  type RenameAiChatSessionCriteria,
 } from '../../domain/types/ai-chat-session.types.js';
 
 const DATABASE_NOW = Prisma.sql`(now() AT TIME ZONE 'UTC')`;
@@ -28,6 +29,23 @@ const SESSION_SUMMARY_SELECT = {
   lastActiveAt: true,
   createdAt: true,
 } as const;
+
+type SessionSummaryRow = Prisma.AiChatSessionGetPayload<{
+  select: typeof SESSION_SUMMARY_SELECT;
+}>;
+
+function mapSummary(row: SessionSummaryRow): AiChatSessionSummary {
+  return {
+    id: row.id,
+    scope: row.scope as unknown as AiChatScope,
+    domain: row.domain,
+    title: row.title,
+    lastMessagePreview: row.lastMessagePreview,
+    messageCount: row.messageCount,
+    lastActiveAt: row.lastActiveAt.toISOString(),
+    createdAt: row.createdAt.toISOString(),
+  };
+}
 
 @Injectable()
 export class PrismaAiChatSessionRepository implements IAiChatSessionRepository {
@@ -101,12 +119,21 @@ export class PrismaAiChatSessionRepository implements IAiChatSessionRepository {
       defaultLimit: 20,
       maxLimit: 50,
     });
+    const search = criteria.q?.trim();
 
     const where: Prisma.AiChatSessionWhereInput = {
       userId: criteria.userId,
       scope: criteria.scope as unknown as PrismaAiChatScope,
       archivedAt: null,
       ...(criteria.domain ? { domain: criteria.domain } : {}),
+      ...(search
+        ? {
+            OR: [
+              { title: { contains: search, mode: 'insensitive' } },
+              { lastMessagePreview: { contains: search, mode: 'insensitive' } },
+            ],
+          }
+        : {}),
     };
 
     const [rows, total] = await Promise.all([
@@ -120,19 +147,30 @@ export class PrismaAiChatSessionRepository implements IAiChatSessionRepository {
       this.prisma.aiChatSession.count({ where }),
     ]);
 
-    return toCappedNumberedPage(
-      rows.map((row) => ({
-        id: row.id,
-        scope: row.scope as unknown as AiChatScope,
-        domain: row.domain,
-        title: row.title,
-        lastMessagePreview: row.lastMessagePreview,
-        messageCount: row.messageCount,
-        lastActiveAt: row.lastActiveAt.toISOString(),
-        createdAt: row.createdAt.toISOString(),
-      })),
-      { page, limit, total },
-    );
+    return toCappedNumberedPage(rows.map(mapSummary), { page, limit, total });
+  }
+
+  async renameByUser(
+    criteria: RenameAiChatSessionCriteria,
+  ): Promise<AiChatSessionSummary | null> {
+    const updated = await this.prisma.aiChatSession.updateMany({
+      where: {
+        id: criteria.sessionId,
+        userId: criteria.userId,
+        scope: criteria.scope as unknown as PrismaAiChatScope,
+        archivedAt: null,
+      },
+      data: {
+        title: criteria.title,
+      },
+    });
+    if (updated.count === 0) return null;
+
+    const row = await this.prisma.aiChatSession.findUnique({
+      where: { id: criteria.sessionId },
+      select: SESSION_SUMMARY_SELECT,
+    });
+    return row ? mapSummary(row) : null;
   }
 
   async archiveByUser(

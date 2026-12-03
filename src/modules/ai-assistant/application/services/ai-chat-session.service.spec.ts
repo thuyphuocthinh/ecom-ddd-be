@@ -14,6 +14,7 @@ describe('AiChatSessionService', () => {
     upsertTurn: ReturnType<typeof vi.fn>;
     findOwnerById: ReturnType<typeof vi.fn>;
     listByUser: ReturnType<typeof vi.fn>;
+    renameByUser: ReturnType<typeof vi.fn>;
     archiveByUser: ReturnType<typeof vi.fn>;
   };
   let permissionPort: {
@@ -36,6 +37,16 @@ describe('AiChatSessionService', () => {
           hasMore: false,
           totalCapped: false,
         },
+      }),
+      renameByUser: vi.fn().mockResolvedValue({
+        id: 'sess-1',
+        scope: AiChatScope.CUSTOMER,
+        domain: null,
+        title: 'Tiêu đề mới',
+        lastMessagePreview: null,
+        messageCount: 2,
+        lastActiveAt: new Date().toISOString(),
+        createdAt: new Date().toISOString(),
       }),
       archiveByUser: vi.fn().mockResolvedValue(true),
     };
@@ -96,14 +107,41 @@ describe('AiChatSessionService', () => {
   });
 
   describe('customer sessions', () => {
-    it('lists only CUSTOMER sessions for the authenticated user', async () => {
-      await service.listCustomerSessions('user-1', { page: 2, limit: 15 });
+    it('lists only CUSTOMER sessions for the authenticated user and forwards search query q', async () => {
+      await service.listCustomerSessions('user-1', {
+        q: 'giày',
+        page: 2,
+        limit: 15,
+      });
 
       expect(repo.listByUser).toHaveBeenCalledWith({
         userId: 'user-1',
         scope: AiChatScope.CUSTOMER,
+        q: 'giày',
         page: 2,
         limit: 15,
+      });
+    });
+
+    it('renames customer session and throws AI-012 when session not found', async () => {
+      const updated = await service.renameCustomerSession(
+        'user-1',
+        'sess-1',
+        '  Đơn   giao nhanh  ',
+      );
+      expect(repo.renameByUser).toHaveBeenCalledWith({
+        sessionId: 'sess-1',
+        userId: 'user-1',
+        scope: AiChatScope.CUSTOMER,
+        title: 'Đơn giao nhanh',
+      });
+      expect(updated.title).toBe('Tiêu đề mới');
+
+      repo.renameByUser.mockResolvedValue(null);
+      await expect(
+        service.renameCustomerSession('user-1', 'sess-missing', 'Test'),
+      ).rejects.toMatchObject({
+        code: AiAssistantErrorCodes.SESSION_NOT_FOUND.code,
       });
     });
 

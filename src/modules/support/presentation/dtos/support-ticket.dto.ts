@@ -9,6 +9,7 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
+  IsUrl,
   IsUUID,
   Max,
   MaxLength,
@@ -17,6 +18,7 @@ import {
 } from 'class-validator';
 import {
   AiTranscriptRole,
+  MAX_MESSAGE_ATTACHMENTS,
   SupportTicketCategory,
   SupportTicketPriority,
   SupportTicketStatus,
@@ -68,6 +70,13 @@ export class CreateSupportTicketDto {
   @ValidateNested({ each: true })
   @Type(() => AiTranscriptSnippetDto)
   transcript?: AiTranscriptSnippetDto[];
+
+  @ApiPropertyOptional({ type: [String], maxItems: MAX_MESSAGE_ATTACHMENTS })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(MAX_MESSAGE_ATTACHMENTS)
+  @IsUrl({ require_protocol: true }, { each: true })
+  attachments?: string[];
 }
 
 export class ReplyCustomerTicketDto {
@@ -78,6 +87,13 @@ export class ReplyCustomerTicketDto {
   @IsNotEmpty()
   @MaxLength(4000)
   body!: string;
+
+  @ApiPropertyOptional({ type: [String], maxItems: MAX_MESSAGE_ATTACHMENTS })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(MAX_MESSAGE_ATTACHMENTS)
+  @IsUrl({ require_protocol: true }, { each: true })
+  attachments?: string[];
 }
 
 export class ReplyStaffTicketDto {
@@ -94,6 +110,22 @@ export class ReplyStaffTicketDto {
   @IsOptional()
   @IsEnum(SupportTicketStatus)
   nextStatus?: SupportTicketStatus;
+
+  @ApiPropertyOptional({
+    default: false,
+    description:
+      'Ghi chú nội bộ (chỉ CSKH thấy, không đổi status, không gửi email)',
+  })
+  @IsOptional()
+  @IsBoolean()
+  isInternal?: boolean;
+
+  @ApiPropertyOptional({ type: [String], maxItems: MAX_MESSAGE_ATTACHMENTS })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(MAX_MESSAGE_ATTACHMENTS)
+  @IsUrl({ require_protocol: true }, { each: true })
+  attachments?: string[];
 
   @ApiPropertyOptional({
     description: 'Optimistic lock version từ lần đọc gần nhất',

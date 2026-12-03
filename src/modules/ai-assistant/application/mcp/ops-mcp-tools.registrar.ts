@@ -2,6 +2,15 @@ import { Inject, Injectable, Optional } from '@nestjs/common';
 import { KnowledgeAudience } from '@prisma/client';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
+import {
+  SUPPORT_TICKET_PORT,
+  type ISupportTicketPort,
+} from '../../../support/application/index.js';
+import {
+  SupportTicketCategory,
+  SupportTicketPriority,
+  SupportTicketStatus,
+} from '../../../support/domain/index.js';
 import { OPS_TOOL_PORT, type IOpsToolPort } from '../ports/ops-tool.port.js';
 import {
   KNOWLEDGE_TOOL_PORT,
@@ -27,9 +36,16 @@ export class OpsMcpToolsRegistrar {
     @Optional()
     @Inject(KNOWLEDGE_TOOL_PORT)
     private readonly knowledgePort?: IKnowledgeToolPort,
+    @Optional()
+    @Inject(SUPPORT_TICKET_PORT)
+    private readonly supportPort?: ISupportTicketPort,
   ) {}
 
-  registerOrders(server: McpServer, canWriteOrders: boolean = false): void {
+  registerOrders(
+    server: McpServer,
+    canWriteOrders: boolean = false,
+    canReadSupport: boolean = false,
+  ): void {
     server.registerTool(
       'admin_list_orders',
       {
@@ -111,6 +127,9 @@ export class OpsMcpToolsRegistrar {
     }
 
     this.registerPendingStockRiskTool(server);
+    if (canReadSupport) {
+      this.registerSupportTools(server);
+    }
     this.registerSharedKnowledgeTool(server);
   }
 
@@ -154,7 +173,7 @@ export class OpsMcpToolsRegistrar {
     this.registerSharedKnowledgeTool(server);
   }
 
-  registerAnalytics(server: McpServer): void {
+  registerAnalytics(server: McpServer, canReadSupport: boolean = false): void {
     server.registerTool(
       'get_dashboard_kpis',
       {
@@ -213,7 +232,73 @@ export class OpsMcpToolsRegistrar {
         ),
     );
 
+    if (canReadSupport) {
+      this.registerSupportTools(server);
+    }
     this.registerSharedKnowledgeTool(server);
+  }
+
+  private registerSupportTools(server: McpServer): void {
+    if (!this.supportPort) return;
+    const supportPort = this.supportPort;
+
+    server.registerTool(
+      'admin_support_ticket_counts',
+      {
+        description:
+          'Get customer support ticket counts grouped by status (OPEN, IN_PROGRESS, WAITING_CUSTOMER, RESOLVED, CLOSED, and total).',
+        inputSchema: {},
+        annotations: MCP_READ_ONLY_ANNOTATIONS,
+      },
+      async () => runMcpTool(() => supportPort.getAdminTicketCounts()),
+    );
+
+    server.registerTool(
+      'admin_list_support_tickets',
+      {
+        description:
+          'List customer support tickets for CSKH / Admin Ops with status, category, priority, unassigned, or search filters.',
+        inputSchema: {
+          status: z.nativeEnum(SupportTicketStatus).optional(),
+          category: z.nativeEnum(SupportTicketCategory).optional(),
+          priority: z.nativeEnum(SupportTicketPriority).optional(),
+          unassignedOnly: z.boolean().optional(),
+          search: z.string().trim().max(120).optional(),
+          page: z.number().int().min(1).max(100).optional(),
+          limit: z.number().int().min(1).max(50).optional(),
+        },
+        annotations: MCP_READ_ONLY_ANNOTATIONS,
+      },
+      async (args) =>
+        runMcpTool(async () => {
+          const result = await supportPort.listAdminTickets({
+            status: args.status,
+            category: args.category,
+            priority: args.priority,
+            unassignedOnly: args.unassignedOnly,
+            search: args.search,
+            page: args.page ?? 1,
+            limit: args.limit ?? 20,
+          });
+          return {
+            items: result.data.map((t) => ({
+              ticketId: t.id,
+              ticketCode: t.ticketCode,
+              subject: t.subject,
+              category: t.category,
+              priority: t.priority,
+              status: t.status,
+              customerName: t.customer.displayName ?? t.customer.email,
+              assignedTo:
+                t.assignedTo?.displayName ?? t.assignedTo?.email ?? null,
+              orderId: t.orderId,
+              messageCount: t.messageCount,
+              updatedAt: t.updatedAt.toISOString(),
+            })),
+            meta: result.meta,
+          };
+        }),
+    );
   }
 
   private registerPendingStockRiskTool(server: McpServer): void {

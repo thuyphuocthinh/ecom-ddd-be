@@ -41,20 +41,48 @@ export const SUPPORT_TICKET_SUMMARY_SELECT = {
   _count: { select: { messages: true } },
 } satisfies Prisma.SupportTicketSelect;
 
+export const SUPPORT_TICKET_CUSTOMER_SUMMARY_SELECT = {
+  ...SUPPORT_TICKET_SUMMARY_SELECT,
+  _count: {
+    select: {
+      messages: { where: { isInternal: false } },
+    },
+  },
+} satisfies Prisma.SupportTicketSelect;
+
+const SUPPORT_TICKET_MESSAGE_SELECT = {
+  id: true,
+  senderType: true,
+  senderId: true,
+  senderName: true,
+  body: true,
+  attachments: true,
+  isInternal: true,
+  createdAt: true,
+} satisfies Prisma.SupportTicketMessageSelect;
+
 export const SUPPORT_TICKET_DETAIL_SELECT = {
   ...SUPPORT_TICKET_SUMMARY_SELECT,
   messages: {
-    select: {
-      id: true,
-      senderType: true,
-      senderId: true,
-      senderName: true,
-      body: true,
-      createdAt: true,
-    },
+    select: SUPPORT_TICKET_MESSAGE_SELECT,
     orderBy: { createdAt: 'asc' as const },
   },
 } satisfies Prisma.SupportTicketSelect;
+
+export const SUPPORT_TICKET_CUSTOMER_DETAIL_SELECT = {
+  ...SUPPORT_TICKET_CUSTOMER_SUMMARY_SELECT,
+  messages: {
+    where: { isInternal: false },
+    select: SUPPORT_TICKET_MESSAGE_SELECT,
+    orderBy: { createdAt: 'asc' as const },
+  },
+} satisfies Prisma.SupportTicketSelect;
+
+export function getSupportTicketDetailSelect(includeInternal: boolean) {
+  return includeInternal
+    ? SUPPORT_TICKET_DETAIL_SELECT
+    : SUPPORT_TICKET_CUSTOMER_DETAIL_SELECT;
+}
 
 export type PrismaSupportTicketSummaryRow = Prisma.SupportTicketGetPayload<{
   select: typeof SUPPORT_TICKET_SUMMARY_SELECT;
@@ -128,6 +156,8 @@ export class SupportTicketMapper {
           senderId: m.senderId,
           senderName: m.senderName,
           body: m.body,
+          attachments: m.attachments,
+          isInternal: m.isInternal,
           createdAt: m.createdAt,
         }),
       ),

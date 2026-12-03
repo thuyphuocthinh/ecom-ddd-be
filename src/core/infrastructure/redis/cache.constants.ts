@@ -254,8 +254,8 @@ export const CACHE = {
       SESSION_OWNER_TTL: buildTTL('DAY', 30),
     },
     KEYS: {
-      SESSION_OWNER: (sessionId: string): string =>
-        `${GLOBAL_PREFIX}:${GLOBAL_VER}:ai:${CACHE.AI._VER}:session_owner:${sessionId}`,
+      SESSION_OWNER: (scope: string, sessionId: string): string =>
+        `${GLOBAL_PREFIX}:${GLOBAL_VER}:ai:${CACHE.AI._VER}:session_owner:${scope}:${sessionId}`,
     },
   },
 } as const;

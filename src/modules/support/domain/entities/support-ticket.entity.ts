@@ -11,6 +11,7 @@ import {
 
 export const MAX_SUBJECT_LENGTH = 200;
 export const MAX_MESSAGE_BODY_LENGTH = 4000;
+export const MAX_MESSAGE_ATTACHMENTS = 5;
 
 export interface SupportParticipant {
   id: string;
@@ -24,6 +25,8 @@ export interface SupportTicketMessageProps {
   senderId: string | null;
   senderName: string;
   body: string;
+  attachments: readonly string[];
+  isInternal: boolean;
   createdAt: Date;
 }
 
@@ -34,6 +37,8 @@ export class SupportTicketMessage {
     public readonly senderId: string | null,
     public readonly senderName: string,
     public readonly body: string,
+    public readonly attachments: readonly string[],
+    public readonly isInternal: boolean,
     public readonly createdAt: Date,
   ) {}
 
@@ -43,6 +48,8 @@ export class SupportTicketMessage {
     senderId: string | null;
     senderName: string;
     body: string;
+    attachments?: readonly string[];
+    isInternal?: boolean;
     now?: Date;
   }): SupportTicketMessage {
     const body = params.body.trim();
@@ -51,12 +58,22 @@ export class SupportTicketMessage {
         reason: `Nội dung tin nhắn không được rỗng và tối đa ${MAX_MESSAGE_BODY_LENGTH} ký tự`,
       });
     }
+    const attachments = (params.attachments ?? [])
+      .map((url) => url.trim())
+      .filter(Boolean);
+    if (attachments.length > MAX_MESSAGE_ATTACHMENTS) {
+      throw new SupportDomainException(SupportErrorCodes.DOMAIN_EXCEPTION, {
+        reason: `Tối đa ${MAX_MESSAGE_ATTACHMENTS} ảnh đính kèm cho mỗi tin nhắn`,
+      });
+    }
     return new SupportTicketMessage(
       params.id,
       params.senderType,
       params.senderId,
       params.senderName.trim() || 'Người dùng',
       body,
+      attachments,
+      Boolean(params.isInternal),
       params.now ?? new Date(),
     );
   }
@@ -68,6 +85,8 @@ export class SupportTicketMessage {
       props.senderId,
       props.senderName,
       props.body,
+      props.attachments ?? [],
+      Boolean(props.isInternal),
       props.createdAt,
     );
   }
@@ -232,9 +251,16 @@ export class SupportTicket {
     return this.props.status;
   }
 
-  assertCanStaffReply(staffId: string, nextStatus: SupportTicketStatus): void {
+  assertCanStaffReply(
+    staffId: string,
+    nextStatus: SupportTicketStatus,
+    options?: { isInternal?: boolean },
+  ): void {
     if (this.isClosed) {
       throw new SupportDomainException(SupportErrorCodes.TICKET_CLOSED);
+    }
+    if (options?.isInternal) {
+      return;
     }
     if (
       this.props.assignedToId !== null &&

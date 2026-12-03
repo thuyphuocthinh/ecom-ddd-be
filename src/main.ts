@@ -2,9 +2,13 @@ import { NestFactory, Reflector } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module.js';
 import { ValidationPipe } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { ClsService } from 'nestjs-cls';
 import { AllExceptionsFilter } from './core/http/filters/all-exceptions.filter.js';
-import { createValidationExceptionFactory } from './core/index.js';
+import {
+  createValidationExceptionFactory,
+  RedisIoAdapter,
+} from './core/index.js';
 import { ResponseInterceptor } from './core/http/interceptors/response.interceptor.js';
 import { LoggingInterceptor } from './core/http/interceptors/logging.interceptor.js';
 import { TimeoutInterceptor } from './core/http/interceptors/timeout.interceptor.js';
@@ -61,10 +65,17 @@ async function bootstrap() {
     credentials: false, // tokens are in body, not cookies
   });
 
+  // WebSocket Adapter (Socket.IO + Redis Pub/Sub cho multi-instance)
+  const configService = app.get(ConfigService);
+  const redisIoAdapter = new RedisIoAdapter(app, configService);
+  await redisIoAdapter.connectToRedis();
+  app.useWebSocketAdapter(redisIoAdapter);
+
   // Graceful Shutdown
   app.enableShutdownHooks();
   const server = app.getHttpServer();
   server.on('close', () => {
+    void redisIoAdapter.close();
     if (typeof server.closeIdleConnections === 'function') {
       server.closeIdleConnections();
     }

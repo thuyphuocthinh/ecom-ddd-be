@@ -12,8 +12,14 @@ interface SessionOwner {
   scope?: AiChatScope;
 }
 
+const DEFAULT_CACHE_SCOPE = 'GUEST';
+
+function toCacheScope(scope?: AiChatScope): string {
+  return scope ?? DEFAULT_CACHE_SCOPE;
+}
+
 /**
- * Tracks `sessionId -> userId` ownership in Redis (fast path) with PostgreSQL
+ * Tracks `(scope, sessionId) -> userId` ownership in Redis (fast path) with PostgreSQL
  * `AiChatSession` as durable fallback so one user cannot read, resume, or
  * approve another user's session even after Redis TTL expiry or restart.
  */
@@ -33,7 +39,7 @@ export class AiSessionOwnershipService {
     userId: string,
     expectedScope?: AiChatScope,
   ): Promise<void> {
-    const owner = await this.findOwner(sessionId);
+    const owner = await this.findOwner(sessionId, expectedScope);
     this.assertMatches(owner, userId, expectedScope);
   }
 
@@ -42,13 +48,18 @@ export class AiSessionOwnershipService {
     userId: string,
     expectedScope?: AiChatScope,
   ): Promise<void> {
-    const existing = this.sessionRepo ? await this.findOwner(sessionId) : null;
+    const existing = this.sessionRepo
+      ? await this.findOwner(sessionId, expectedScope)
+      : null;
     if (existing) {
       this.assertMatches(existing, userId, expectedScope);
       return;
     }
 
-    const key = CACHE.AI.KEYS.SESSION_OWNER(sessionId);
+    const key = CACHE.AI.KEYS.SESSION_OWNER(
+      toCacheScope(expectedScope),
+      sessionId,
+    );
     const claimed = await this.redis.setNx(
       key,
       userId,
@@ -64,20 +75,36 @@ export class AiSessionOwnershipService {
     );
   }
 
-  async bindSessionOwner(sessionId: string, userId: string): Promise<void> {
+  async bindSessionOwner(
+    sessionId: string,
+    userId: string,
+    scope?: AiChatScope,
+  ): Promise<void> {
     if (!sessionId.trim() || !userId.trim()) return;
-    await this.trySetOwner(CACHE.AI.KEYS.SESSION_OWNER(sessionId), userId);
+    await this.trySetOwner(
+      CACHE.AI.KEYS.SESSION_OWNER(toCacheScope(scope), sessionId),
+      userId,
+    );
   }
 
-  private async findOwner(sessionId: string): Promise<SessionOwner | null> {
-    const key = CACHE.AI.KEYS.SESSION_OWNER(sessionId);
+  private async findOwner(
+    sessionId: string,
+    expectedScope?: AiChatScope,
+  ): Promise<SessionOwner | null> {
+    const key = CACHE.AI.KEYS.SESSION_OWNER(
+      toCacheScope(expectedScope),
+      sessionId,
+    );
     const cachedUserId = await this.redis.get<string>(key);
     if (cachedUserId) return { userId: cachedUserId };
 
     const persisted = await this.sessionRepo?.findOwnerById(sessionId);
     if (!persisted) return null;
 
-    await this.trySetOwner(key, persisted.userId);
+    await this.trySetOwner(
+      CACHE.AI.KEYS.SESSION_OWNER(toCacheScope(persisted.scope), sessionId),
+      persisted.userId,
+    );
     return persisted;
   }
 

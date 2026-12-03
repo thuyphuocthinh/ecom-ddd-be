@@ -43,6 +43,7 @@ export interface ListAiChatSessionsCriteria {
   userId: string;
   scope: AiChatScope;
   domain?: AdminSessionDomain;
+  q?: string;
   page?: number;
   limit?: number;
 }
@@ -51,6 +52,13 @@ export interface ArchiveAiChatSessionCriteria {
   sessionId: string;
   userId: string;
   scope: AiChatScope;
+}
+
+export interface RenameAiChatSessionCriteria {
+  sessionId: string;
+  userId: string;
+  scope: AiChatScope;
+  title: string;
 }
 
 export const AI_CHAT_SESSION_REPOSITORY = Symbol('AI_CHAT_SESSION_REPOSITORY');
@@ -66,6 +74,9 @@ export interface IAiChatSessionRepository {
   listByUser(
     criteria: ListAiChatSessionsCriteria,
   ): Promise<NumberedPage<AiChatSessionSummary>>;
+  renameByUser(
+    criteria: RenameAiChatSessionCriteria,
+  ): Promise<AiChatSessionSummary | null>;
   archiveByUser(criteria: ArchiveAiChatSessionCriteria): Promise<boolean>;
 }
 

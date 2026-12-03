@@ -451,4 +451,86 @@ describe('CustomerMcpToolsRegistrar', () => {
       await close();
     }
   });
+
+  it('registers support tools with aiSessionId and scopes list/get strictly to token userId', async () => {
+    const catalogPort: ICatalogToolPort = {
+      searchProducts: vi.fn(),
+      suggestProducts: vi.fn(),
+      getProductDetail: vi.fn(),
+      getCategories: vi.fn(),
+      getProductFacets: vi.fn(),
+    };
+    const supportPort = {
+      createFromAi: vi.fn().mockResolvedValue({
+        type: 'support_ticket_created',
+        ticketId: 'tkt_1',
+        ticketCode: 'TK-001',
+        subject: 'Đơn lỗi',
+        category: 'ORDER_ISSUE',
+        status: 'OPEN',
+      }),
+      listCustomerTickets: vi.fn().mockResolvedValue({
+        data: [],
+        meta: { page: 1, limit: 10, total: 0, totalPages: 1, hasMore: false },
+      }),
+      getCustomerTicketDetail: vi.fn().mockResolvedValue({
+        id: 'tkt_1',
+        ticketCode: 'TK-001',
+        subject: 'Đơn lỗi',
+        category: 'ORDER_ISSUE',
+        priority: 'NORMAL',
+        status: 'OPEN',
+        orderId: 'ord-1',
+        updatedAt: new Date('2026-12-02T00:00:00.000Z'),
+        messages: [],
+      }),
+      getAdminTicketCounts: vi.fn(),
+      listAdminTickets: vi.fn(),
+    };
+
+    const withSupport = new CustomerMcpToolsRegistrar(
+      commercePort as unknown as ICustomerCommercePort,
+      new GuestMcpToolsRegistrar(catalogPort),
+      supportPort as never,
+    );
+
+    const { client, close } = await connectCustomerClient(
+      withSupport,
+      'cust-support-1',
+    );
+    try {
+      const sessionUuid = '11111111-1111-4111-8111-111111111111';
+      await client.callTool({
+        name: 'create_support_ticket',
+        arguments: {
+          subject: 'Cần hỗ trợ đơn hàng',
+          description: 'Đơn giao thiếu sản phẩm cần hỗ trợ gấp',
+          aiSessionId: sessionUuid,
+        },
+      });
+      expect(supportPort.createFromAi).toHaveBeenCalledWith(
+        'cust-support-1',
+        expect.objectContaining({ aiSessionId: sessionUuid }),
+      );
+
+      await client.callTool({
+        name: 'list_my_support_tickets',
+        arguments: { limit: 5 },
+      });
+      expect(supportPort.listCustomerTickets).toHaveBeenCalledWith(
+        expect.objectContaining({ userId: 'cust-support-1', limit: 5 }),
+      );
+
+      await client.callTool({
+        name: 'get_my_support_ticket',
+        arguments: { ticketId: 'tkt_1' },
+      });
+      expect(supportPort.getCustomerTicketDetail).toHaveBeenCalledWith(
+        'cust-support-1',
+        'tkt_1',
+      );
+    } finally {
+      await close();
+    }
+  });
 });

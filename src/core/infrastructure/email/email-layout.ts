@@ -1,3 +1,8 @@
+export interface EmailActionLink {
+  label: string;
+  url: string;
+}
+
 export interface EmailLayoutContent {
   /** The shop's name, shown at the top and used in the footer. */
   appName: string;
@@ -6,6 +11,8 @@ export interface EmailLayoutContent {
   paragraphs: string[];
   /** A value the reader has to copy (e.g. a one-time code), shown large on its own line. */
   highlight?: string;
+  /** Optional call-to-action button (only http/https URLs are rendered). */
+  action?: EmailActionLink;
   /** Paragraphs after the highlighted value. */
   afterParagraphs?: string[];
   /** Why the reader got this email, shown in the footer. */
@@ -25,6 +32,18 @@ const escapeHtml = (value: string): string =>
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&#39;');
 
+function sanitizeHttpUrl(raw: string): string | null {
+  try {
+    const parsed = new URL(raw.trim());
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return null;
+    }
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
 const FONT = 'Arial, Helvetica, sans-serif';
 
 /**
@@ -35,9 +54,17 @@ const FONT = 'Arial, Helvetica, sans-serif';
  * with markup in it can't change the page.
  */
 export function renderEmail(content: EmailLayoutContent): RenderedEmail {
-  const { appName, heading, paragraphs, highlight, afterParagraphs, reason } =
-    content;
+  const {
+    appName,
+    heading,
+    paragraphs,
+    highlight,
+    action,
+    afterParagraphs,
+    reason,
+  } = content;
   const after = afterParagraphs ?? [];
+  const safeActionUrl = action ? sanitizeHttpUrl(action.url) : null;
 
   const paragraph = (value: string) =>
     `<p style="margin:0 0 16px;font-size:15px;line-height:1.6;color:#374151;">${escapeHtml(value)}</p>`;
@@ -45,6 +72,11 @@ export function renderEmail(content: EmailLayoutContent): RenderedEmail {
   const highlightBlock = highlight
     ? `<div style="margin:8px 0 24px;padding:16px;background:#f3f4f6;border-radius:6px;text-align:center;font-size:32px;font-weight:bold;letter-spacing:8px;color:#111827;">${escapeHtml(highlight)}</div>`
     : '';
+
+  const actionBlock =
+    action && safeActionUrl
+      ? `<div style="margin:8px 0 24px;text-align:center;"><a href="${escapeHtml(safeActionUrl)}" style="display:inline-block;padding:12px 24px;background:#111827;color:#ffffff;text-decoration:none;border-radius:6px;font-size:14px;font-weight:bold;">${escapeHtml(action.label)}</a></div>`
+      : '';
 
   const html = `<!doctype html>
 <html lang="vi">
@@ -62,6 +94,7 @@ export function renderEmail(content: EmailLayoutContent): RenderedEmail {
 <h1 style="margin:0 0 16px;font-size:20px;line-height:1.3;color:#111827;">${escapeHtml(heading)}</h1>
 ${paragraphs.map(paragraph).join('\n')}
 ${highlightBlock}
+${actionBlock}
 ${after.map(paragraph).join('\n')}
 <hr style="margin:24px 0 16px;border:0;border-top:1px solid #e5e7eb;">
 <p style="margin:0;font-size:12px;line-height:1.5;color:#6b7280;">${escapeHtml(reason)}</p>
@@ -79,6 +112,9 @@ ${after.map(paragraph).join('\n')}
     '',
     ...paragraphs.flatMap((value) => [value, '']),
     ...(highlight ? [`    ${highlight}`, ''] : []),
+    ...(action && safeActionUrl
+      ? [`${action.label}: ${safeActionUrl}`, '']
+      : []),
     ...after.flatMap((value) => [value, '']),
     '--',
     reason,

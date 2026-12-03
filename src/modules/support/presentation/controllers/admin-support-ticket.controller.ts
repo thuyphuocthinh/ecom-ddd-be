@@ -104,6 +104,8 @@ export class AdminSupportTicketController {
     const ticket = await this.supportService.replyAsStaff(staff.id, id, {
       body: dto.body,
       nextStatus: dto.nextStatus,
+      isInternal: dto.isInternal,
+      attachments: dto.attachments,
       expectedVersion: dto.expectedVersion,
     });
     return SupportTicketViewMapper.toDetail(ticket);

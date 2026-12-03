@@ -262,4 +262,54 @@ describe('OpsMcpToolsRegistrar', () => {
       await writableOrders.close();
     }
   });
+
+  it('registers admin_support_ticket_counts and admin_list_support_tickets only when canReadSupport is true', async () => {
+    const supportPort = {
+      createFromAi: vi.fn(),
+      listCustomerTickets: vi.fn(),
+      getCustomerTicketDetail: vi.fn(),
+      getAdminTicketCounts: vi
+        .fn()
+        .mockResolvedValue({ OPEN: 3, IN_PROGRESS: 1, total: 4 }),
+      listAdminTickets: vi.fn().mockResolvedValue({
+        data: [],
+        meta: { page: 1, limit: 20, total: 0, totalPages: 1, hasMore: false },
+      }),
+    };
+    const withSupport = new OpsMcpToolsRegistrar(
+      opsPort as unknown as IOpsToolPort,
+      undefined,
+      supportPort as never,
+    );
+
+    const withoutPerm = await listToolsFor((s) =>
+      withSupport.registerOrders(s, false, false),
+    );
+    const withPerm = await listToolsFor((s) =>
+      withSupport.registerOrders(s, false, true),
+    );
+    try {
+      expect(withoutPerm.tools).not.toContain('admin_support_ticket_counts');
+      expect(withoutPerm.tools).not.toContain('admin_list_support_tickets');
+
+      expect(withPerm.tools).toContain('admin_support_ticket_counts');
+      expect(withPerm.tools).toContain('admin_list_support_tickets');
+
+      await withPerm.client.callTool({
+        name: 'admin_support_ticket_counts',
+        arguments: {},
+      });
+      expect(supportPort.getAdminTicketCounts).toHaveBeenCalledTimes(1);
+
+      await withPerm.client.callTool({
+        name: 'admin_list_support_tickets',
+        arguments: { unassignedOnly: true, limit: 5 },
+      });
+      expect(supportPort.listAdminTickets).toHaveBeenCalledWith(
+        expect.objectContaining({ unassignedOnly: true, limit: 5 }),
+      );
+    } finally {
+      await Promise.all([withoutPerm.close(), withPerm.close()]);
+    }
+  });
 });
