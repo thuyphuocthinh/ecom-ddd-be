@@ -84,7 +84,7 @@ model Product {
   // writes it; only $queryRaw in PrismaProductRepository.findList() reads it. The dbgenerated(...) is
   // how Postgres reports a generated column's expression, written exactly as Postgres reports it so
   // that Prisma sees no difference between this file and the database.
-  searchVector Unsupported("tsvector")? @default(dbgenerated("to_tsvector('simple'::regconfig, (((COALESCE(name, ''::character varying))::text || ' '::text) || COALESCE(description, ''::text)))"))
+  searchVector Unsupported("tsvector")? @default(dbgenerated("to_tsvector('simple'::regconfig, immutable_unaccent((((COALESCE(name, ''::character varying))::text || ' '::text) || COALESCE(description, ''::text))))"))
 
   category Category @relation(fields: [categoryId], references: [id])
   skus     Sku[]
@@ -179,6 +179,7 @@ model User {
   customerSupportTickets SupportTicket[]      @relation("CustomerSupportTickets")
   assignedSupportTickets SupportTicket[]      @relation("AssignedSupportTickets")
   aiChatSessions         AiChatSession[]
+  notifications          Notification[]
 
   @@index([createdAt(sort: Desc), id(sort: Desc)])
 }
@@ -861,6 +862,38 @@ model AiChatSession {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, scope, archivedAt, lastActiveAt(sort: Desc)])
+}
+
+enum NotificationScope {
+  CUSTOMER
+  ADMIN
+}
+
+// Persisted notifications for Storefront (CUSTOMER) and Admin Portal (ADMIN).
+// `category`, `type`, and `targetType` are intentionally stored as VarChar (validated by TypeScript
+// domain unions) so adding new notification kinds never requires an ALTER TYPE DB migration.
+// Hand-written in the migration: partial index "Notification_unread_idx" WHERE "readAt" IS NULL.
+model Notification {
+  id         String            @id
+  userId     String
+  scope      NotificationScope
+  category   String            @db.VarChar(32)
+  type       String            @db.VarChar(64)
+  targetType String            @db.VarChar(32)
+  targetId   String            @db.VarChar(100)
+  title      String            @db.VarChar(160)
+  body       String            @db.VarChar(500)
+  payload    Json
+  dedupeKey  String?           @db.VarChar(160)
+  readAt     DateTime?
+  createdAt  DateTime          @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, dedupeKey])
+  @@index([userId, scope, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([userId, scope, category, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([targetType, targetId])
 }
 
 

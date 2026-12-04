@@ -208,6 +208,85 @@ describe('ElasticsearchCatalogService', () => {
       expect(result.total).toBe(42);
       expect(result.productIds).toEqual(['p1', 'p2']);
     });
+
+    it('filters price ranges on skuPrices and uses desc id tie-breaker for price_desc', async () => {
+      clientMock.search.mockResolvedValue({
+        hits: { total: { value: 1 }, hits: [{ _id: 'p1' }] },
+      });
+
+      await service.searchByPage({
+        page: 1,
+        limit: 12,
+        sort: 'price_desc',
+        minPrice: 500000,
+        maxPrice: 1500000,
+      });
+
+      expect(clientMock.search).toHaveBeenCalledWith(
+        expect.objectContaining({
+          query: {
+            bool: {
+              must: [{ match_all: {} }],
+              filter: [
+                { term: { status: 'PUBLISHED' } },
+                { range: { skuPrices: { gte: 500000, lte: 1500000 } } },
+              ],
+            },
+          },
+          sort: [
+            { minPrice: { order: 'desc', missing: '_last' } },
+            { id: { order: 'desc' } },
+          ],
+        }),
+      );
+    });
+  });
+
+  describe('getCategoryCounts', () => {
+    it('aggregates counts per child categoryPath using the shared filter query', async () => {
+      clientMock.search.mockResolvedValue({
+        aggregations: {
+          byCategory: {
+            buckets: {
+              c_elec: { doc_count: 14 },
+              c_fashion: { doc_count: 0 },
+            },
+          },
+        },
+      });
+
+      const counts = await service.getCategoryCounts(
+        [
+          { id: 'c_elec', name: 'Điện tử', path: '/c_elec/' },
+          { id: 'c_fashion', name: 'Thời trang', path: '/c_fashion/' },
+          { id: 'c_empty', name: 'Trống', path: '/c_empty/' },
+        ],
+        { inStock: true, minPrice: 100000 },
+      );
+
+      expect(clientMock.search).toHaveBeenCalledWith(
+        expect.objectContaining({
+          index: 'products',
+          size: 0,
+          aggs: {
+            byCategory: {
+              filters: {
+                filters: {
+                  c_elec: { prefix: { categoryPath: '/c_elec/' } },
+                  c_fashion: { prefix: { categoryPath: '/c_fashion/' } },
+                  c_empty: { prefix: { categoryPath: '/c_empty/' } },
+                },
+              },
+            },
+          },
+        }),
+      );
+      expect(counts).toEqual([
+        { categoryId: 'c_elec', name: 'Điện tử', count: 14 },
+        { categoryId: 'c_fashion', name: 'Thời trang', count: 0 },
+        { categoryId: 'c_empty', name: 'Trống', count: 0 },
+      ]);
+    });
   });
 
   describe('suggest', () => {

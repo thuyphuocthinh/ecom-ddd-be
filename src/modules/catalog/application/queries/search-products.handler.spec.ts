@@ -376,4 +376,56 @@ describe('GetProductFacetsHandler', () => {
       search: undefined,
     });
   });
+
+  it('uses Elasticsearch getCategoryCounts when available and falls back to PostgreSQL on error', async () => {
+    const productRepo: any = {
+      countByChildCategory: vi
+        .fn()
+        .mockResolvedValue([{ categoryId: 'E', name: 'E', count: 4 }]),
+    };
+    const categoryRepo: any = {
+      findByParentId: vi.fn().mockResolvedValue([
+        { id: 'F', name: 'Thời trang', path: '/F/' },
+        { id: 'E', name: 'Điện tử', path: '/E/' },
+      ]),
+    };
+    const esCatalog: any = {
+      getCategoryCounts: vi.fn().mockResolvedValue([
+        { categoryId: 'E', name: 'Điện tử', count: 10 },
+        { categoryId: 'F', name: 'Thời trang', count: 2 },
+      ]),
+    };
+
+    const handler = new GetProductFacetsHandler(
+      productRepo,
+      categoryRepo,
+      esCatalog,
+    );
+
+    const esResult = await handler.execute(
+      new GetProductFacetsQuery(null, { search: '  phone ', inStock: true }),
+    );
+
+    expect(esCatalog.getCategoryCounts).toHaveBeenCalledWith(
+      [
+        { id: 'E', name: 'Điện tử', path: '/E/' },
+        { id: 'F', name: 'Thời trang', path: '/F/' },
+      ],
+      { search: 'phone', inStock: true },
+    );
+    expect(productRepo.countByChildCategory).not.toHaveBeenCalled();
+    expect(esResult).toEqual([
+      { categoryId: 'E', name: 'Điện tử', count: 10 },
+      { categoryId: 'F', name: 'Thời trang', count: 2 },
+    ]);
+
+    esCatalog.getCategoryCounts.mockRejectedValueOnce(new Error('ES down'));
+    const fallbackResult = await handler.execute(
+      new GetProductFacetsQuery(null, { search: 'phone' }),
+    );
+    expect(productRepo.countByChildCategory).toHaveBeenCalledWith(null, {
+      search: 'phone',
+    });
+    expect(fallbackResult).toEqual([{ categoryId: 'E', name: 'E', count: 4 }]);
+  });
 });

@@ -69,4 +69,43 @@ describe('MoveCategoryHandler', () => {
       code: CatalogErrorCodes.CATEGORY_NOT_FOUND.code,
     });
   });
+
+  it('enqueues Elasticsearch bulk sync and invalidates search cache for moved branch products', async () => {
+    const root2 = Category.create('Root 2', null, 'cat_root2');
+    const child = Category.create('Child', null, 'cat_child');
+    const productRepo: any = {
+      findPublishedIdsByCategoryPath: vi
+        .fn()
+        .mockResolvedValue(['prod_1', 'prod_2']),
+    };
+    const jobs: any = { enqueue: vi.fn().mockResolvedValue(undefined) };
+    const redis: any = { bumpVersion: vi.fn().mockResolvedValue(2) };
+
+    categoryRepo.findById.mockImplementation((id: string) => {
+      if (id === 'cat_child') return Promise.resolve(child);
+      if (id === 'cat_root2') return Promise.resolve(root2);
+      return Promise.resolve(null);
+    });
+    categoryRepo.updatePathAndChildren.mockResolvedValue(undefined);
+
+    const syncHandler = new MoveCategoryHandler(
+      categoryRepo,
+      productRepo,
+      jobs,
+      redis,
+    );
+
+    await syncHandler.execute(
+      new MoveCategoryCommand('cat_child', 'cat_root2'),
+    );
+
+    expect(redis.bumpVersion).toHaveBeenCalled();
+    expect(productRepo.findPublishedIdsByCategoryPath).toHaveBeenCalledWith(
+      '/cat_root2/cat_child/',
+    );
+    expect(jobs.enqueue).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'product-search-bulk-sync' }),
+      { productIds: ['prod_1', 'prod_2'] },
+    );
+  });
 });

@@ -7,7 +7,10 @@ import {
   type ParsedCursor,
 } from '@/core/index.js';
 import type { estypes } from '@elastic/elasticsearch';
-import { CatalogDomainException } from '../../domain/index.js';
+import {
+  CatalogDomainException,
+  type CategoryProductCount,
+} from '../../domain/index.js';
 import { ProductStatus } from '../../domain/entities/product.entity.js';
 import type {
   ProductSearchFilters,
@@ -83,6 +86,7 @@ export const PRODUCT_INDEX_MAPPING: {
         fields: { keyword: { type: 'keyword' } },
       },
       minPrice: { type: 'double' },
+      skuPrices: { type: 'double' },
       inStock: { type: 'boolean' },
       onSale: { type: 'boolean' },
       createdAt: { type: 'date' },
@@ -272,6 +276,49 @@ export class ElasticsearchCatalogService {
       .filter((id): id is string => typeof id === 'string');
 
     return { productIds, total };
+  }
+
+  /**
+   * Đếm số lượng sản phẩm khớp bộ lọc cho từng danh mục con (kể cả cây con bên dưới)
+   * bằng Elasticsearch `filters` aggregation theo `categoryPath` để đồng bộ với search list.
+   */
+  async getCategoryCounts(
+    children: ReadonlyArray<{ id: string; name: string; path: string }>,
+    filters: Omit<ProductSearchFilters, 'categoryPath'>,
+  ): Promise<CategoryProductCount[]> {
+    if (children.length === 0) return [];
+
+    const query = this.buildBoolQuery(filters);
+    const filterMap = Object.fromEntries(
+      children.map((child) => [
+        child.id,
+        { prefix: { categoryPath: child.path } },
+      ]),
+    );
+
+    const response = await this.esService.client.search<ProductIndexDocument>({
+      index: this.indexName,
+      size: 0,
+      query,
+      aggs: {
+        byCategory: {
+          filters: {
+            filters: filterMap,
+          },
+        },
+      },
+    });
+
+    const buckets = (
+      response.aggregations?.byCategory as
+        { buckets?: Record<string, { doc_count?: number }> } | undefined
+    )?.buckets;
+
+    return children.map((child) => ({
+      categoryId: child.id,
+      name: child.name,
+      count: Number(buckets?.[child.id]?.doc_count ?? 0),
+    }));
   }
 
   /**
@@ -489,28 +536,43 @@ export class ElasticsearchCatalogService {
       const range: estypes.QueryDslNumberRangeQuery = {};
       if (minPrice !== undefined) range.gte = minPrice;
       if (maxPrice !== undefined) range.lte = maxPrice;
-      filterClauses.push({ range: { minPrice: range } });
+      filterClauses.push({ range: { skuPrices: range } });
     }
 
-    const mustClause: estypes.QueryDslQueryContainer = search?.trim()
-      ? {
-          multi_match: {
-            query: search.trim(),
-            fields: [
-              'name^5',
-              'name.edge_ngram^3',
-              'categoryName^2',
-              'description^1',
-            ],
-            fuzziness: 'AUTO',
-            operator: 'or',
-          },
-        }
-      : { match_all: {} };
+    const trimmedSearch = search?.trim();
+    if (!trimmedSearch) {
+      return {
+        bool: {
+          must: [{ match_all: {} }],
+          filter: filterClauses,
+        },
+      };
+    }
 
     return {
       bool: {
-        must: [mustClause],
+        must: [
+          {
+            multi_match: {
+              query: trimmedSearch,
+              fields: ['name^5', 'categoryName^2', 'description^1'],
+              type: 'best_fields',
+              fuzziness: 'AUTO',
+              prefix_length: 1,
+              operator: 'and',
+            },
+          },
+        ],
+        should: [
+          {
+            match_phrase: {
+              name: {
+                query: trimmedSearch,
+                boost: 3,
+              },
+            },
+          },
+        ],
         filter: filterClauses,
       },
     };
@@ -526,7 +588,7 @@ export class ElasticsearchCatalogService {
       case 'price_desc':
         return [
           { minPrice: { order: 'desc', missing: '_last' } },
-          { id: { order: 'asc' } },
+          { id: { order: 'desc' } },
         ];
       case 'newest':
         return [{ createdAt: { order: 'desc' } }, { id: { order: 'desc' } }];

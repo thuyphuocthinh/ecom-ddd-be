@@ -72,11 +72,13 @@ describe('SyncProductsToEsHandler', () => {
       skus: [
         {
           id: 'sku_1',
+          price: '25000000',
           compareAtPrice: '28000000',
           stock: { onHand: 10 },
         },
         {
           id: 'sku_2',
+          price: '27000000',
           compareAtPrice: null,
           stock: { onHand: 0 },
         },
@@ -100,11 +102,57 @@ describe('SyncProductsToEsHandler', () => {
           categoryPath: 'electronics/phones',
           categoryName: 'Smartphones',
           minPrice: 25000000,
+          skuPrices: [25000000, 27000000],
           inStock: true,
           onSale: true,
           createdAt: '2026-01-01T00:00:00.000Z',
           updatedAt: '2026-01-02T10:00:00.000Z',
         },
+      ],
+      [],
+    );
+  });
+
+  it('derives minPrice from SKUs when Product.minPrice in Postgres is null', async () => {
+    const dbProduct = {
+      id: 'prod_seed',
+      name: 'Seeded Phone',
+      description: null,
+      slug: 'seeded-phone',
+      thumbnail: null,
+      status: ProductStatus.PUBLISHED,
+      categoryId: 'cat_phones',
+      category: { path: '/1/', name: 'Phones' },
+      minPrice: null,
+      createdAt: new Date('2026-01-01T00:00:00.000Z'),
+      updatedAt: new Date('2026-01-02T10:00:00.000Z'),
+      skus: [
+        {
+          id: 's1',
+          price: '500000',
+          compareAtPrice: null,
+          stock: { onHand: 1 },
+        },
+        {
+          id: 's2',
+          price: '300000',
+          compareAtPrice: null,
+          stock: { onHand: 0 },
+        },
+      ],
+    };
+
+    mockPrisma.product.findMany.mockResolvedValue([dbProduct]);
+
+    await handler.execute(new SyncProductsToEsCommand(['prod_seed']));
+
+    expect(mockEsCatalogService.bulkUpsertProducts).toHaveBeenCalledWith(
+      [
+        expect.objectContaining({
+          id: 'prod_seed',
+          minPrice: 300000,
+          skuPrices: [500000, 300000],
+        }),
       ],
       [],
     );

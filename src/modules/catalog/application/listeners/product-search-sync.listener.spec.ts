@@ -118,6 +118,7 @@ describe('ProductSearchSyncListener', () => {
       skus: [
         {
           id: 's1',
+          price: 150000,
           compareAtPrice: 200000,
           stocks: [{ onHand: 10 }],
         },
@@ -137,6 +138,7 @@ describe('ProductSearchSyncListener', () => {
       categoryPath: '/1/',
       categoryName: 'Thời trang nam',
       minPrice: 150000,
+      skuPrices: [150000],
       inStock: true,
       onSale: true,
       createdAt: now.toISOString(),

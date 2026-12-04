@@ -135,7 +135,7 @@ describe('Elasticsearch Catalog Acceptance Criteria (AC-35 to AC-39)', () => {
       );
     });
 
-    it('builds multi_match query with fuzziness: AUTO and name^5 boosting', async () => {
+    it('builds multi_match query with operator: and, fuzziness: AUTO and name^5 boosting', async () => {
       await catalogService.searchByPage({
         search: 'samsugn',
         page: 1,
@@ -151,14 +151,21 @@ describe('Elasticsearch Catalog Acceptance Criteria (AC-35 to AC-39)', () => {
                 {
                   multi_match: {
                     query: 'samsugn',
-                    fields: [
-                      'name^5',
-                      'name.edge_ngram^3',
-                      'categoryName^2',
-                      'description^1',
-                    ],
+                    fields: ['name^5', 'categoryName^2', 'description^1'],
+                    type: 'best_fields',
                     fuzziness: 'AUTO',
-                    operator: 'or',
+                    prefix_length: 1,
+                    operator: 'and',
+                  },
+                },
+              ],
+              should: [
+                {
+                  match_phrase: {
+                    name: {
+                      query: 'samsugn',
+                      boost: 3,
+                    },
                   },
                 },
               ],
@@ -274,7 +281,14 @@ describe('Elasticsearch Catalog Acceptance Criteria (AC-35 to AC-39)', () => {
         minPrice: 500000,
         createdAt: now,
         updatedAt: now,
-        skus: [{ id: 's1', compareAtPrice: null, stocks: [{ onHand: 5 }] }],
+        skus: [
+          {
+            id: 's1',
+            price: 500000,
+            compareAtPrice: null,
+            stocks: [{ onHand: 5 }],
+          },
+        ],
       });
 
       await listener.handle({
@@ -291,6 +305,7 @@ describe('Elasticsearch Catalog Acceptance Criteria (AC-35 to AC-39)', () => {
           inStock: true,
           onSale: false,
           minPrice: 500000,
+          skuPrices: [500000],
         }),
       );
     });

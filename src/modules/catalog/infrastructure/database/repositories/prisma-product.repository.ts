@@ -52,11 +52,11 @@ const asUtcWallTime = (moment: Date) =>
 const orderBy = (sort: ProductSort, search?: string): Prisma.Sql => {
   switch (sort) {
     case 'price_asc':
-      return Prisma.sql`p."minPrice" ASC, p."id" ASC`;
+      return Prisma.sql`p."minPrice" ASC NULLS LAST, p."id" ASC`;
     case 'price_desc':
-      return Prisma.sql`p."minPrice" DESC, p."id" DESC`;
+      return Prisma.sql`p."minPrice" DESC NULLS LAST, p."id" DESC`;
     case 'relevance':
-      return Prisma.sql`ts_rank(p."searchVector", plainto_tsquery('simple', ${search})) DESC, p."id" DESC`;
+      return Prisma.sql`ts_rank(p."searchVector", plainto_tsquery('simple', public.immutable_unaccent(${search}))) DESC, p."id" DESC`;
     default:
       return Prisma.sql`p."createdAt" DESC, p."id" DESC`;
   }
@@ -77,7 +77,7 @@ function searchConditions(filters: ProductSearchFilters): Prisma.Sql[] {
   }
   if (search) {
     conditions.push(
-      Prisma.sql`p."searchVector" @@ plainto_tsquery('simple', ${search})`,
+      Prisma.sql`p."searchVector" @@ plainto_tsquery('simple', public.immutable_unaccent(${search}))`,
     );
   }
   if (minPrice !== undefined || maxPrice !== undefined) {
@@ -185,6 +185,19 @@ export class PrismaProductRepository implements IProductRepository {
       counts.ALL += group._count.id;
     }
     return counts;
+  }
+
+  async findPublishedIdsByCategoryPath(
+    categoryPath: string,
+  ): Promise<string[]> {
+    const rows = await this.prisma.product.findMany({
+      where: {
+        status: 'PUBLISHED',
+        category: { path: { startsWith: categoryPath } },
+      },
+      select: { id: true },
+    });
+    return rows.map((r) => r.id);
   }
 
   async findSitemapData(): Promise<Array<{ slug: string; updatedAt: Date }>> {
@@ -373,7 +386,7 @@ export class PrismaProductRepository implements IProductRepository {
       // Prisma-driven filters/pagination below.
       const matches = await this.prisma.$queryRaw<{ id: string }[]>`
         SELECT id FROM "Product"
-        WHERE "searchVector" @@ plainto_tsquery('simple', ${search});
+        WHERE "searchVector" @@ plainto_tsquery('simple', public.immutable_unaccent(${search}));
       `;
       where.id = { in: matches.map((m) => m.id) };
     }

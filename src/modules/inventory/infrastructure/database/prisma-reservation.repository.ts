@@ -1,6 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { Prisma, ReservationStatus as PrismaStatus } from '@prisma/client';
-import { PrismaService, snowflake } from '@/core/index.js';
+import { PrismaService, RedisService, snowflake } from '@/core/index.js';
 import {
   Reservation,
   ReservationAlreadyExistsError,
@@ -11,6 +11,10 @@ import {
   type ReturnResult,
   type StockItem,
 } from '../../domain/index.js';
+import {
+  bumpCatalogSearchCache,
+  enqueueProductSyncForThresholdSkus,
+} from './stock-search-outbox.util.js';
 
 const STATUS: Record<PrismaStatus, ReservationStatus> = {
   RESERVED: ReservationStatus.RESERVED,
@@ -32,7 +36,10 @@ const DATABASE_NOW = Prisma.sql`(now() AT TIME ZONE 'UTC')`;
  */
 @Injectable()
 export class PrismaReservationRepository implements IReservationRepository {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly redis?: RedisService,
+  ) {}
 
   async findByOrderId(orderId: string): Promise<Reservation | null> {
     const rows = await this.prisma.reservation.findMany({
@@ -81,40 +88,66 @@ export class PrismaReservationRepository implements IReservationRepository {
   }
 
   async confirm(orderId: string): Promise<ConfirmOutcome> {
-    return this.prisma.$transaction(async (tx) => {
-      const changed = await tx.$queryRaw<StockItem[]>`
-        UPDATE "Reservation"
-        SET "status" = 'CONFIRMED', "updatedAt" = ${DATABASE_NOW}
-        WHERE "orderId" = ${orderId} AND "status" = 'RESERVED'
-        RETURNING "skuId", "qty"`;
+    const { outcome, thresholdCrossed } = await this.prisma.$transaction(
+      async (tx) => {
+        const changed = await tx.$queryRaw<StockItem[]>`
+          UPDATE "Reservation"
+          SET "status" = 'CONFIRMED', "updatedAt" = ${DATABASE_NOW}
+          WHERE "orderId" = ${orderId} AND "status" = 'RESERVED'
+          RETURNING "skuId", "qty"`;
 
-      if (changed.length === 0) {
-        // Nothing was RESERVED: say what it is instead. A returned order counts as released: the hold is gone.
-        const existing = await tx.reservation.findFirst({
-          where: { orderId },
-          select: { status: true },
-        });
-        if (!existing) return 'NOT_FOUND';
-        return existing.status === PrismaStatus.CONFIRMED
-          ? 'ALREADY_CONFIRMED'
-          : 'RELEASED';
-      }
-
-      // Paid: the units leave the warehouse. In the same transaction, so either both happen or none.
-      for (const line of changed) {
-        const taken = await tx.$executeRaw`
-          UPDATE "SkuStock"
-          SET "onHand" = "onHand" - ${line.qty}, "updatedAt" = ${DATABASE_NOW}
-          WHERE "skuId" = ${line.skuId} AND "onHand" >= ${line.qty}`;
-        if (taken !== 1) {
-          // Cannot happen while onHand is never set below what is held; roll everything back
-          throw new Error(
-            `Stock of ${line.skuId} is lower than the ${line.qty} units held for order ${orderId}`,
-          );
+        if (changed.length === 0) {
+          // Nothing was RESERVED: say what it is instead. A returned order counts as released: the hold is gone.
+          const existing = await tx.reservation.findFirst({
+            where: { orderId },
+            select: { status: true },
+          });
+          if (!existing) {
+            return { outcome: 'NOT_FOUND' as const, thresholdCrossed: false };
+          }
+          return {
+            outcome:
+              existing.status === PrismaStatus.CONFIRMED
+                ? ('ALREADY_CONFIRMED' as const)
+                : ('RELEASED' as const),
+            thresholdCrossed: false,
+          };
         }
-      }
-      return 'CONFIRMED';
-    });
+
+        // Paid: the units leave the warehouse. In the same transaction, so either both happen or none.
+        const crossedSkuIds: string[] = [];
+        for (const line of changed) {
+          const updated = await tx.$queryRaw<
+            { skuId: string; onHand: number }[]
+          >`
+            UPDATE "SkuStock"
+            SET "onHand" = "onHand" - ${line.qty}, "updatedAt" = ${DATABASE_NOW}
+            WHERE "skuId" = ${line.skuId} AND "onHand" >= ${line.qty}
+            RETURNING "skuId", "onHand"`;
+          if (updated.length !== 1) {
+            // Cannot happen while onHand is never set below what is held; roll everything back
+            throw new Error(
+              `Stock of ${line.skuId} is lower than the ${line.qty} units held for order ${orderId}`,
+            );
+          }
+          if (Number(updated[0].onHand) === 0) {
+            crossedSkuIds.push(updated[0].skuId);
+          }
+        }
+
+        const enqueued = await enqueueProductSyncForThresholdSkus(
+          tx,
+          crossedSkuIds,
+        );
+        return { outcome: 'CONFIRMED' as const, thresholdCrossed: enqueued };
+      },
+    );
+
+    if (thresholdCrossed) {
+      await bumpCatalogSearchCache(this.redis);
+    }
+
+    return outcome;
   }
 
   async release(
@@ -132,41 +165,73 @@ export class PrismaReservationRepository implements IReservationRepository {
   }
 
   async returnConfirmed(orderId: string): Promise<ReturnResult> {
-    return this.prisma.$transaction(async (tx) => {
-      const changed = await tx.$queryRaw<StockItem[]>`
-        UPDATE "Reservation"
-        SET "status" = 'RETURNED', "updatedAt" = ${DATABASE_NOW}
-        WHERE "orderId" = ${orderId} AND "status" = 'CONFIRMED'
-        RETURNING "skuId", "qty"`;
+    const { result, thresholdCrossed } = await this.prisma.$transaction(
+      async (tx) => {
+        const changed = await tx.$queryRaw<StockItem[]>`
+          UPDATE "Reservation"
+          SET "status" = 'RETURNED', "updatedAt" = ${DATABASE_NOW}
+          WHERE "orderId" = ${orderId} AND "status" = 'CONFIRMED'
+          RETURNING "skuId", "qty"`;
 
-      if (changed.length === 0) {
-        // Nothing was CONFIRMED: say what it is instead
-        const existing = await tx.reservation.findFirst({
-          where: { orderId },
-          select: { status: true },
-        });
-        if (!existing) return { kind: 'NOT_FOUND' };
-        return existing.status === PrismaStatus.RETURNED
-          ? { kind: 'ALREADY_RETURNED' }
-          : { kind: 'NOT_CONFIRMED' };
-      }
-
-      // The units go back into the warehouse. In the same transaction as the status change, so
-      // either both happen or none: no unit is ever counted twice or lost.
-      for (const line of changed) {
-        const put = await tx.$executeRaw`
-          UPDATE "SkuStock"
-          SET "onHand" = "onHand" + ${line.qty}, "updatedAt" = ${DATABASE_NOW}
-          WHERE "skuId" = ${line.skuId}`;
-        if (put !== 1) {
-          // A reservation cannot exist without a stock row (it needed one to be confirmed)
-          throw new Error(
-            `No stock row of ${line.skuId} to put the ${line.qty} units of order ${orderId} back into`,
-          );
+        if (changed.length === 0) {
+          // Nothing was CONFIRMED: say what it is instead
+          const existing = await tx.reservation.findFirst({
+            where: { orderId },
+            select: { status: true },
+          });
+          if (!existing) {
+            return {
+              result: { kind: 'NOT_FOUND' as const },
+              thresholdCrossed: false,
+            };
+          }
+          return {
+            result:
+              existing.status === PrismaStatus.RETURNED
+                ? { kind: 'ALREADY_RETURNED' as const }
+                : { kind: 'NOT_CONFIRMED' as const },
+            thresholdCrossed: false,
+          };
         }
-      }
-      return { kind: 'RETURNED', items: changed };
-    });
+
+        // The units go back into the warehouse. In the same transaction as the status change, so
+        // either both happen or none: no unit is ever counted twice or lost.
+        const crossedSkuIds: string[] = [];
+        for (const line of changed) {
+          const updated = await tx.$queryRaw<
+            { skuId: string; onHand: number }[]
+          >`
+            UPDATE "SkuStock"
+            SET "onHand" = "onHand" + ${line.qty}, "updatedAt" = ${DATABASE_NOW}
+            WHERE "skuId" = ${line.skuId}
+            RETURNING "skuId", "onHand"`;
+          if (updated.length !== 1) {
+            // A reservation cannot exist without a stock row (it needed one to be confirmed)
+            throw new Error(
+              `No stock row of ${line.skuId} to put the ${line.qty} units of order ${orderId} back into`,
+            );
+          }
+          if (Number(updated[0].onHand) === Number(line.qty)) {
+            crossedSkuIds.push(updated[0].skuId);
+          }
+        }
+
+        const enqueued = await enqueueProductSyncForThresholdSkus(
+          tx,
+          crossedSkuIds,
+        );
+        return {
+          result: { kind: 'RETURNED' as const, items: changed },
+          thresholdCrossed: enqueued,
+        };
+      },
+    );
+
+    if (thresholdCrossed) {
+      await bumpCatalogSearchCache(this.redis);
+    }
+
+    return result;
   }
 
   async extend(orderId: string, seconds: number): Promise<ExtendResult> {

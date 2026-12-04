@@ -3,7 +3,10 @@ import { Logger } from '@nestjs/common';
 import { PrismaService } from '@/core/infrastructure/database/prisma.service.js';
 import { ElasticsearchCatalogService } from '../../infrastructure/elasticsearch/elasticsearch-catalog.service.js';
 import { ProductStatus } from '../../domain/entities/product.entity.js';
-import type { ProductIndexDocument } from '../../domain/types/product-index.types.js';
+import {
+  toProductIndexDocument,
+  type ProductIndexDocument,
+} from '../../domain/types/product-index.types.js';
 import { SyncProductsToEsCommand } from './sync-products-to-es.command.js';
 
 @CommandHandler(SyncProductsToEsCommand)
@@ -60,27 +63,7 @@ export class SyncProductsToEsHandler implements ICommandHandler<
         continue;
       }
 
-      const inStock = product.skus.some((sku) => (sku.stock?.onHand ?? 0) > 0);
-      const onSale = product.skus.some((sku) => sku.compareAtPrice !== null);
-      const minPrice =
-        product.minPrice !== null ? Number(product.minPrice) : null;
-
-      docsToIndex.push({
-        id: product.id,
-        name: product.name,
-        description: product.description,
-        slug: product.slug,
-        thumbnail: product.thumbnail,
-        status: product.status as ProductStatus,
-        categoryId: product.categoryId,
-        categoryPath: product.category.path,
-        categoryName: product.category.name,
-        minPrice,
-        inStock,
-        onSale,
-        createdAt: product.createdAt.toISOString(),
-        updatedAt: product.updatedAt.toISOString(),
-      });
+      docsToIndex.push(toProductIndexDocument(product));
     }
 
     // 3. Thực thi Bulk Request

@@ -12,7 +12,7 @@ import {
   PRODUCT_DELETED,
 } from '../../domain/events/product-events.js';
 import { ProductStatus } from '../../domain/entities/product.entity.js';
-import type { ProductIndexDocument } from '../../domain/types/product-index.types.js';
+import { toProductIndexDocument } from '../../domain/types/product-index.types.js';
 
 @Injectable()
 export class ProductSearchSyncListener implements OnModuleInit {
@@ -68,35 +68,7 @@ export class ProductSearchSyncListener implements OnModuleInit {
         return;
       }
 
-      const inStock = product.skus.some((sku) => {
-        const legacySku = sku as typeof sku & {
-          stocks?: Array<{ onHand: number }>;
-        };
-        return (
-          (sku.stock?.onHand ?? 0) > 0 ||
-          (legacySku.stocks?.some((s) => s.onHand > 0) ?? false)
-        );
-      });
-      const onSale = product.skus.some((sku) => sku.compareAtPrice !== null);
-      const minPrice =
-        product.minPrice !== null ? Number(product.minPrice) : null;
-
-      const doc: ProductIndexDocument = {
-        id: product.id,
-        name: product.name,
-        description: product.description,
-        slug: product.slug,
-        thumbnail: product.thumbnail,
-        status: product.status as ProductStatus,
-        categoryId: product.categoryId,
-        categoryPath: product.category.path,
-        categoryName: product.category.name,
-        minPrice,
-        inStock,
-        onSale,
-        createdAt: product.createdAt.toISOString(),
-        updatedAt: product.updatedAt.toISOString(),
-      };
+      const doc = toProductIndexDocument(product);
 
       await this.esCatalogService.upsertProduct(doc);
       this.logger.debug(`Product ${productId} synced to Elasticsearch`);

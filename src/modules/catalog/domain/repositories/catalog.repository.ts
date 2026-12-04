@@ -56,6 +56,9 @@ export interface IProductRepository {
   /** How many products there are in each status, read from the database. */
   countByStatus(): Promise<ProductStatusCounts>;
 
+  /** Published product IDs belonging to the category subtree matching `categoryPath`. */
+  findPublishedIdsByCategoryPath(categoryPath: string): Promise<string[]>;
+
   // For Keyset pagination
   findList(params: FindProductsParams): Promise<CursorPage<Product>>;
 

@@ -133,3 +133,12 @@ SET "name" = (ARRAY['Điện thoại','Máy tính xách tay','Áo thun','Giày t
     "slug" = 'san-pham-' || lpad(g.n::text, 5, '0')
 FROM (SELECT "id", substring("id" from 'seed_prod_gen_0*([0-9]+)$')::int AS n FROM "Product" WHERE "id" LIKE 'seed_prod_gen_%') g
 WHERE p."id" = g."id";
+
+-- Backfill minPrice cho toàn bộ sản phẩm seed (tránh NULL làm sai sort và filter giá)
+UPDATE "Product" p
+SET "minPrice" = (
+  SELECT min(s."price")
+  FROM "Sku" s
+  WHERE s."productId" = p."id"
+)
+WHERE p."id" LIKE 'seed_prod_%';
