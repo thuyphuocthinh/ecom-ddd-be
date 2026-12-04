@@ -205,6 +205,14 @@ export function validateEnv(
     }
   }
 
+  if (
+    typeof config.STOREFRONT_URL === 'string' &&
+    config.STOREFRONT_URL.trim() !== '' &&
+    !/^https?:\/\/.+/.test(config.STOREFRONT_URL.trim())
+  ) {
+    errors.push('STOREFRONT_URL must be a valid http:// or https:// URL');
+  }
+
   validateCloudinary(config, errors);
   validatePayment(config, errors);
   validateBackupConfig(config, errors);

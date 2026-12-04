@@ -851,3 +851,27 @@ export const SupportErrorCodes = {
     status: HttpStatus.CONFLICT,
   },
 } as const satisfies Record<string, ErrorCode>;
+
+export const NotificationErrorCodes = {
+  DOMAIN_EXCEPTION: {
+    code: 'NTF-000',
+    message: 'Dữ liệu thông báo không hợp lệ',
+    status: HttpStatus.BAD_REQUEST,
+  },
+  NOTIFICATION_NOT_FOUND: {
+    code: 'NTF-001',
+    message: 'Không tìm thấy thông báo',
+    status: HttpStatus.NOT_FOUND,
+  },
+  VOUCHER_NOT_BROADCASTABLE: {
+    code: 'NTF-002',
+    message: 'Không thể gửi thông báo cho voucher đang tắt hoặc đã hết hạn',
+    status: HttpStatus.CONFLICT,
+  },
+  VOUCHER_NOTIFY_COOLDOWN: {
+    code: 'NTF-003',
+    message:
+      'Thông báo cho voucher này vừa được gửi, vui lòng chờ vài phút trước khi gửi lại',
+    status: HttpStatus.CONFLICT,
+  },
+} as const satisfies Record<string, ErrorCode>;

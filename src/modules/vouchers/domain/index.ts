@@ -1,6 +1,7 @@
 export * from './voucher-type.js';
 export * from './voucher-status.enum.js';
 export * from './entities/voucher.entity.js';
+export * from './events/voucher-events.js';
 export * from './services/discount.js';
 export * from './services/voucher-rules.js';
 export * from './exceptions/voucher.exception.js';

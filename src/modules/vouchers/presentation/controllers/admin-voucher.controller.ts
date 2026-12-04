@@ -34,6 +34,7 @@ import {
   AdminUpdateVoucherDto,
   AdminUpdateVoucherStatusDto,
   AdminVoucherKpisDto,
+  AdminVoucherNotifyResponseDto,
   AdminVoucherResponseDto,
 } from '../dtos/admin-voucher.dto.js';
 
@@ -117,6 +118,26 @@ export class AdminVoucherController {
     @Body() body: AdminUpdateVoucherStatusDto,
   ): Promise<AdminVoucherResponseDto> {
     return this.adminVoucherService.updateVoucherStatus(id, body.active);
+  }
+
+  @Post(':id/notify')
+  @Idempotent({ scope: 'admin:voucher:notify' })
+  @HttpCode(HttpStatus.ACCEPTED)
+  @ApiOperation({
+    summary: 'Broadcast notification about an active voucher to customers',
+  })
+  @ApiParam({ name: 'id', description: 'Voucher ID' })
+  @ApiResponse({ status: 202, type: AdminVoucherNotifyResponseDto })
+  @ApiResponse({ status: 404, description: 'Voucher not found (VOU-001)' })
+  @ApiResponse({
+    status: 409,
+    description: 'Voucher inactive/expired (NTF-002) or in cooldown (NTF-003)',
+  })
+  @RequirePermissions(Permission.VOUCHERS_UPDATE)
+  async notify(
+    @Param('id') id: string,
+  ): Promise<AdminVoucherNotifyResponseDto> {
+    return this.adminVoucherService.notifyVoucher(id);
   }
 
   @Delete(':id')

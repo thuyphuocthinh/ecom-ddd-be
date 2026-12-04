@@ -97,5 +97,6 @@ export interface ISupportTicketRepository {
     status?: SupportTicketStatus;
     priority?: SupportTicketPriority;
     assignedToId?: string | null;
+    actorId?: string;
   }): Promise<SupportTicket | null>;
 }

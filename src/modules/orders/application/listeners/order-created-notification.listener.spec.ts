@@ -98,4 +98,83 @@ describe('OrderCreatedNotificationListener', () => {
     expect(contactPort.getContact).not.toHaveBeenCalled();
     expect(orderMailer.sendOrderConfirmation).not.toHaveBeenCalled();
   });
+
+  it('hydrates full items, thumbnails, financial breakdown, and shipping address when order repository is available', async () => {
+    const ordersRepo = {
+      findById: vi.fn().mockResolvedValue({
+        id: 'ord-123',
+        userId: 'user-456',
+        paymentMethod: 'ONLINE',
+        subtotal: 1600000,
+        discountAmount: 100000,
+        voucherCode: 'WELCOME100K',
+        shippingFee: 0,
+        total: 1500000,
+        shippingAddress: {
+          recipientName: 'Nguyễn Văn A (Nhà riêng)',
+          phone: '0987654321',
+          street: '88 Láng Hạ',
+          wardName: 'Phường Láng Hạ',
+          provinceName: 'Hà Nội',
+        },
+        items: [
+          {
+            skuId: 'SKU-1',
+            productName: 'Bàn phím cơ K8',
+            thumbnail: 'https://cdn.example.com/k8.jpg',
+            attributes: { Switch: 'Brown' },
+            quantity: 2,
+            unitPrice: 800000,
+            lineTotal: 1600000,
+          },
+        ],
+      }),
+    };
+
+    const hydratedListener = new OrderCreatedNotificationListener(
+      bus as unknown as IEventBus,
+      contactPort as unknown as ICustomerContactPort,
+      orderMailer as unknown as OrderMailer,
+      ordersRepo as any,
+    );
+    contactPort.getContact.mockResolvedValue({
+      userId: 'user-456',
+      email: 'customer@example.com',
+      displayName: 'Nguyễn Văn A',
+    });
+
+    await hydratedListener.handle(validEvent);
+
+    expect(ordersRepo.findById).toHaveBeenCalledWith('ord-123');
+    expect(orderMailer.sendOrderConfirmation).toHaveBeenCalledWith({
+      toEmail: 'customer@example.com',
+      recipientName: 'Nguyễn Văn A (Nhà riêng)',
+      orderId: 'ord-123',
+      total: 1500000,
+      paymentMethod: 'ONLINE',
+      expiresAt: '2026-11-15T11:00:00.000Z',
+      subtotal: 1600000,
+      discountAmount: 100000,
+      voucherCode: 'WELCOME100K',
+      shippingFee: 0,
+      shippingAddress: {
+        recipientName: 'Nguyễn Văn A (Nhà riêng)',
+        phone: '0987654321',
+        street: '88 Láng Hạ',
+        wardName: 'Phường Láng Hạ',
+        provinceName: 'Hà Nội',
+      },
+      items: [
+        {
+          skuId: 'SKU-1',
+          productName: 'Bàn phím cơ K8',
+          thumbnail: 'https://cdn.example.com/k8.jpg',
+          attributes: { Switch: 'Brown' },
+          quantity: 2,
+          unitPrice: 800000,
+          lineTotal: 1600000,
+        },
+      ],
+    });
+  });
 });

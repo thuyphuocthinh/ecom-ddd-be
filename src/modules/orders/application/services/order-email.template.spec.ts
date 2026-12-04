@@ -98,5 +98,64 @@ describe('order-email.template', () => {
       expect(email.html).toContain('Phạm Thị C');
       expect(email.text).toContain('Giao Hàng Thành Công');
     });
+
+    it('renders product thumbnails, variant attributes, breakdown, shipping address, and CTA when hydrated', () => {
+      const email = buildOrderConfirmationEmail({
+        to: 'vip@example.com',
+        recipientName: 'Trần Minh',
+        appName: 'Ecom',
+        orderId: 'f1e2d3c4-1111-2222-3333-444455556666',
+        total: 480000,
+        subtotal: 500000,
+        discountAmount: 50000,
+        voucherCode: 'SALE50K',
+        shippingFee: 30000,
+        paymentMethod: 'COD',
+        storefrontUrl: 'https://shop.example.com',
+        shippingAddress: {
+          recipientName: 'Trần Minh',
+          phone: '0901234567',
+          street: '10 Nguyễn Trãi',
+          wardName: 'Phường Bến Thành',
+          provinceName: 'TP. Hồ Chí Minh',
+        },
+        items: [
+          {
+            skuId: 'SKU-IMG',
+            productName: 'Tai nghe Bluetooth Pro',
+            thumbnail: 'https://cdn.example.com/headphones.jpg',
+            attributes: { Màu: 'Đen nhám' },
+            quantity: 1,
+            unitPrice: 300000,
+            lineTotal: 300000,
+          },
+          {
+            skuId: 'SKU-NO-IMG',
+            productName: 'Ốp lưng <script>alert(1)</script>',
+            thumbnail: null,
+            attributes: { Size: 'M' },
+            quantity: 2,
+            unitPrice: 100000,
+            lineTotal: 200000,
+          },
+        ],
+      });
+
+      expect(email.html).toContain(
+        '<img src="https://cdn.example.com/headphones.jpg" alt="Tai nghe Bluetooth Pro"',
+      );
+      expect(email.html).toContain('Màu: Đen nhám');
+      expect(email.html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+      expect(email.html).not.toContain('<script>alert(1)</script>');
+      expect(email.html).toContain('Giảm giá (SALE50K)');
+      expect(email.html).toContain(
+        '10 Nguyễn Trãi, Phường Bến Thành, TP. Hồ Chí Minh',
+      );
+      expect(email.html).toContain(
+        'href="https://shop.example.com/account/orders/f1e2d3c4-1111-2222-3333-444455556666"',
+      );
+      expect(email.text).toContain('Tai nghe Bluetooth Pro (Màu: Đen nhám) x1');
+      expect(email.text).toContain('Giảm giá (SALE50K): -');
+    });
   });
 });

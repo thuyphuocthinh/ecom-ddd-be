@@ -1,6 +1,7 @@
 import type {
   Order as PrismaOrder,
   OrderItem as PrismaOrderItem,
+  Payment as PrismaPayment,
 } from '@prisma/client';
 import {
   Order,
@@ -10,7 +11,10 @@ import {
   type ShippingAddress,
 } from '../../../domain/index.js';
 
-export type PrismaOrderWithItems = PrismaOrder & { items: PrismaOrderItem[] };
+export type PrismaOrderWithItems = PrismaOrder & {
+  items: PrismaOrderItem[];
+  payments?: Pick<PrismaPayment, 'id' | 'status' | 'amount' | 'createdAt'>[];
+};
 
 export class OrderMapper {
   static toDomain(row: PrismaOrderWithItems): Order {
@@ -52,6 +56,12 @@ export class OrderMapper {
         cancelledAt: row.cancelledAt,
         expiredAt: row.expiredAt,
       },
+      payments: (row.payments ?? []).map((p) => ({
+        id: p.id,
+        status: p.status,
+        amount: Number(p.amount),
+        createdAt: p.createdAt,
+      })),
     });
   }
 }

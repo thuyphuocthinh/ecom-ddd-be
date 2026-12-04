@@ -13,7 +13,10 @@ import {
   CUSTOMER_CONTACT_PORT,
   type ICustomerContactPort,
 } from '../ports/customer-contact.port.js';
-import { buildOrderDeliveredEmail } from '../services/order-email.template.js';
+import {
+  buildOrderDeliveredEmail,
+  extractOrderEmailDetails,
+} from '../services/order-email.template.js';
 
 export const ORDER_DELIVERED_CONSUMER = 'orders.delivered-notification';
 
@@ -60,13 +63,22 @@ export class OrderDeliveredNotificationListener implements OnModuleInit {
       contact?.displayName ||
       contact?.fullName ||
       'Quý khách';
+    const details = order ? extractOrderEmailDetails(order) : null;
 
     const message = buildOrderDeliveredEmail({
       to: recipientEmail,
       recipientName,
       appName: this.app?.name || 'Ecom',
+      storefrontUrl: this.app?.storefrontUrl,
       orderId,
-      total: order?.total ?? 0,
+      shippingAddress: details?.shippingAddress,
+      items: details?.items,
+      subtotal: details?.subtotal,
+      discountAmount: details?.discountAmount,
+      voucherCode: details?.voucherCode,
+      shippingFee: details?.shippingFee,
+      paymentMethod: details?.paymentMethod,
+      total: details?.total ?? order?.total ?? 0,
     });
 
     await this.emailDispatcher.dispatch(message);

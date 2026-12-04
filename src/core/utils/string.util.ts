@@ -1,6 +1,8 @@
 import slugify from 'slugify';
 import { randomBytes } from 'crypto';
 
+const VND_FORMATTER = new Intl.NumberFormat('vi-VN');
+
 export class StringUtil {
   static slugify(text: string): string {
     return slugify(text, {
@@ -33,5 +35,21 @@ export class StringUtil {
     const trimmed = value.trim();
     if (!trimmed || trimmed.length > maxLength) return undefined;
     return trimmed;
+  }
+
+  static nonEmpty(value: unknown): string | null {
+    if (typeof value !== 'string') return null;
+    const trimmed = value.trim();
+    return trimmed.length > 0 ? trimmed : null;
+  }
+
+  static formatVnd(amount: unknown): string {
+    const num = Number(amount);
+    if (!Number.isFinite(num)) return '';
+    return `${VND_FORMATTER.format(num)}₫`;
+  }
+
+  static shortId(id: string, length = 10): string {
+    return id.length > length ? `#${id.slice(0, length)}` : `#${id}`;
   }
 }

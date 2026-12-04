@@ -1,7 +1,10 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { Prisma, VoucherType, OrderStatus } from '@prisma/client';
 import {
+  DomainException,
+  NotificationErrorCodes,
   PrismaService,
+  RedisService,
   parseDefensivePagination,
   toCappedNumberedPage,
   VoucherErrorCodes,
@@ -11,6 +14,7 @@ import {
   VoucherStatus,
   VoucherDomainException,
   findVoucherRuleViolation,
+  voucherPublishedEvent,
   type VoucherRules,
 } from '../../domain/index.js';
 import type {
@@ -18,8 +22,13 @@ import type {
   AdminVoucherFilter,
   AdminVoucherInput,
   AdminVoucherKpis,
+  AdminVoucherNotifyResult,
   AdminVoucherView,
 } from '../admin-voucher.types.js';
+
+const VOUCHER_NOTIFY_COOLDOWN_SEC = 300;
+const voucherNotifyCooldownKey = (voucherId: string) =>
+  `voucher:notify:cooldown:${voucherId}`;
 
 /** A voucher counts as "used" by every order that still holds it (not cancelled, not expired). */
 const WITH_USED_COUNT = {
@@ -59,7 +68,10 @@ type VoucherRow = {
 
 @Injectable()
 export class AdminVoucherService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly redis?: RedisService,
+  ) {}
 
   private computeStatus(v: {
     active: boolean;
@@ -220,24 +232,54 @@ export class AdminVoucherService {
     }
 
     try {
-      const created = await this.prisma.voucher.create({
-        data: {
-          id: crypto.randomUUID(),
-          code,
-          name: dto.name,
-          type: dto.type,
-          value: new Prisma.Decimal(dto.value),
-          maxDiscount: dto.maxDiscount
-            ? new Prisma.Decimal(dto.maxDiscount)
-            : null,
-          minOrderValue: new Prisma.Decimal(dto.minOrderValue ?? 0),
-          totalLimit: dto.totalLimit,
-          perUserLimit: dto.perUserLimit ?? 1,
-          startsAt: new Date(dto.startsAt),
-          endsAt: new Date(dto.endsAt),
-          active: dto.active ?? true,
-        },
-      });
+      const voucherData: Prisma.VoucherCreateInput = {
+        id: crypto.randomUUID(),
+        code,
+        name: dto.name,
+        type: dto.type,
+        value: new Prisma.Decimal(dto.value),
+        maxDiscount: dto.maxDiscount
+          ? new Prisma.Decimal(dto.maxDiscount)
+          : null,
+        minOrderValue: new Prisma.Decimal(dto.minOrderValue ?? 0),
+        totalLimit: dto.totalLimit,
+        perUserLimit: dto.perUserLimit ?? 1,
+        startsAt: new Date(dto.startsAt),
+        endsAt: new Date(dto.endsAt),
+        active: dto.active ?? true,
+      };
+
+      const shouldNotify =
+        dto.notifyCustomers === true &&
+        voucherData.active &&
+        new Date(dto.endsAt).getTime() > Date.now();
+
+      const created = shouldNotify
+        ? await this.prisma.$transaction(async (tx) => {
+            const v = await tx.voucher.create({ data: voucherData });
+            const outbox = this.buildVoucherPublishedOutbox(v);
+            await tx.outboxEvent.create({
+              data: {
+                id: outbox.id,
+                type: outbox.type,
+                aggregateId: outbox.aggregateId,
+                payload: outbox.payload as unknown as Prisma.InputJsonValue,
+              },
+            });
+            return v;
+          })
+        : await this.prisma.voucher.create({ data: voucherData });
+
+      if (shouldNotify && this.redis) {
+        await this.redis
+          .setNx(
+            voucherNotifyCooldownKey(created.id),
+            '1',
+            VOUCHER_NOTIFY_COOLDOWN_SEC,
+          )
+          .catch(() => undefined);
+      }
+
       return this.mapToDto(created, 0);
     } catch (error) {
       // Two requests with the same new code both pass the check above; the unique index stops the second
@@ -246,6 +288,79 @@ export class AdminVoucherService {
       }
       throw error;
     }
+  }
+
+  async notifyVoucher(id: string): Promise<AdminVoucherNotifyResult> {
+    const voucher = await this.prisma.voucher.findUnique({ where: { id } });
+    if (!voucher) {
+      throw this.notFound(id);
+    }
+    if (!voucher.active || voucher.endsAt.getTime() <= Date.now()) {
+      throw new DomainException(
+        NotificationErrorCodes.VOUCHER_NOT_BROADCASTABLE,
+      );
+    }
+
+    const cooldownKey = voucherNotifyCooldownKey(voucher.id);
+    if (this.redis) {
+      const acquired = await this.redis.setNx(
+        cooldownKey,
+        '1',
+        VOUCHER_NOTIFY_COOLDOWN_SEC,
+      );
+      if (!acquired) {
+        throw new DomainException(
+          NotificationErrorCodes.VOUCHER_NOTIFY_COOLDOWN,
+        );
+      }
+    }
+
+    const outbox = this.buildVoucherPublishedOutbox(voucher);
+    try {
+      await this.prisma.outboxEvent.create({
+        data: {
+          id: outbox.id,
+          type: outbox.type,
+          aggregateId: outbox.aggregateId,
+          payload: outbox.payload as unknown as Prisma.InputJsonValue,
+        },
+      });
+    } catch (error) {
+      if (this.redis) {
+        await this.redis.del(cooldownKey).catch(() => undefined);
+      }
+      throw error;
+    }
+
+    return {
+      voucherId: voucher.id,
+      code: voucher.code,
+      queued: true,
+    };
+  }
+
+  private buildVoucherPublishedOutbox(voucher: {
+    id: string;
+    code: string;
+    name: string;
+    type: VoucherType;
+    value: Prisma.Decimal;
+    maxDiscount: Prisma.Decimal | null;
+    minOrderValue: Prisma.Decimal;
+    startsAt: Date;
+    endsAt: Date;
+  }) {
+    return voucherPublishedEvent({
+      voucherId: voucher.id,
+      code: voucher.code,
+      name: voucher.name,
+      type: voucher.type,
+      value: Number(voucher.value),
+      maxDiscount: voucher.maxDiscount ? Number(voucher.maxDiscount) : null,
+      minOrderValue: Number(voucher.minOrderValue),
+      startsAt: voucher.startsAt.toISOString(),
+      endsAt: voucher.endsAt.toISOString(),
+    });
   }
 
   async updateVoucher(

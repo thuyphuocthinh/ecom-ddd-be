@@ -27,6 +27,7 @@ export interface AdminVoucherInput {
   startsAt: string;
   endsAt: string;
   active?: boolean;
+  notifyCustomers?: boolean;
 }
 
 /** Only the fields that are present change; `maxDiscount: null` removes the cap. */
@@ -66,4 +67,10 @@ export interface AdminVoucherKpis {
   totalUsedCount: number;
   totalRevenueDriven: number;
   totalDiscountAmount: number;
+}
+
+export interface AdminVoucherNotifyResult {
+  voucherId: string;
+  code: string;
+  queued: true;
 }

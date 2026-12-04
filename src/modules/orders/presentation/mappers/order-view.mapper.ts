@@ -19,6 +19,7 @@ export class OrderViewMapper {
       id: order.id,
       status: order.status,
       paymentMethod: order.paymentMethod,
+      paymentStatus: order.paymentStatus,
       subtotal: order.subtotal,
       discountAmount: order.discountAmount,
       voucherCode: order.voucherCode,
@@ -52,6 +53,12 @@ export class OrderViewMapper {
         cancelledAt: order.timeline.cancelledAt,
         expiredAt: order.timeline.expiredAt,
       },
+      payments: order.payments.map((p) => ({
+        id: p.id,
+        status: p.status,
+        amount: p.amount,
+        createdAt: p.createdAt,
+      })),
       createdAt: order.createdAt,
       updatedAt: order.updatedAt,
     };
@@ -62,6 +69,7 @@ export class OrderViewMapper {
       id: order.id,
       status: order.status,
       paymentMethod: order.paymentMethod,
+      paymentStatus: order.paymentStatus,
       total: order.total,
       itemCount: order.itemCount,
       items: order.items.slice(0, SUMMARY_ITEMS).map((item) => ({

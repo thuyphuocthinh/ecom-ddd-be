@@ -36,6 +36,14 @@ import {
 // always taken as UTC wall time to be comparable with the stored times.
 const DATABASE_NOW = Prisma.sql`(now() AT TIME ZONE 'UTC')`;
 
+const ORDER_WITH_DETAILS_INCLUDE = {
+  items: true,
+  payments: {
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    select: { id: true, status: true, amount: true, createdAt: true },
+  },
+} satisfies Prisma.OrderInclude;
+
 /**
  * Orders in Postgres. Everything that writes is ONE short transaction that touches Postgres and
  * nothing else, so a connection is held for a few statements only. Every change of status is a
@@ -53,7 +61,7 @@ export class PrismaOrderRepository implements IOrderRepository {
   async findById(orderId: string): Promise<Order | null> {
     const row = await this.prisma.order.findUnique({
       where: { id: orderId },
-      include: { items: true },
+      include: ORDER_WITH_DETAILS_INCLUDE,
     });
     return row ? OrderMapper.toDomain(row) : null;
   }
@@ -64,7 +72,7 @@ export class PrismaOrderRepository implements IOrderRepository {
   ): Promise<Order | null> {
     const row = await this.prisma.order.findFirst({
       where: { id: orderId, userId },
-      include: { items: true },
+      include: ORDER_WITH_DETAILS_INCLUDE,
     });
     return row ? OrderMapper.toDomain(row) : null;
   }
@@ -147,7 +155,7 @@ export class PrismaOrderRepository implements IOrderRepository {
 
     const rows = await this.prisma.order.findMany({
       where: finalWhere,
-      include: { items: true },
+      include: ORDER_WITH_DETAILS_INCLUDE,
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: limit + 1,
       // Fallback cho Legacy ID (chưa phải Opaque Token): Dùng prisma cursor skip 1
@@ -350,7 +358,7 @@ export class PrismaOrderRepository implements IOrderRepository {
       }
       const row = await tx.order.findUniqueOrThrow({
         where: { id: orderId },
-        include: { items: true },
+        include: ORDER_WITH_DETAILS_INCLUDE,
       });
       return OrderMapper.toDomain(row);
     });

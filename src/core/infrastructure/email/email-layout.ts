@@ -24,7 +24,7 @@ export interface RenderedEmail {
   text: string;
 }
 
-const escapeHtml = (value: string): string =>
+export const escapeEmailHtml = (value: string): string =>
   value
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')
@@ -32,7 +32,7 @@ const escapeHtml = (value: string): string =>
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&#39;');
 
-function sanitizeHttpUrl(raw: string): string | null {
+export function sanitizeEmailHttpUrl(raw: string): string | null {
   try {
     const parsed = new URL(raw.trim());
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
@@ -43,6 +43,9 @@ function sanitizeHttpUrl(raw: string): string | null {
     return null;
   }
 }
+
+const escapeHtml = escapeEmailHtml;
+const sanitizeHttpUrl = sanitizeEmailHttpUrl;
 
 const FONT = 'Arial, Helvetica, sans-serif';
 

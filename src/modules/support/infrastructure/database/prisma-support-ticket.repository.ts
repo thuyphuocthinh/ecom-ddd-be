@@ -19,13 +19,18 @@ import {
   CustomerReplyOutcome,
   isResolvedOrClosedStatus,
   StaffReplyOutcome,
+  supportCustomerRepliedEvent,
+  supportStaffRepliedEvent,
+  supportTicketCreatedEvent,
   SupportTicketStatus,
+  supportTicketUpdatedEvent,
   type ClaimTicketResult,
   type CustomerReplyResult,
   type ISupportTicketRepository,
   type ListAdminTicketsCriteria,
   type ListCustomerTicketsCriteria,
   type StaffReplyResult,
+  type SupportOutboxEventDraft,
   type SupportTicket,
   type SupportTicketMessage,
   type SupportTicketPriority,
@@ -48,39 +53,55 @@ export class PrismaSupportTicketRepository implements ISupportTicketRepository {
 
   async create(ticket: SupportTicket): Promise<SupportTicket> {
     const initialMsg = ticket.messages[0];
-    const row = await this.prisma.supportTicket.create({
-      data: {
-        id: ticket.id,
-        ticketCode: ticket.ticketCode,
-        userId: ticket.userId,
-        orderId: ticket.orderId,
-        aiSessionId: ticket.aiSessionId,
-        subject: ticket.subject,
-        category: ticket.category as unknown as PrismaSupportTicketCategory,
-        priority: ticket.priority as unknown as PrismaSupportTicketPriority,
-        status: ticket.status as unknown as PrismaSupportTicketStatus,
-        version: ticket.version,
-        aiHandoverSummary: ticket.aiHandoverSummary,
-        ...(initialMsg
-          ? {
-              messages: {
-                create: {
-                  id: initialMsg.id,
-                  senderType:
-                    initialMsg.senderType as unknown as PrismaSupportSenderType,
-                  senderId: initialMsg.senderId,
-                  senderName: initialMsg.senderName,
-                  body: initialMsg.body,
-                  attachments: [...initialMsg.attachments],
-                  isInternal: initialMsg.isInternal,
+    return this.prisma.$transaction(async (tx) => {
+      const row = await tx.supportTicket.create({
+        data: {
+          id: ticket.id,
+          ticketCode: ticket.ticketCode,
+          userId: ticket.userId,
+          orderId: ticket.orderId,
+          aiSessionId: ticket.aiSessionId,
+          subject: ticket.subject,
+          category: ticket.category as unknown as PrismaSupportTicketCategory,
+          priority: ticket.priority as unknown as PrismaSupportTicketPriority,
+          status: ticket.status as unknown as PrismaSupportTicketStatus,
+          version: ticket.version,
+          aiHandoverSummary: ticket.aiHandoverSummary,
+          ...(initialMsg
+            ? {
+                messages: {
+                  create: {
+                    id: initialMsg.id,
+                    senderType:
+                      initialMsg.senderType as unknown as PrismaSupportSenderType,
+                    senderId: initialMsg.senderId,
+                    senderName: initialMsg.senderName,
+                    body: initialMsg.body,
+                    attachments: [...initialMsg.attachments],
+                    isInternal: initialMsg.isInternal,
+                  },
                 },
-              },
-            }
-          : {}),
-      },
-      select: SUPPORT_TICKET_DETAIL_SELECT,
+              }
+            : {}),
+        },
+        select: SUPPORT_TICKET_DETAIL_SELECT,
+      });
+
+      await this.writeOutboxEvent(
+        tx,
+        supportTicketCreatedEvent({
+          ticketId: ticket.id,
+          ticketCode: ticket.ticketCode,
+          userId: ticket.userId,
+          subject: ticket.subject,
+          category: ticket.category,
+          priority: ticket.priority,
+          orderId: ticket.orderId,
+        }),
+      );
+
+      return SupportTicketMapper.toDomainDetail(row);
     });
-    return SupportTicketMapper.toDomainDetail(row);
   }
 
   async findById(
@@ -335,6 +356,24 @@ export class PrismaSupportTicketRepository implements ISupportTicketRepository {
         where: { id: params.ticketId },
         select: SUPPORT_TICKET_DETAIL_SELECT,
       });
+
+      // Bảo mật tuyệt đối: chỉ phát OutboxEvent cho phản hồi công khai, KHÔNG phát cho ghi chú nội bộ
+      if (!isInternal) {
+        await this.writeOutboxEvent(
+          tx,
+          supportStaffRepliedEvent({
+            ticketId: updated.id,
+            ticketCode: updated.ticketCode,
+            userId: updated.userId,
+            staffId: params.staffId,
+            staffName: params.message.senderName,
+            subject: updated.subject,
+            messageId: params.message.id,
+            body: params.message.body,
+          }),
+        );
+      }
+
       return {
         outcome: StaffReplyOutcome.REPLIED,
         ticket: SupportTicketMapper.toDomainDetail(updated),
@@ -397,6 +436,21 @@ export class PrismaSupportTicketRepository implements ISupportTicketRepository {
         where: { id: params.ticketId },
         select: SUPPORT_TICKET_CUSTOMER_DETAIL_SELECT,
       });
+
+      await this.writeOutboxEvent(
+        tx,
+        supportCustomerRepliedEvent({
+          ticketId: updated.id,
+          ticketCode: updated.ticketCode,
+          userId: updated.userId,
+          assignedToId: updated.assignedToId,
+          subject: updated.subject,
+          senderName: params.message.senderName,
+          messageId: params.message.id,
+          body: params.message.body,
+        }),
+      );
+
       return {
         outcome: CustomerReplyOutcome.REPLIED,
         ticket: SupportTicketMapper.toDomainDetail(updated),
@@ -410,8 +464,15 @@ export class PrismaSupportTicketRepository implements ISupportTicketRepository {
     status?: SupportTicketStatus;
     priority?: SupportTicketPriority;
     assignedToId?: string | null;
+    actorId?: string;
   }): Promise<SupportTicket | null> {
     return this.prisma.$transaction(async (tx) => {
+      const before = await tx.supportTicket.findUnique({
+        where: { id: params.ticketId },
+        select: { status: true, assignedToId: true },
+      });
+      if (!before) return null;
+
       const now = new Date();
       const statusData =
         params.status !== undefined
@@ -447,7 +508,48 @@ export class PrismaSupportTicketRepository implements ISupportTicketRepository {
         where: { id: params.ticketId },
         select: SUPPORT_TICKET_DETAIL_SELECT,
       });
+
+      const previousStatus = before.status as unknown as SupportTicketStatus;
+      const nextStatus = row.status as unknown as SupportTicketStatus;
+      const resolvedOrClosedChanged =
+        nextStatus !== previousStatus && isResolvedOrClosedStatus(nextStatus);
+      const newlyAssignedToOtherStaff =
+        row.assignedToId !== null &&
+        row.assignedToId !== before.assignedToId &&
+        row.assignedToId !== (params.actorId ?? null);
+
+      if (resolvedOrClosedChanged || newlyAssignedToOtherStaff) {
+        await this.writeOutboxEvent(
+          tx,
+          supportTicketUpdatedEvent({
+            ticketId: row.id,
+            ticketCode: row.ticketCode,
+            userId: row.userId,
+            subject: row.subject,
+            previousStatus,
+            status: nextStatus,
+            previousAssignedToId: before.assignedToId,
+            assignedToId: row.assignedToId,
+            actorId: params.actorId ?? null,
+          }),
+        );
+      }
+
       return SupportTicketMapper.toDomainDetail(row);
+    });
+  }
+
+  private writeOutboxEvent(
+    tx: Prisma.TransactionClient,
+    event: SupportOutboxEventDraft,
+  ) {
+    return tx.outboxEvent.create({
+      data: {
+        id: event.id,
+        type: event.type,
+        aggregateId: event.aggregateId,
+        payload: event.payload as Prisma.InputJsonValue,
+      },
     });
   }
 }

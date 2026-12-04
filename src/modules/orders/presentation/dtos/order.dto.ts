@@ -14,6 +14,7 @@ import {
 } from 'class-validator';
 import {
   ALL_ORDER_STATUSES,
+  OrderPaymentStatus,
   OrderStatus,
   PaymentMethod,
   type OrderListFilters,
@@ -209,6 +210,20 @@ export class OrderTimelineResponseDto implements OrderTimelineView {
   expiredAt: Date | null;
 }
 
+export class OrderPaymentSummaryResponseDto {
+  @ApiProperty()
+  id: string;
+
+  @ApiProperty()
+  status: string;
+
+  @ApiProperty()
+  amount: number;
+
+  @ApiProperty()
+  createdAt: Date;
+}
+
 export class OrderResponseDto {
   @ApiProperty()
   id: string;
@@ -218,6 +233,9 @@ export class OrderResponseDto {
 
   @ApiProperty({ enum: PaymentMethod })
   paymentMethod: PaymentMethod;
+
+  @ApiProperty({ enum: OrderPaymentStatus })
+  paymentStatus: OrderPaymentStatus;
 
   @ApiProperty({ description: 'The goods before any voucher' })
   subtotal: number;
@@ -256,6 +274,9 @@ export class OrderResponseDto {
   @ApiProperty({ type: OrderTimelineResponseDto })
   timeline: OrderTimelineResponseDto;
 
+  @ApiProperty({ type: [OrderPaymentSummaryResponseDto] })
+  payments: OrderPaymentSummaryResponseDto[];
+
   @ApiProperty()
   createdAt: Date;
 
@@ -283,6 +304,9 @@ export class OrderSummaryResponseDto {
 
   @ApiProperty({ enum: PaymentMethod })
   paymentMethod: PaymentMethod;
+
+  @ApiProperty({ enum: OrderPaymentStatus })
+  paymentStatus: OrderPaymentStatus;
 
   @ApiProperty()
   total: number;

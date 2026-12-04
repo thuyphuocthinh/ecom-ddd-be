@@ -13,7 +13,10 @@ import {
   CUSTOMER_CONTACT_PORT,
   type ICustomerContactPort,
 } from '../ports/customer-contact.port.js';
-import { buildOrderShippingEmail } from '../services/order-email.template.js';
+import {
+  buildOrderShippingEmail,
+  extractOrderEmailDetails,
+} from '../services/order-email.template.js';
 
 export const ORDER_SHIPPED_CONSUMER = 'orders.shipped-notification';
 
@@ -60,24 +63,24 @@ export class OrderShippedNotificationListener implements OnModuleInit {
       contact?.displayName ||
       contact?.fullName ||
       'Quý khách';
-    const fullAddress = order?.shippingAddress
-      ? `${order.shippingAddress.street}, ${order.shippingAddress.wardName}, ${order.shippingAddress.provinceName}`
-      : undefined;
+    const details = order ? extractOrderEmailDetails(order) : null;
 
     const message = buildOrderShippingEmail({
       to: recipientEmail,
       recipientName,
       appName: this.app?.name || 'Ecom',
+      storefrontUrl: this.app?.storefrontUrl,
       orderId,
-      shippingAddress: fullAddress,
       carrier: data.carrier,
       trackingCode: data.trackingCode,
-      items: order?.items?.map((i) => ({
-        productName: i.productName,
-        quantity: i.quantity,
-        lineTotal: i.lineTotal,
-      })),
-      total: order?.total ?? 0,
+      shippingAddress: details?.shippingAddress,
+      items: details?.items,
+      subtotal: details?.subtotal,
+      discountAmount: details?.discountAmount,
+      voucherCode: details?.voucherCode,
+      shippingFee: details?.shippingFee,
+      paymentMethod: details?.paymentMethod,
+      total: details?.total ?? order?.total ?? 0,
     });
 
     await this.emailDispatcher.dispatch(message);

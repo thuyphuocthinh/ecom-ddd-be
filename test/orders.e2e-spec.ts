@@ -16,6 +16,11 @@ import { InMemoryEventBus } from './../src/core/infrastructure/messaging/events/
 import { SessionIssuer } from './../src/modules/auth/application/index.js';
 import { OutboxPublisher } from './../src/modules/orders/infrastructure/index.js';
 import { ordersConfig } from './../src/modules/orders/orders.config.js';
+import {
+  SHIPPING_GATEWAY,
+  ShippingCarrier,
+  type IShippingGateway,
+} from './../src/modules/shipping/domain/index.js';
 
 const API = '/api/v1';
 const ORDERS = `${API}/orders`;
@@ -96,6 +101,19 @@ describe('Orders (e2e)', () => {
         outboxBatchSize: 50,
         maintenanceIntervalSeconds: 0,
       })
+      .overrideProvider(SHIPPING_GATEWAY)
+      .useValue({
+        carrier: ShippingCarrier.GHN,
+        calculateFee: async () => 0,
+        createShippingOrder: async (params) => ({
+          carrier: ShippingCarrier.GHN,
+          trackingCode: `GHN-E2E-${params.clientOrderCode ?? randomUUID()}`,
+          totalFee: 0,
+          expectedDeliveryDate: new Date(Date.now() + 86_400_000),
+        }),
+        getPrintToken: async () => 'fake-print-token',
+        verifyWebhook: () => undefined,
+      } satisfies IShippingGateway)
       .compile();
     app = module.createNestApplication();
     app.useGlobalPipes(
@@ -266,7 +284,10 @@ describe('Orders (e2e)', () => {
       'id',
       'items',
       'paymentMethod',
+      'paymentStatus',
+      'payments',
       'shippingAddress',
+      'shippingFee',
       'status',
       'subtotal',
       'timeline',
@@ -621,6 +642,7 @@ describe('Orders (e2e)', () => {
         'itemCount',
         'items',
         'paymentMethod',
+        'paymentStatus',
         'status',
         'total',
       ]);

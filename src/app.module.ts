@@ -17,6 +17,7 @@ import { BackupModule } from './modules/backup/backup.module.js';
 import { ShippingModule } from './modules/shipping/shipping.module.js';
 import { SupportModule } from './modules/support/support.module.js';
 import { AiAssistantModule } from './modules/ai-assistant/ai-assistant.module.js';
+import { NotificationsModule } from './modules/notifications/notifications.module.js';
 import { validateEnv } from './core/config/env.validation.js';
 import { resolveCorrelationId } from './core/utils/correlation-id.util.js';
 import { DatabaseModule } from './core/infrastructure/database/database.module.js';
@@ -70,6 +71,7 @@ import { WebSocketModule } from './core/infrastructure/websocket/websocket.modul
     ShippingModule,
     SupportModule,
     AiAssistantModule,
+    NotificationsModule,
   ],
   controllers: [AppController],
 })

@@ -118,10 +118,11 @@ export class AdminSupportTicketController {
     summary: 'Cập nhật trạng thái / độ ưu tiên / người phụ trách (OCC version)',
   })
   async update(
+    @CurrentUser() staff: ICurrentUser,
     @Param('id') id: string,
     @Body() dto: UpdateSupportTicketDto,
   ): Promise<SupportTicketDetailResponse> {
-    const ticket = await this.supportService.updateAsAdmin(id, dto);
+    const ticket = await this.supportService.updateAsAdmin(id, dto, staff.id);
     return SupportTicketViewMapper.toDetail(ticket);
   }
 }

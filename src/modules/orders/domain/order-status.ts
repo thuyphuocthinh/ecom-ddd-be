@@ -18,6 +18,24 @@ export enum PaymentMethod {
   COD = 'COD',
 }
 
+/** Trạng thái thanh toán tổng hợp cấp đơn hàng, do Backend tính từ paymentMethod + OrderStatus + Payment records. */
+export enum OrderPaymentStatus {
+  /** COD: chưa thu tiền (đơn đang chờ / đang giao). */
+  COD_UNPAID = 'COD_UNPAID',
+  /** COD: đã giao và thu tiền mặt thành công. */
+  COD_PAID = 'COD_PAID',
+  /** Không phát sinh thu/hoàn tiền (COD huỷ/hết hạn hoặc ONLINE huỷ/hết hạn khi chưa thanh toán). */
+  NOT_REQUIRED = 'NOT_REQUIRED',
+  /** ONLINE: chưa thanh toán thành công. */
+  UNPAID = 'UNPAID',
+  /** ONLINE: đã thanh toán thành công. */
+  PAID = 'PAID',
+  /** ONLINE: đã thanh toán, đơn đã đóng và đang chờ/đang xử lý hoàn tiền. */
+  REFUND_PENDING = 'REFUND_PENDING',
+  /** ONLINE: đã hoàn tiền xong. */
+  REFUNDED = 'REFUNDED',
+}
+
 interface Transition {
   from: OrderStatus;
   to: OrderStatus;

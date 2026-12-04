@@ -401,6 +401,7 @@ export class SupportTicketService implements ISupportTicketPort {
   async updateAsAdmin(
     ticketId: string,
     input: UpdateTicketAsAdminInput,
+    actorId?: string,
   ): Promise<SupportTicket> {
     const existing = await this.getAdminTicketDetail(ticketId);
     if (input.status !== undefined) {
@@ -413,6 +414,7 @@ export class SupportTicketService implements ISupportTicketPort {
       status: input.status,
       priority: input.priority,
       assignedToId: input.assignedToId,
+      actorId,
     });
 
     if (!updated) {

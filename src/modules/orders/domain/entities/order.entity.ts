@@ -2,6 +2,7 @@ import { OrderErrorCodes } from '@/core/index.js';
 import { OrderDomainException } from '../exceptions/order.exception.js';
 import {
   FINAL_STATUSES,
+  OrderPaymentStatus,
   OrderStatus,
   PaymentMethod,
   canTransition,
@@ -75,6 +76,14 @@ export interface OrderVoucher {
   discountAmount: number;
 }
 
+/** Tóm tắt các lần giao dịch thanh toán gắn với đơn hàng (newest first). */
+export interface OrderPaymentSnapshot {
+  id: string;
+  status: string;
+  amount: number;
+  createdAt: Date;
+}
+
 const refuse = (reason: string): never => {
   throw new OrderDomainException(OrderErrorCodes.DOMAIN_EXCEPTION, { reason });
 };
@@ -111,6 +120,7 @@ export class Order {
     public readonly discountAmount: number = 0,
     /** Closed (cancelled or expired) and its use of the voucher is not given back yet. */
     public readonly voucherReturnPending: boolean = false,
+    public readonly payments: readonly OrderPaymentSnapshot[] = [],
   ) {}
 
   /**
@@ -244,6 +254,7 @@ export class Order {
     voucherCode?: string | null;
     discountAmount?: number;
     voucherReturnPending?: boolean;
+    payments?: OrderPaymentSnapshot[];
   }): Order {
     return new Order(
       data.id,
@@ -265,6 +276,7 @@ export class Order {
       data.voucherCode ?? null,
       data.discountAmount ?? 0,
       data.voucherReturnPending ?? false,
+      data.payments ?? [],
     );
   }
 
@@ -275,6 +287,39 @@ export class Order {
   /** Whether this order may move to `to` from where it is now. */
   canMoveTo(to: OrderStatus): boolean {
     return canTransition(this.status, to, this.paymentMethod);
+  }
+
+  /** Trạng thái thanh toán chuẩn hoá của đơn hàng — 1 nguồn sự thật duy nhất cho mọi API & UI. */
+  get paymentStatus(): OrderPaymentStatus {
+    const isClosed =
+      this.status === OrderStatus.CANCELLED ||
+      this.status === OrderStatus.EXPIRED;
+
+    if (this.paymentMethod === PaymentMethod.COD) {
+      if (this.status === OrderStatus.DELIVERED)
+        return OrderPaymentStatus.COD_PAID;
+      return isClosed
+        ? OrderPaymentStatus.NOT_REQUIRED
+        : OrderPaymentStatus.COD_UNPAID;
+    }
+
+    if (this.payments.some((p) => p.status === 'REFUNDED')) {
+      return OrderPaymentStatus.REFUNDED;
+    }
+    if (this.payments.some((p) => p.status === 'REFUND_PENDING')) {
+      return OrderPaymentStatus.REFUND_PENDING;
+    }
+    const hasPaid =
+      this.payments.some((p) => p.status === 'SUCCEEDED') ||
+      Boolean(this.timeline.confirmedAt);
+    if (hasPaid) {
+      return isClosed
+        ? OrderPaymentStatus.REFUND_PENDING
+        : OrderPaymentStatus.PAID;
+    }
+    return isClosed
+      ? OrderPaymentStatus.NOT_REQUIRED
+      : OrderPaymentStatus.UNPAID;
   }
 
   /** The goods before any voucher: what `total` is when no voucher was used. */

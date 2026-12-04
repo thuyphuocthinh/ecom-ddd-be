@@ -41,7 +41,9 @@ export class SupportEmailNotifierService {
   ) {}
 
   private buildTicketUrl(ticketId: string): string | undefined {
-    const base = this.config.get<string>('STOREFRONT_URL')?.trim();
+    const base =
+      this.config.get<string>('STOREFRONT_URL')?.trim() ||
+      this.config.get<string>('OAUTH_FRONTEND_URL')?.trim();
     if (!base) return undefined;
     return `${base.replace(/\/+$/, '')}/account/support/${encodeURIComponent(ticketId)}`;
   }

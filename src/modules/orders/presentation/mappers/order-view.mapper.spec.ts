@@ -83,12 +83,28 @@ describe('a line of the list of orders', () => {
         'itemCount',
         'items',
         'paymentMethod',
+        'paymentStatus',
         'status',
         'total',
       ].sort(),
     );
     expect(Object.keys(summary.items[0]).sort()).toEqual(
       ['productName', 'quantity', 'thumbnail'].sort(),
+    );
+  });
+
+  it('computes NOT_REQUIRED paymentStatus when a COD order is cancelled', () => {
+    const codCancelled = Order.restore({
+      ...orderWith([item(1)], emptyTimeline(), OrderStatus.CANCELLED),
+      paymentMethod: PaymentMethod.COD,
+      payments: [],
+    } as never);
+
+    expect(OrderViewMapper.toSummary(codCancelled).paymentStatus).toBe(
+      'NOT_REQUIRED',
+    );
+    expect(OrderViewMapper.toDetail(codCancelled).paymentStatus).toBe(
+      'NOT_REQUIRED',
     );
   });
 });

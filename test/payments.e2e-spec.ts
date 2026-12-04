@@ -18,6 +18,11 @@ import { ordersConfig } from './../src/modules/orders/orders.config.js';
 import { PAYMENT_GATEWAY } from './../src/modules/payments/domain/index.js';
 import { signWebhook } from './../src/modules/payments/domain/services/webhook-signature.js';
 import { FakePaymentGateway } from './../src/modules/payments/infrastructure/index.js';
+import {
+  SHIPPING_GATEWAY,
+  ShippingCarrier,
+  type IShippingGateway,
+} from './../src/modules/shipping/domain/index.js';
 
 const API = '/api/v1';
 const ORDERS = `${API}/orders`;
@@ -148,6 +153,19 @@ describe('Payments (e2e)', () => {
         outboxBatchSize: 50,
         maintenanceIntervalSeconds: 0,
       })
+      .overrideProvider(SHIPPING_GATEWAY)
+      .useValue({
+        carrier: ShippingCarrier.GHN,
+        calculateFee: async () => 0,
+        createShippingOrder: async (params) => ({
+          carrier: ShippingCarrier.GHN,
+          trackingCode: `GHN-E2E-${params.clientOrderCode ?? randomUUID()}`,
+          totalFee: 0,
+          expectedDeliveryDate: new Date(Date.now() + 86_400_000),
+        }),
+        getPrintToken: async () => 'fake-print-token',
+        verifyWebhook: () => undefined,
+      } satisfies IShippingGateway)
       .compile();
     // rawBody: true, as in main.ts: a webhook signature is over the bytes that arrived
     app = module.createNestApplication({ rawBody: true });

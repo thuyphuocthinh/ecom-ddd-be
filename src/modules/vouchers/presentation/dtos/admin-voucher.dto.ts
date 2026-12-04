@@ -21,6 +21,7 @@ import type {
   AdminVoucherFilter,
   AdminVoucherInput,
   AdminVoucherKpis,
+  AdminVoucherNotifyResult,
   AdminVoucherView,
 } from '../../application/admin-voucher.types.js';
 
@@ -164,6 +165,14 @@ export class AdminCreateVoucherDto implements AdminVoucherInput {
   @IsOptional()
   @IsBoolean()
   active?: boolean;
+
+  @ApiPropertyOptional({
+    description: 'Broadcast notification to active customers upon creation',
+    default: false,
+  })
+  @IsOptional()
+  @IsBoolean()
+  notifyCustomers?: boolean;
 }
 
 export class AdminUpdateVoucherDto implements AdminVoucherChanges {
@@ -301,4 +310,15 @@ export class AdminVoucherKpisDto implements AdminVoucherKpis {
     description: 'Total discount amount granted across all orders',
   })
   totalDiscountAmount: number;
+}
+
+export class AdminVoucherNotifyResponseDto implements AdminVoucherNotifyResult {
+  @ApiProperty()
+  voucherId: string;
+
+  @ApiProperty()
+  code: string;
+
+  @ApiProperty({ example: true })
+  queued: true;
 }
