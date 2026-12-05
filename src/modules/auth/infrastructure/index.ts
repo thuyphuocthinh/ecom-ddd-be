@@ -12,3 +12,6 @@ export * from './oauth/google-oidc.provider.js';
 export * from './oauth/facebook-oauth.provider.js';
 export * from './oauth/oauth-provider.registry.js';
 export * from './database/prisma-credential.repository.js';
+export * from './database/prisma-trusted-device.repository.js';
+export * from './database/trusted-device.mapper.js';
+export * from './adapters/auth-users-contact.adapter.js';

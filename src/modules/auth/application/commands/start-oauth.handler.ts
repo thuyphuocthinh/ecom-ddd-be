@@ -39,6 +39,7 @@ export class StartOAuthHandler implements ICommandHandler<StartOAuthCommand> {
       state,
       nonce,
       codeVerifier,
+      ...(command.deviceId ? { deviceId: command.deviceId } : {}),
     });
 
     const authorizeUrl = await provider.buildAuthorizeUrl({

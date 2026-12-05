@@ -7,10 +7,14 @@ import type { IUserRepository } from '../../../users/domain/index.js';
 import { AuthErrorCodes, UserErrorCodes } from '@/core/index.js';
 import { HashUtil } from '@/core/utils/hash.util.js';
 import type { OtpService } from '../services/otp.service.js';
-import type { SessionIssuer } from '../services/session-issuer.service.js';
+import type { CustomerSessionService } from '../services/customer-session.service.js';
 import type { PendingSignupStore } from '../../infrastructure/index.js';
 
-const CLIENT = { ip: '203.0.113.7', userAgent: 'Chrome' };
+const CLIENT = {
+  ip: '203.0.113.7',
+  userAgent: 'Chrome',
+  deviceId: '550e8400-e29b-41d4-a716-446655440000',
+};
 const TOKENS = { accessToken: 'at', refreshToken: 'rt' };
 const PENDING = { passwordHash: '$argon2id$stored-hash', displayName: 'Jane' };
 const PASSWORD = 'Sunny-Giraffe-42!';
@@ -29,7 +33,7 @@ describe('VerifyEmailHandler', () => {
     get: ReturnType<typeof vi.fn>;
     delete: ReturnType<typeof vi.fn>;
   };
-  let sessionIssuer: { start: ReturnType<typeof vi.fn> };
+  let customerSessions: { issue: ReturnType<typeof vi.fn> };
 
   const expectInvalidCode = (promise: Promise<unknown>) =>
     expect(promise).rejects.toSatisfy(
@@ -67,8 +71,8 @@ describe('VerifyEmailHandler', () => {
         calls.push('delete pending');
       }),
     };
-    sessionIssuer = {
-      start: vi.fn().mockImplementation(async () => {
+    customerSessions = {
+      issue: vi.fn().mockImplementation(async () => {
         calls.push('start session');
         return TOKENS;
       }),
@@ -78,7 +82,7 @@ describe('VerifyEmailHandler', () => {
       userRepo as unknown as IUserRepository,
       otpService as unknown as OtpService,
       pendingSignups as unknown as PendingSignupStore,
-      sessionIssuer as unknown as SessionIssuer,
+      customerSessions as unknown as CustomerSessionService,
     );
   });
 
@@ -94,7 +98,11 @@ describe('VerifyEmailHandler', () => {
       identifier: 'new@example.com',
       secret: PENDING.passwordHash,
     });
-    expect(sessionIssuer.start).toHaveBeenCalledWith(user, CLIENT);
+    expect(customerSessions.issue).toHaveBeenCalledWith({
+      user,
+      client: CLIENT,
+      isNewRegistration: true,
+    });
   });
 
   it('checks the code against this email and purpose', async () => {
@@ -127,7 +135,7 @@ describe('VerifyEmailHandler', () => {
     );
     expect(otpService.consume).not.toHaveBeenCalled();
     expect(userRepo.save).not.toHaveBeenCalled();
-    expect(sessionIssuer.start).not.toHaveBeenCalled();
+    expect(customerSessions.issue).not.toHaveBeenCalled();
   });
 
   it('does not check the password for a wrong code, so it cannot be used to burn CPU (AC-15)', async () => {
@@ -152,7 +160,7 @@ describe('VerifyEmailHandler', () => {
   });
 
   it('leaves no pending registration behind when starting the session fails after the account exists', async () => {
-    sessionIssuer.start.mockRejectedValue(new ServiceUnavailableException());
+    customerSessions.issue.mockRejectedValue(new ServiceUnavailableException());
 
     await expect(handler.execute(verify())).rejects.toBeInstanceOf(
       ServiceUnavailableException,
@@ -182,7 +190,7 @@ describe('VerifyEmailHandler', () => {
 
     await expectInvalidCode(handler.execute(verify()));
     expect(userRepo.save).not.toHaveBeenCalled();
-    expect(sessionIssuer.start).not.toHaveBeenCalled();
+    expect(customerSessions.issue).not.toHaveBeenCalled();
   });
 
   it('does not log anyone in when the account cannot be created, e.g. the address was taken meanwhile', async () => {
@@ -193,7 +201,7 @@ describe('VerifyEmailHandler', () => {
     );
 
     await expect(handler.execute(verify())).rejects.toThrow('taken');
-    expect(sessionIssuer.start).not.toHaveBeenCalled();
+    expect(customerSessions.issue).not.toHaveBeenCalled();
   });
 
   it('still succeeds when tidying up the pending registration fails', async () => {

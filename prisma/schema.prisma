@@ -173,6 +173,7 @@ model User {
 
   credentials UserCredential[]
   sessions    Session[]
+  trustedDevices TrustedDevice[]
   addresses   Address[]
   orders                 Order[]
   userRoles              UserRoleAssignment[]
@@ -237,6 +238,7 @@ enum SessionRevokeReason {
 model Session {
   id                       String               @id // uuid
   userId                   String
+  deviceId                 String?              @db.VarChar(64)
   // sha256 của RT hiện hành — không bao giờ lưu RT thô
   refreshTokenHash         String               @unique
   // RT bị thay ở lần rotate gần nhất. Giữ lại để nhận ra "RT cũ đã bị đổi rồi mà vẫn có người đem ra dùng"
@@ -263,6 +265,21 @@ model Session {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([previousRefreshTokenHash])
+}
+
+model TrustedDevice {
+  id         String   @id // uuid
+  userId     String
+  deviceId   String   @db.VarChar(64)
+  deviceName String   @db.VarChar(255)
+  ipAddress  String   @db.VarChar(64)
+  trustedAt  DateTime @default(now())
+  lastSeenAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, deviceId])
+  @@index([userId])
 }
 
 model UserCredential {

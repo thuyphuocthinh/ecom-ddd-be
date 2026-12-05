@@ -9,7 +9,7 @@ import { AuthErrorCodes } from '@/core/domain/exceptions/error-codes.js';
 import { HashUtil } from '@/core/utils/hash.util.js';
 import { AuthDomainException } from '../../domain/index.js';
 import { OtpService } from '../services/otp.service.js';
-import { SessionIssuer } from '../services/session-issuer.service.js';
+import { CustomerSessionService } from '../services/customer-session.service.js';
 import { PendingSignupStore } from '../../infrastructure/index.js';
 
 /**
@@ -25,7 +25,7 @@ export class VerifyEmailHandler implements ICommandHandler<VerifyEmailCommand> {
     private readonly userRepo: IUserRepositoryType,
     private readonly otpService: OtpService,
     private readonly pendingSignups: PendingSignupStore,
-    private readonly sessionIssuer: SessionIssuer,
+    private readonly customerSessions: CustomerSessionService,
   ) {}
 
   async execute(
@@ -86,8 +86,12 @@ export class VerifyEmailHandler implements ICommandHandler<VerifyEmailCommand> {
       );
     }
 
-    // 7. Log the new user in
-    return this.sessionIssuer.start(user, client);
+    // 7. Log the new user in and remember their initial device as trusted
+    return this.customerSessions.issue({
+      user,
+      client,
+      isNewRegistration: true,
+    });
   }
 
   private invalidCode(): AuthDomainException {

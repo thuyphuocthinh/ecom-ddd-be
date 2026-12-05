@@ -33,6 +33,7 @@ describe('OAuthStateStore', () => {
       state: 'state-123',
       nonce: 'nonce-456',
       codeVerifier: 'verifier-789',
+      deviceId: '550e8400-e29b-41d4-a716-446655440000',
     };
 
     it('stores transaction under sha256(txId) key with OAUTH_TX_TTL', async () => {

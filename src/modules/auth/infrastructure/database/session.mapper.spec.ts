@@ -6,6 +6,7 @@ import { Session } from '../../domain/index.js';
 const row: PrismaSession = {
   id: 'sid-1',
   userId: 'user-1',
+  deviceId: '550e8400-e29b-41d4-a716-446655440000',
   refreshTokenHash: 'hash-2',
   previousRefreshTokenHash: 'hash-1',
   rotatedAt: new Date('2026-09-30T10:00:00Z'),

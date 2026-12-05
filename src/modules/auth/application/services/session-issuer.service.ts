@@ -2,7 +2,6 @@ import { Inject, Injectable } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { UserStatus, type UserRole } from '@prisma/client';
 import { HashUtil } from '@/core/utils/hash.util.js';
-import type { IClientInfo } from '@/core/index.js';
 import type { IUserRepository } from '../../../users/domain/index.js';
 import { AuthErrorCodes } from '@/core/domain/exceptions/error-codes.js';
 import {
@@ -11,7 +10,14 @@ import {
   type ISessionRepository,
 } from '../../domain/index.js';
 import { TokenStore } from '../../infrastructure/index.js';
+import type { AuthClientContext } from './auth-client.types.js';
 import { TokenIssuer } from './token-issuer.service.js';
+
+export interface IssuedSessionResult {
+  accessToken: string;
+  refreshToken: string;
+  session: Session;
+}
 
 /**
  * Starts a session for a user who has just proved who they are (password at login,
@@ -32,8 +38,19 @@ export class SessionIssuer {
 
   async start(
     user: { id: string; role: UserRole; status: UserStatus },
-    client: IClientInfo,
+    client: AuthClientContext,
   ): Promise<{ accessToken: string; refreshToken: string }> {
+    const { accessToken, refreshToken } = await this.startWithMeta(
+      user,
+      client,
+    );
+    return { accessToken, refreshToken };
+  }
+
+  async startWithMeta(
+    user: { id: string; role: UserRole; status: UserStatus },
+    client: AuthClientContext,
+  ): Promise<IssuedSessionResult> {
     // Said only now, after the person proved who they are, so it tells a stranger nothing
     if (user.status !== UserStatus.ACTIVE) throw this.suspended();
 
@@ -48,22 +65,22 @@ export class SessionIssuer {
 
     // Persist the session; only the refresh token's hash is stored
     const now = new Date();
-    await this.sessionRepo.save(
-      Session.start({
-        id: sessionId,
-        userId: user.id,
-        refreshTokenHash: HashUtil.sha256(refreshToken),
-        userAgent: client.userAgent,
-        ipAddress: client.ip,
-        now,
-        refreshTtlSeconds: this.tokenIssuer.refreshTtlSeconds,
-        absoluteTtlSeconds: this.tokenIssuer.sessionAbsoluteTtlSeconds,
-      }),
-    );
+    const session = Session.start({
+      id: sessionId,
+      userId: user.id,
+      deviceId: client.deviceId ?? null,
+      refreshTokenHash: HashUtil.sha256(refreshToken),
+      userAgent: client.userAgent,
+      ipAddress: client.ip,
+      now,
+      refreshTtlSeconds: this.tokenIssuer.refreshTtlSeconds,
+      absoluteTtlSeconds: this.tokenIssuer.sessionAbsoluteTtlSeconds,
+    });
+    await this.sessionRepo.save(session);
 
     await this.refuseIfSuspendedMeanwhile(sessionId, user.id, now);
 
-    return { accessToken, refreshToken };
+    return { accessToken, refreshToken, session };
   }
 
   /**

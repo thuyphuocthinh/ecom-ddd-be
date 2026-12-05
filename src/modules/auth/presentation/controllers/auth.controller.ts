@@ -40,7 +40,9 @@ import {
   ForgotPasswordCommand,
   ResetPasswordCommand,
   ChangePasswordCommand,
+  type AuthClientContext,
 } from '../../application/index.js';
+import { AuthClient } from '../decorators/auth-client.decorator.js';
 import {
   JwtAuthGuard,
   CurrentUser,
@@ -90,7 +92,7 @@ export class AuthController {
   })
   async verifyEmail(
     @Body() dto: VerifyEmailDto,
-    @ClientInfo() client: IClientInfo,
+    @AuthClient() client: AuthClientContext,
   ): Promise<AuthResponseDto> {
     return this.commandBus.execute(
       new VerifyEmailCommand(dto.email, dto.code, dto.password, client),
@@ -212,7 +214,7 @@ export class AuthController {
   @ApiResponse({ status: HttpStatus.OK, type: AuthResponseDto })
   async login(
     @Body() dto: LoginDto,
-    @ClientInfo() client: IClientInfo,
+    @AuthClient() client: AuthClientContext,
   ): Promise<AuthResponseDto> {
     return this.commandBus.execute(
       new LoginCommand(dto.email, dto.password, client),

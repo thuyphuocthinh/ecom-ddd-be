@@ -5,7 +5,7 @@ import { LoginCommand } from './login.command.js';
 import type { IUserRepository } from '../../../users/domain/index.js';
 import { AuthErrorCodes, HashUtil } from '@/core/index.js';
 import { CredentialProvider } from '@prisma/client';
-import type { SessionIssuer } from '../services/session-issuer.service.js';
+import type { CustomerSessionService } from '../services/customer-session.service.js';
 
 const buildUser = (email: string, passwordHash: string | null) => ({
   id: 'user-123',
@@ -19,7 +19,11 @@ const buildUser = (email: string, passwordHash: string | null) => ({
   ],
 });
 
-const CLIENT = { ip: '203.0.113.7', userAgent: 'Mozilla/5.0 Chrome/128.0' };
+const CLIENT = {
+  ip: '203.0.113.7',
+  userAgent: 'Mozilla/5.0 Chrome/128.0',
+  deviceId: '550e8400-e29b-41d4-a716-446655440000',
+};
 const TOKENS = {
   accessToken: 'signed.access.token',
   refreshToken: 'opaque-rt',
@@ -30,15 +34,15 @@ const login = (email: string, password: string, client = CLIENT) =>
 describe('LoginHandler', () => {
   let handler: LoginHandler;
   let userRepo: { findByCredential: ReturnType<typeof vi.fn> };
-  let sessionIssuer: { start: ReturnType<typeof vi.fn> };
+  let customerSessions: { issue: ReturnType<typeof vi.fn> };
 
   beforeEach(() => {
     userRepo = { findByCredential: vi.fn() };
-    sessionIssuer = { start: vi.fn().mockResolvedValue(TOKENS) };
+    customerSessions = { issue: vi.fn().mockResolvedValue(TOKENS) };
 
     handler = new LoginHandler(
       userRepo as unknown as IUserRepository,
-      sessionIssuer as unknown as SessionIssuer,
+      customerSessions as unknown as CustomerSessionService,
     );
   });
 
@@ -64,7 +68,7 @@ describe('LoginHandler', () => {
       .catch((e) => e);
 
     expect(err.code).toBe(AuthErrorCodes.INVALID_CREDENTIALS.code);
-    expect(sessionIssuer.start).not.toHaveBeenCalled();
+    expect(customerSessions.issue).not.toHaveBeenCalled();
   });
 
   it('throws INVALID_CREDENTIALS for an account with no password secret (e.g. OAuth-only)', async () => {
@@ -75,7 +79,7 @@ describe('LoginHandler', () => {
       .catch((e) => e);
 
     expect(err.code).toBe(AuthErrorCodes.INVALID_CREDENTIALS.code);
-    expect(sessionIssuer.start).not.toHaveBeenCalled();
+    expect(customerSessions.issue).not.toHaveBeenCalled();
   });
 
   it('spends the same password-verification work on an unknown email as on a wrong password (no timing oracle)', async () => {
@@ -113,11 +117,15 @@ describe('LoginHandler', () => {
       const result = await handler.execute(login('u@e.com', 'correctpass'));
 
       expect(result).toEqual(TOKENS);
-      expect(sessionIssuer.start).toHaveBeenCalledWith(user, CLIENT);
+      expect(customerSessions.issue).toHaveBeenCalledWith({
+        user,
+        client: CLIENT,
+        isNewRegistration: false,
+      });
     });
 
     it('does not hand out tokens when the session cannot be started', async () => {
-      sessionIssuer.start.mockRejectedValue(new Error('db down'));
+      customerSessions.issue.mockRejectedValue(new Error('db down'));
 
       await expect(
         handler.execute(login('u@e.com', 'correctpass')),

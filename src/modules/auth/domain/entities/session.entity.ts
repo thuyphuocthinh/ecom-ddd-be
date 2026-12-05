@@ -1,3 +1,5 @@
+import { sanitizeDeviceName } from './trusted-device.entity.js';
+
 export type SessionRevokeReason =
   | 'LOGOUT'
   | 'LOGOUT_OTHERS'
@@ -11,6 +13,7 @@ export type SessionRevokeReason =
 export interface SessionProps {
   id: string;
   userId: string;
+  deviceId?: string | null;
   refreshTokenHash: string;
   previousRefreshTokenHash: string | null;
   rotatedAt: Date | null;
@@ -23,9 +26,7 @@ export interface SessionProps {
   revokedReason: SessionRevokeReason | null;
 }
 
-const DEVICE_NAME_MAX_LENGTH = 255;
 const IP_ADDRESS_MAX_LENGTH = 64;
-const UNKNOWN_DEVICE = 'Unknown device';
 
 /**
  * One login on one device. Its `id` is the `sid` carried in the access token.
@@ -38,6 +39,7 @@ const UNKNOWN_DEVICE = 'Unknown device';
 export class Session {
   readonly id: string;
   readonly userId: string;
+  readonly deviceId: string | null;
   readonly deviceName: string;
   readonly createdAt: Date;
 
@@ -54,6 +56,7 @@ export class Session {
   constructor(props: SessionProps) {
     this.id = props.id;
     this.userId = props.userId;
+    this.deviceId = props.deviceId ?? null;
     this.deviceName = props.deviceName;
     this.createdAt = props.createdAt;
     this.refreshTokenHash = props.refreshTokenHash;
@@ -69,6 +72,7 @@ export class Session {
   static start(params: {
     id: string;
     userId: string;
+    deviceId?: string | null;
     refreshTokenHash: string;
     userAgent: string;
     ipAddress: string;
@@ -79,14 +83,12 @@ export class Session {
     return new Session({
       id: params.id,
       userId: params.userId,
+      deviceId: params.deviceId ?? null,
       refreshTokenHash: params.refreshTokenHash,
       previousRefreshTokenHash: null,
       rotatedAt: null,
-      // The User-Agent as-is (truncated), for the owner to recognise the device
-      deviceName:
-        Session.withoutControlCharacters(params.userAgent)
-          .trim()
-          .slice(0, DEVICE_NAME_MAX_LENGTH) || UNKNOWN_DEVICE,
+      // The User-Agent with control characters dropped, for the owner to recognise the device
+      deviceName: sanitizeDeviceName(params.userAgent),
       ipAddress: params.ipAddress.slice(0, IP_ADDRESS_MAX_LENGTH),
       lastUsedAt: params.now,
       createdAt: params.now,
@@ -138,17 +140,6 @@ export class Session {
       this.rotatedAt !== null &&
       now.getTime() - this.rotatedAt.getTime() < graceSeconds * 1000
     );
-  }
-
-  // The User-Agent is client-controlled text that is stored and shown back (and
-  // can end up in logs), so line breaks and other control characters are dropped.
-  private static withoutControlCharacters(value: string): string {
-    return Array.from(value)
-      .filter((char) => {
-        const code = char.codePointAt(0) ?? 0;
-        return code >= 0x20 && code !== 0x7f;
-      })
-      .join('');
   }
 
   /**

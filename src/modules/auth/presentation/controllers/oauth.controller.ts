@@ -15,20 +15,24 @@ import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import {
   CACHE,
-  ClientInfo,
   CookieUtil,
   RateLimit,
   StringUtil,
   buildTTL,
-  type IClientInfo,
 } from '@/core/index.js';
 import {
   CompleteOAuthCallbackCommand,
   ExchangeOAuthCodeCommand,
   StartOAuthCommand,
+  type AuthClientContext,
   type CompleteOAuthCallbackResult,
   type StartOAuthResult,
 } from '../../application/index.js';
+import { normalizeDeviceId } from '../../domain/index.js';
+import {
+  AuthClient,
+  DEVICE_ID_COOKIE,
+} from '../decorators/auth-client.decorator.js';
 import {
   OAuthExchangeDto,
   OAuthExchangeResponseDto,
@@ -65,13 +69,17 @@ export class OAuthController {
   })
   async start(
     @Param() params: OAuthProviderParamDto,
+    @Query('deviceId') rawDeviceId: unknown,
     @Req() req: Request,
     @Res() res: Response,
   ): Promise<void> {
+    const deviceId =
+      normalizeDeviceId(rawDeviceId) ??
+      normalizeDeviceId(CookieUtil.get(req.headers.cookie, DEVICE_ID_COOKIE));
     const { authorizeUrl, txId } = await this.commandBus.execute<
       StartOAuthCommand,
       StartOAuthResult
-    >(new StartOAuthCommand(params.provider));
+    >(new StartOAuthCommand(params.provider, deviceId));
 
     res.setHeader('Cross-Origin-Opener-Policy', 'unsafe-none');
     res.cookie(OAUTH_TX_COOKIE, txId, {
@@ -100,7 +108,7 @@ export class OAuthController {
     @Query('code') rawCode: unknown,
     @Query('state') rawState: unknown,
     @Query('error') rawError: unknown,
-    @ClientInfo() client: IClientInfo,
+    @AuthClient() client: AuthClientContext,
     @Req() req: Request,
     @Res() res: Response,
   ): Promise<void> {

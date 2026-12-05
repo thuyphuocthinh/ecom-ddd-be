@@ -77,3 +77,8 @@ export * from './commands/admin-create-staff.command.js';
 export * from './commands/admin-create-staff.handler.js';
 export * from './commands/admin-reset-staff-password.command.js';
 export * from './commands/admin-reset-staff-password.handler.js';
+export * from './ports/auth-user-contact.port.js';
+export * from './services/auth-client.types.js';
+export * from './services/customer-device-trust.service.js';
+export * from './services/customer-session.service.js';
+export * from './listeners/new-device-alert-email.listener.js';

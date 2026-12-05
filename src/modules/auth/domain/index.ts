@@ -8,3 +8,7 @@ export * from './facebook-identity.js';
 export * from './oauth-provider.interface.js';
 export * from './repositories/credential.repository.js';
 export * from './repositories/role.repository.interface.js';
+export * from './policies/device-id.policy.js';
+export * from './entities/trusted-device.entity.js';
+export * from './events/auth-outbox-events.js';
+export * from './repositories/trusted-device.repository.js';

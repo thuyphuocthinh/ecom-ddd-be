@@ -8,6 +8,7 @@ import { AllExceptionsFilter } from './core/http/filters/all-exceptions.filter.j
 import {
   createValidationExceptionFactory,
   RedisIoAdapter,
+  shouldCompressResponse,
 } from './core/index.js';
 import { ResponseInterceptor } from './core/http/interceptors/response.interceptor.js';
 import { LoggingInterceptor } from './core/http/interceptors/logging.interceptor.js';
@@ -34,13 +35,7 @@ async function bootstrap() {
     compression({
       threshold: 1024, // Only compress responses >= 1 KB
       level: 6, // Balanced CPU vs compression ratio
-      filter: (req, res) => {
-        // Server-Sent Events (SSE) streams should not be buffered by compression
-        if (req.headers.accept === 'text/event-stream') {
-          return false;
-        }
-        return compression.filter(req, res);
-      },
+      filter: shouldCompressResponse,
     }),
   );
 
@@ -58,6 +53,7 @@ async function bootstrap() {
       'Authorization',
       'Idempotency-Key',
       'X-Guest-Id',
+      'X-Device-Id',
     ],
     // A browser on another origin can only read these response headers if they are listed: a
     // repeated request is told apart from a new one by Idempotency-Replayed

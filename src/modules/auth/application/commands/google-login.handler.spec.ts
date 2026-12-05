@@ -14,10 +14,14 @@ import type {
 } from '../../domain/index.js';
 import type { AccountMailer } from '../services/account-mailer.service.js';
 import type { GoogleIdentityService } from '../services/google-identity.service.js';
-import type { SessionIssuer } from '../services/session-issuer.service.js';
+import type { CustomerSessionService } from '../services/customer-session.service.js';
 import { SocialAccountResolver } from '../services/social-account-resolver.service.js';
 
-const CLIENT = { ip: '203.0.113.7', userAgent: 'Chrome' };
+const CLIENT = {
+  ip: '203.0.113.7',
+  userAgent: 'Chrome',
+  deviceId: '550e8400-e29b-41d4-a716-446655440000',
+};
 const TOKENS = { accessToken: 'at', refreshToken: 'rt' };
 const IDENTITY: GoogleIdentity = {
   sub: 'google-sub-1',
@@ -53,7 +57,7 @@ describe('GoogleLoginHandler', () => {
     release: ReturnType<typeof vi.fn>;
   };
   let logged: string[];
-  let sessionIssuer: { start: ReturnType<typeof vi.fn> };
+  let customerSessions: { issue: ReturnType<typeof vi.fn> };
   let mailer: { sendSocialLinked: ReturnType<typeof vi.fn> };
 
   const code = (promise: Promise<unknown>) =>
@@ -89,7 +93,7 @@ describe('GoogleLoginHandler', () => {
       authenticate: vi.fn().mockResolvedValue(IDENTITY),
       release: vi.fn().mockResolvedValue(undefined),
     };
-    sessionIssuer = { start: vi.fn().mockResolvedValue(TOKENS) };
+    customerSessions = { issue: vi.fn().mockResolvedValue(TOKENS) };
     mailer = { sendSocialLinked: vi.fn().mockResolvedValue(undefined) };
 
     const resolver = new SocialAccountResolver(
@@ -100,7 +104,7 @@ describe('GoogleLoginHandler', () => {
     handler = new GoogleLoginHandler(
       identities as unknown as GoogleIdentityService,
       resolver,
-      sessionIssuer as unknown as SessionIssuer,
+      customerSessions as unknown as CustomerSessionService,
     );
   });
 
@@ -123,7 +127,7 @@ describe('GoogleLoginHandler', () => {
 
       expect(await code(handler.execute(login()))).toBe('AUTH-020');
 
-      expect(sessionIssuer.start).not.toHaveBeenCalled();
+      expect(customerSessions.issue).not.toHaveBeenCalled();
     });
 
     it('is refused BEFORE anything is changed on it when found by email: no Google link, no notice, no profile fill', async () => {
@@ -139,7 +143,7 @@ describe('GoogleLoginHandler', () => {
       expect(credentialRepo.linkSocial).not.toHaveBeenCalled();
       expect(mailer.sendSocialLinked).not.toHaveBeenCalled();
       expect(credentialRepo.fillProfileIfEmpty).not.toHaveBeenCalled();
-      expect(sessionIssuer.start).not.toHaveBeenCalled();
+      expect(customerSessions.issue).not.toHaveBeenCalled();
     });
 
     it('keeps the Google token used (the refusal is about the account, not a failure to retry)', async () => {
@@ -168,7 +172,11 @@ describe('GoogleLoginHandler', () => {
         [CredentialProvider.GOOGLE, 'google-sub-1', null],
         [CredentialProvider.EMAIL, 'jane@example.com', null],
       ]);
-      expect(sessionIssuer.start).toHaveBeenCalledWith(created, CLIENT);
+      expect(customerSessions.issue).toHaveBeenCalledWith({
+        user: created,
+        client: CLIENT,
+        isNewRegistration: true,
+      });
     });
 
     it('takes the display name and picture from Google, to be edited later', async () => {
@@ -237,7 +245,11 @@ describe('GoogleLoginHandler', () => {
         'google-sub-1',
       );
       expect(userRepo.save).not.toHaveBeenCalled();
-      expect(sessionIssuer.start).toHaveBeenCalledWith(withPassword, CLIENT);
+      expect(customerSessions.issue).toHaveBeenCalledWith({
+        user: withPassword,
+        client: CLIENT,
+        isNewRegistration: false,
+      });
     });
 
     it('tells the owner by email', async () => {
@@ -292,7 +304,7 @@ describe('GoogleLoginHandler', () => {
         AuthErrorCodes.GOOGLE_ACCOUNT_CONFLICT.code,
       );
       expect(credentialRepo.linkSocial).not.toHaveBeenCalled();
-      expect(sessionIssuer.start).not.toHaveBeenCalled();
+      expect(customerSessions.issue).not.toHaveBeenCalled();
     });
   });
 
@@ -308,7 +320,11 @@ describe('GoogleLoginHandler', () => {
       const result = await handler.execute(login());
 
       expect(result).toEqual({ ...TOKENS, isNewUser: false });
-      expect(sessionIssuer.start).toHaveBeenCalledWith(winner, CLIENT);
+      expect(customerSessions.issue).toHaveBeenCalledWith({
+        user: winner,
+        client: CLIENT,
+        isNewRegistration: false,
+      });
     });
 
     it('looks again once when somebody linked this Google account a moment ago, then logs in to it', async () => {
@@ -327,7 +343,11 @@ describe('GoogleLoginHandler', () => {
       const result = await handler.execute(login());
 
       expect(result.isNewUser).toBe(false);
-      expect(sessionIssuer.start).toHaveBeenCalledWith(winner, CLIENT);
+      expect(customerSessions.issue).toHaveBeenCalledWith({
+        user: winner,
+        client: CLIENT,
+        isNewRegistration: false,
+      });
     });
 
     it('gives up with a conflict, not a loop, when it still cannot settle after one more look', async () => {
@@ -367,7 +387,7 @@ describe('GoogleLoginHandler', () => {
     });
 
     it('releases it when starting the session fails', async () => {
-      sessionIssuer.start.mockRejectedValue(new Error('redis down'));
+      customerSessions.issue.mockRejectedValue(new Error('redis down'));
 
       await expect(handler.execute(login())).rejects.toThrow('redis down');
 
@@ -407,6 +427,6 @@ describe('GoogleLoginHandler', () => {
     await expect(handler.execute(login())).rejects.toThrow('refused');
 
     expect(userRepo.findByCredential).not.toHaveBeenCalled();
-    expect(sessionIssuer.start).not.toHaveBeenCalled();
+    expect(customerSessions.issue).not.toHaveBeenCalled();
   });
 });

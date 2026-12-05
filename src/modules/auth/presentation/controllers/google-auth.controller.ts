@@ -23,15 +23,16 @@ import {
   GoogleLoginCommand,
   LinkGoogleCommand,
   UnlinkGoogleCommand,
+  type AuthClientContext,
 } from '../../application/index.js';
+import { AuthClient } from '../decorators/auth-client.decorator.js';
 import {
-  ClientInfo,
   CurrentUser,
   JwtAuthGuard,
   RateLimit,
   buildTTL,
 } from '@/core/index.js';
-import type { ICurrentUser, IClientInfo } from '@/core/index.js';
+import type { ICurrentUser } from '@/core/index.js';
 
 @ApiTags('Auth')
 @Controller('auth/google')
@@ -67,7 +68,7 @@ export class GoogleAuthController {
   })
   async login(
     @Body() dto: GoogleTokenDto,
-    @ClientInfo() client: IClientInfo,
+    @AuthClient() client: AuthClientContext,
   ): Promise<GoogleLoginResponseDto> {
     return this.commandBus.execute(
       new GoogleLoginCommand(dto.idToken, dto.nonce, client),

@@ -53,6 +53,14 @@ describe('StartOAuthHandler', () => {
     });
   });
 
+  it('persists normalized deviceId in OAuth transaction when provided (AC-21)', async () => {
+    const deviceId = '550e8400-e29b-41d4-a716-446655440000';
+    await handler.execute(new StartOAuthCommand('google', deviceId));
+
+    const [, savedTx] = stateStore.saveTransaction.mock.calls[0];
+    expect(savedTx.deviceId).toBe(deviceId);
+  });
+
   it('throws 503 AUTH-018 when provider is not configured (AC-30)', async () => {
     provider.isConfigured.mockReturnValue(false);
 

@@ -12,7 +12,7 @@ import {
   GoogleTokenStore,
   OAuthStateStore,
 } from '../../infrastructure/index.js';
-import { SessionIssuer } from '../services/session-issuer.service.js';
+import { CustomerSessionService } from '../services/customer-session.service.js';
 import { SocialAccountResolver } from '../services/social-account-resolver.service.js';
 import { CompleteOAuthCallbackCommand } from './complete-oauth-callback.command.js';
 import { getConfiguredOAuthProvider } from './oauth-provider.helper.js';
@@ -40,7 +40,7 @@ export class CompleteOAuthCallbackHandler implements ICommandHandler<CompleteOAu
     private readonly stateStore: OAuthStateStore,
     private readonly googleTokens: GoogleTokenStore,
     private readonly resolver: SocialAccountResolver,
-    private readonly sessionIssuer: SessionIssuer,
+    private readonly customerSessions: CustomerSessionService,
   ) {}
 
   async execute(
@@ -100,7 +100,14 @@ export class CompleteOAuthCallbackHandler implements ICommandHandler<CompleteOAu
       }
 
       const { user, isNewUser } = await this.resolver.resolve(identity);
-      const tokens = await this.sessionIssuer.start(user, command.client);
+      const tokens = await this.customerSessions.issue({
+        user,
+        client: {
+          ...command.client,
+          deviceId: command.client.deviceId ?? tx.deviceId,
+        },
+        isNewRegistration: isNewUser,
+      });
 
       const exchangeCode = HashUtil.generateUrlSafeToken();
       await this.stateStore.saveExchangeCode(exchangeCode, {

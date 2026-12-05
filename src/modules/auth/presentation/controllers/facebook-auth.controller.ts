@@ -2,9 +2,12 @@ import { Body, Controller, HttpCode, HttpStatus, Post } from '@nestjs/common';
 import { CommandBus } from '@nestjs/cqrs';
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { FacebookTokenDto, FacebookLoginResponseDto } from '../dtos/index.js';
-import { FacebookLoginCommand } from '../../application/index.js';
-import { ClientInfo, RateLimit, buildTTL } from '@/core/index.js';
-import type { IClientInfo } from '@/core/index.js';
+import {
+  FacebookLoginCommand,
+  type AuthClientContext,
+} from '../../application/index.js';
+import { AuthClient } from '../decorators/auth-client.decorator.js';
+import { RateLimit, buildTTL } from '@/core/index.js';
 
 @ApiTags('Auth')
 @Controller('auth/facebook')
@@ -36,7 +39,7 @@ export class FacebookAuthController {
   })
   async login(
     @Body() dto: FacebookTokenDto,
-    @ClientInfo() client: IClientInfo,
+    @AuthClient() client: AuthClientContext,
   ): Promise<FacebookLoginResponseDto> {
     return this.commandBus.execute(
       new FacebookLoginCommand(dto.accessToken, client),

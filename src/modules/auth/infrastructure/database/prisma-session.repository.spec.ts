@@ -9,6 +9,7 @@ const LIVE = { revokedAt: null, expiresAt: { gt: NOW } };
 const buildRow = (overrides = {}) => ({
   id: 'sid-1',
   userId: 'user-1',
+  deviceId: null,
   refreshTokenHash: 'hash-1',
   previousRefreshTokenHash: null,
   rotatedAt: null,

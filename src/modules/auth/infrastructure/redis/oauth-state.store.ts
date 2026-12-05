@@ -17,6 +17,7 @@ export interface OAuthTransactionPayload {
   state: string;
   nonce: string;
   codeVerifier: string;
+  deviceId?: string;
 }
 
 export interface OAuthExchangePayload {

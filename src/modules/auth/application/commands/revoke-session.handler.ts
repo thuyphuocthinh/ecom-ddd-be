@@ -1,5 +1,5 @@
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
-import { Inject } from '@nestjs/common';
+import { Inject, Optional } from '@nestjs/common';
 import { RevokeSessionCommand } from './revoke-session.command.js';
 import {
   AuthDomainException,
@@ -7,6 +7,7 @@ import {
 } from '../../domain/index.js';
 import { AuthErrorCodes } from '@/core/domain/exceptions/error-codes.js';
 import { TokenStore } from '../../infrastructure/index.js';
+import { CustomerDeviceTrustService } from '../services/customer-device-trust.service.js';
 import { TokenIssuer } from '../services/token-issuer.service.js';
 
 @CommandHandler(RevokeSessionCommand)
@@ -16,6 +17,8 @@ export class RevokeSessionHandler implements ICommandHandler<RevokeSessionComman
     private readonly sessionRepo: ISessionRepository,
     private readonly tokenStore: TokenStore,
     private readonly tokenIssuer: TokenIssuer,
+    @Optional()
+    private readonly deviceTrust?: CustomerDeviceTrustService,
   ) {}
 
   async execute(command: RevokeSessionCommand): Promise<void> {
@@ -29,7 +32,10 @@ export class RevokeSessionHandler implements ICommandHandler<RevokeSessionComman
       command.userId,
       now,
     );
-    if (!ownSessions.some((session) => session.id === command.sessionId)) {
+    const target = ownSessions.find(
+      (session) => session.id === command.sessionId,
+    );
+    if (!target) {
       throw new AuthDomainException(
         AuthErrorCodes.SESSION_NOT_FOUND,
         'Session not found',
@@ -50,5 +56,18 @@ export class RevokeSessionHandler implements ICommandHandler<RevokeSessionComman
       'LOGOUT',
       now,
     );
+
+    if (target.deviceId && this.deviceTrust) {
+      const stillUsedElsewhere = ownSessions.some(
+        (session) =>
+          session.id !== command.sessionId &&
+          session.deviceId === target.deviceId,
+      );
+      if (!stillUsedElsewhere) {
+        await this.deviceTrust.untrustDevices(command.userId, [
+          target.deviceId,
+        ]);
+      }
+    }
   }
 }

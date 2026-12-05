@@ -8,6 +8,7 @@ import {
 } from '@/core/index.js';
 import { buildGoogleLinkedEmail } from './google-linked-email.js';
 import { buildFacebookLinkedEmail } from './facebook-linked-email.js';
+import { buildNewDeviceAlertEmail } from './new-device-alert-email.js';
 
 /** Notices about changes to how an account can be logged in to. They only inform. */
 @Injectable()
@@ -61,5 +62,29 @@ export class AccountMailer {
     if (provider === CredentialProvider.FACEBOOK) {
       return this.sendFacebookLinked(email);
     }
+  }
+
+  /**
+   * Sends an unfamiliar-device security alert email for a customer login.
+   * Deliberately propagates dispatch errors so transactional inbox consumers release and retry.
+   */
+  async sendNewDeviceLogin(params: {
+    email: string;
+    sessionId: string;
+    deviceName: string;
+    ipAddress: string;
+    occurredAt: Date;
+  }): Promise<void> {
+    await this.dispatcher.dispatch(
+      buildNewDeviceAlertEmail({
+        to: params.email,
+        appName: this.app.name,
+        storefrontUrl: this.app.storefrontUrl,
+        sessionId: params.sessionId,
+        deviceName: params.deviceName,
+        ipAddress: params.ipAddress,
+        occurredAt: params.occurredAt,
+      }),
+    );
   }
 }

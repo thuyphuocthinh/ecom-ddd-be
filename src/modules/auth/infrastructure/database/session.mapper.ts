@@ -6,6 +6,7 @@ export class SessionMapper {
     return new Session({
       id: row.id,
       userId: row.userId,
+      deviceId: row.deviceId,
       refreshTokenHash: row.refreshTokenHash,
       previousRefreshTokenHash: row.previousRefreshTokenHash,
       rotatedAt: row.rotatedAt,
@@ -23,6 +24,7 @@ export class SessionMapper {
     return {
       id: session.id,
       userId: session.userId,
+      deviceId: session.deviceId,
       refreshTokenHash: session.refreshTokenHash,
       previousRefreshTokenHash: session.previousRefreshTokenHash,
       rotatedAt: session.rotatedAt,

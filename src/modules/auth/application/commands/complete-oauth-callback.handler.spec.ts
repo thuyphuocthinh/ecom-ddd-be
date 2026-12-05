@@ -10,7 +10,7 @@ import type {
   GoogleTokenStore,
   OAuthStateStore,
 } from '../../infrastructure/index.js';
-import type { SessionIssuer } from '../services/session-issuer.service.js';
+import type { CustomerSessionService } from '../services/customer-session.service.js';
 import type { SocialAccountResolver } from '../services/social-account-resolver.service.js';
 import { CompleteOAuthCallbackCommand } from './complete-oauth-callback.command.js';
 import { CompleteOAuthCallbackHandler } from './complete-oauth-callback.handler.js';
@@ -21,6 +21,7 @@ const TX = {
   state: 'expected-state',
   nonce: 'expected-nonce',
   codeVerifier: 'expected-verifier',
+  deviceId: '550e8400-e29b-41d4-a716-446655440000',
 };
 const EXTERNAL_IDENTITY = {
   provider: CredentialProvider.GOOGLE,
@@ -48,7 +49,7 @@ describe('CompleteOAuthCallbackHandler', () => {
     release: ReturnType<typeof vi.fn>;
   };
   let resolver: { resolve: ReturnType<typeof vi.fn> };
-  let sessionIssuer: { start: ReturnType<typeof vi.fn> };
+  let customerSessions: { issue: ReturnType<typeof vi.fn> };
   let handler: CompleteOAuthCallbackHandler;
 
   beforeEach(() => {
@@ -75,8 +76,8 @@ describe('CompleteOAuthCallbackHandler', () => {
         isNewUser: true,
       }),
     };
-    sessionIssuer = {
-      start: vi
+    customerSessions = {
+      issue: vi
         .fn()
         .mockResolvedValue({ accessToken: 'at-1', refreshToken: 'rt-1' }),
     };
@@ -86,7 +87,7 @@ describe('CompleteOAuthCallbackHandler', () => {
       stateStore as unknown as OAuthStateStore,
       googleTokens as unknown as GoogleTokenStore,
       resolver as unknown as SocialAccountResolver,
-      sessionIssuer as unknown as SessionIssuer,
+      customerSessions as unknown as CustomerSessionService,
     );
   });
 
@@ -114,10 +115,11 @@ describe('CompleteOAuthCallbackHandler', () => {
       EXTERNAL_IDENTITY.replayTokenId,
       EXTERNAL_IDENTITY.replayExpiresAt,
     );
-    expect(sessionIssuer.start).toHaveBeenCalledWith(
-      { id: 'u1', role: UserRole.CUSTOMER, status: UserStatus.ACTIVE },
-      CLIENT,
-    );
+    expect(customerSessions.issue).toHaveBeenCalledWith({
+      user: { id: 'u1', role: UserRole.CUSTOMER, status: UserStatus.ACTIVE },
+      client: { ...CLIENT, deviceId: TX.deviceId },
+      isNewRegistration: true,
+    });
     const [exchangeCode, saved] = stateStore.saveExchangeCode.mock.calls[0];
     expect(saved).toEqual({
       accessToken: 'at-1',

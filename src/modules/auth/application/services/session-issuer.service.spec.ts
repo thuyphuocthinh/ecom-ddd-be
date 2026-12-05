@@ -173,4 +173,18 @@ describe('SessionIssuer', () => {
       expect(sessionRepo.revoke).not.toHaveBeenCalled();
     });
   });
+
+  describe('startWithMeta', () => {
+    it('returns issued tokens alongside the persisted Session including deviceId', async () => {
+      const res = await issuer.startWithMeta(USER, {
+        ...CLIENT,
+        deviceId: '550e8400-e29b-41d4-a716-446655440000',
+      });
+
+      expect(res.accessToken).toBe('signed.access.token');
+      expect(res.refreshToken).toBe('opaque-rt');
+      expect(res.session.deviceId).toBe('550e8400-e29b-41d4-a716-446655440000');
+      expect(sessionRepo.save).toHaveBeenCalledWith(res.session);
+    });
+  });
 });

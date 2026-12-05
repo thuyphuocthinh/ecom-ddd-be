@@ -4,6 +4,7 @@ import { RevokeSessionCommand } from './revoke-session.command.js';
 import type { ISessionRepository } from '../../domain/index.js';
 import { AuthErrorCodes } from '@/core/index.js';
 import type { TokenStore } from '../../infrastructure/index.js';
+import type { CustomerDeviceTrustService } from '../services/customer-device-trust.service.js';
 import type { TokenIssuer } from '../services/token-issuer.service.js';
 
 describe('RevokeSessionHandler', () => {
@@ -14,6 +15,7 @@ describe('RevokeSessionHandler', () => {
     revoke: ReturnType<typeof vi.fn>;
   };
   let tokenStore: { markSessionsRevoked: ReturnType<typeof vi.fn> };
+  let deviceTrust: { untrustDevices: ReturnType<typeof vi.fn> };
 
   beforeEach(() => {
     calls = [];
@@ -31,10 +33,14 @@ describe('RevokeSessionHandler', () => {
         calls.push('flag in redis');
       }),
     };
+    deviceTrust = {
+      untrustDevices: vi.fn().mockResolvedValue(undefined),
+    };
     handler = new RevokeSessionHandler(
       sessionRepo as unknown as ISessionRepository,
       tokenStore as unknown as TokenStore,
       { accessTtlSeconds: 900 } as unknown as TokenIssuer,
+      deviceTrust as unknown as CustomerDeviceTrustService,
     );
   });
 
@@ -104,5 +110,24 @@ describe('RevokeSessionHandler', () => {
       handler.execute(new RevokeSessionCommand('user-1', 'sid-b')),
     ).rejects.toThrow('ECONNREFUSED');
     expect(sessionRepo.revoke).not.toHaveBeenCalled();
+  });
+
+  it('untrusts the session deviceId only when no other active session shares it (AC-20)', async () => {
+    sessionRepo.findActiveByUser.mockResolvedValueOnce([
+      { id: 'sid-a', deviceId: 'dev-a' },
+      { id: 'sid-b', deviceId: 'dev-b' },
+    ]);
+    await handler.execute(new RevokeSessionCommand('user-1', 'sid-b'));
+    expect(deviceTrust.untrustDevices).toHaveBeenCalledWith('user-1', [
+      'dev-b',
+    ]);
+
+    deviceTrust.untrustDevices.mockClear();
+    sessionRepo.findActiveByUser.mockResolvedValueOnce([
+      { id: 'sid-a', deviceId: 'dev-shared' },
+      { id: 'sid-b', deviceId: 'dev-shared' },
+    ]);
+    await handler.execute(new RevokeSessionCommand('user-1', 'sid-b'));
+    expect(deviceTrust.untrustDevices).not.toHaveBeenCalled();
   });
 });

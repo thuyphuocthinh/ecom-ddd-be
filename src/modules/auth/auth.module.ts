@@ -29,6 +29,10 @@ import {
   ListSessionsHandler,
   TokenIssuer,
   SessionIssuer,
+  CustomerDeviceTrustService,
+  CustomerSessionService,
+  NewDeviceAlertEmailListener,
+  AUTH_USER_CONTACT_PORT,
   OtpService,
   VerificationMailer,
   PasswordMailer,
@@ -67,6 +71,8 @@ import {
   PrismaSessionRepository,
   PrismaPasswordRepository,
   PrismaCredentialRepository,
+  PrismaTrustedDeviceRepository,
+  AuthUsersContactAdapter,
   JoseGoogleTokenVerifier,
   GoogleTokenStore,
   OAuthStateStore,
@@ -95,6 +101,7 @@ import {
   OAUTH_PROVIDER_REGISTRY,
   ROLE_REPOSITORY,
   PERMISSION_REPOSITORY,
+  TRUSTED_DEVICE_REPOSITORY,
 } from './domain/index.js';
 
 const CommandHandlers = [
@@ -169,6 +176,14 @@ const QueryHandlers = [
   providers: [
     TokenIssuer,
     SessionIssuer,
+    CustomerDeviceTrustService,
+    CustomerSessionService,
+    NewDeviceAlertEmailListener,
+    {
+      provide: TRUSTED_DEVICE_REPOSITORY,
+      useClass: PrismaTrustedDeviceRepository,
+    },
+    { provide: AUTH_USER_CONTACT_PORT, useClass: AuthUsersContactAdapter },
     OtpService,
     OtpStore,
     PendingSignupStore,

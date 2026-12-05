@@ -3,6 +3,7 @@ import { RevokeOtherSessionsHandler } from './revoke-other-sessions.handler.js';
 import { RevokeOtherSessionsCommand } from './revoke-other-sessions.command.js';
 import type { ISessionRepository } from '../../domain/index.js';
 import type { TokenStore } from '../../infrastructure/index.js';
+import type { CustomerDeviceTrustService } from '../services/customer-device-trust.service.js';
 import type { TokenIssuer } from '../services/token-issuer.service.js';
 
 describe('RevokeOtherSessionsHandler', () => {
@@ -13,6 +14,7 @@ describe('RevokeOtherSessionsHandler', () => {
     revokeAllForUser: ReturnType<typeof vi.fn>;
   };
   let tokenStore: { markSessionsRevoked: ReturnType<typeof vi.fn> };
+  let deviceTrust: { untrustDevices: ReturnType<typeof vi.fn> };
 
   beforeEach(() => {
     calls = [];
@@ -30,10 +32,14 @@ describe('RevokeOtherSessionsHandler', () => {
         calls.push('flag in redis');
       }),
     };
+    deviceTrust = {
+      untrustDevices: vi.fn().mockResolvedValue(undefined),
+    };
     handler = new RevokeOtherSessionsHandler(
       sessionRepo as unknown as ISessionRepository,
       tokenStore as unknown as TokenStore,
       { accessTtlSeconds: 900 } as unknown as TokenIssuer,
+      deviceTrust as unknown as CustomerDeviceTrustService,
     );
   });
 
@@ -112,5 +118,26 @@ describe('RevokeOtherSessionsHandler', () => {
     await expect(
       handler.execute(new RevokeOtherSessionsCommand('user-1', 'sid-a')),
     ).resolves.toBeUndefined();
+  });
+
+  it('untrusts revoked devices while sparing the current session deviceId (AC-20)', async () => {
+    sessionRepo.findActiveByUser.mockResolvedValueOnce([
+      { id: 'sid-a', deviceId: 'dev-current' },
+      { id: 'sid-b', deviceId: 'dev-other-1' },
+      { id: 'sid-c', deviceId: 'dev-current' },
+      { id: 'sid-d', deviceId: 'dev-other-2' },
+    ]);
+    sessionRepo.revokeAllForUser.mockResolvedValueOnce([
+      'sid-b',
+      'sid-c',
+      'sid-d',
+    ]);
+
+    await handler.execute(new RevokeOtherSessionsCommand('user-1', 'sid-a'));
+
+    expect(deviceTrust.untrustDevices).toHaveBeenCalledWith('user-1', [
+      'dev-other-1',
+      'dev-other-2',
+    ]);
   });
 });

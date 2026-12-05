@@ -19,10 +19,14 @@ import {
 } from '../../domain/index.js';
 import type { AccountMailer } from '../services/account-mailer.service.js';
 import type { FacebookIdentityService } from '../services/facebook-identity.service.js';
-import type { SessionIssuer } from '../services/session-issuer.service.js';
+import type { CustomerSessionService } from '../services/customer-session.service.js';
 import { SocialAccountResolver } from '../services/social-account-resolver.service.js';
 
-const CLIENT = { ip: '203.0.113.7', userAgent: 'Mozilla/5.0' };
+const CLIENT = {
+  ip: '203.0.113.7',
+  userAgent: 'Mozilla/5.0',
+  deviceId: '550e8400-e29b-41d4-a716-446655440000',
+};
 const TOKENS = {
   accessToken: 'access-token-xyz',
   refreshToken: 'refresh-token-xyz',
@@ -78,7 +82,7 @@ describe('FacebookLoginHandler', () => {
   let identities: {
     authenticate: ReturnType<typeof vi.fn>;
   };
-  let sessionIssuer: { start: ReturnType<typeof vi.fn> };
+  let customerSessions: { issue: ReturnType<typeof vi.fn> };
   let mailer: { sendSocialLinked: ReturnType<typeof vi.fn> };
 
   beforeEach(() => {
@@ -93,7 +97,7 @@ describe('FacebookLoginHandler', () => {
     identities = {
       authenticate: vi.fn().mockResolvedValue(FB_IDENTITY),
     };
-    sessionIssuer = { start: vi.fn().mockResolvedValue(TOKENS) };
+    customerSessions = { issue: vi.fn().mockResolvedValue(TOKENS) };
     mailer = { sendSocialLinked: vi.fn().mockResolvedValue(undefined) };
 
     vi.spyOn(Logger.prototype, 'error').mockImplementation(() => {});
@@ -106,7 +110,7 @@ describe('FacebookLoginHandler', () => {
     handler = new FacebookLoginHandler(
       identities as unknown as FacebookIdentityService,
       resolver,
-      sessionIssuer as unknown as SessionIssuer,
+      customerSessions as unknown as CustomerSessionService,
     );
   });
 
@@ -123,7 +127,11 @@ describe('FacebookLoginHandler', () => {
       CredentialProvider.FACEBOOK,
       FB_IDENTITY.id,
     );
-    expect(sessionIssuer.start).toHaveBeenCalledWith(existing, CLIENT);
+    expect(customerSessions.issue).toHaveBeenCalledWith({
+      user: existing,
+      client: CLIENT,
+      isNewRegistration: false,
+    });
     expect(userRepo.save).not.toHaveBeenCalled();
   });
 
@@ -142,7 +150,11 @@ describe('FacebookLoginHandler', () => {
     expect(savedUser.credentials[0].identifier).toBe(FB_IDENTITY.id);
     expect(savedUser.credentials[1].provider).toBe(CredentialProvider.EMAIL);
     expect(savedUser.credentials[1].identifier).toBe(FB_IDENTITY.email);
-    expect(sessionIssuer.start).toHaveBeenCalledWith(savedUser, CLIENT);
+    expect(customerSessions.issue).toHaveBeenCalledWith({
+      user: savedUser,
+      client: CLIENT,
+      isNewRegistration: true,
+    });
   });
 
   it('generates a fallback email when Facebook profile does not provide an email (AC-19)', async () => {
@@ -197,7 +209,11 @@ describe('FacebookLoginHandler', () => {
         avatarUrl: FB_IDENTITY.picture,
       },
     );
-    expect(sessionIssuer.start).toHaveBeenCalledWith(existing, CLIENT);
+    expect(customerSessions.issue).toHaveBeenCalledWith({
+      user: existing,
+      client: CLIENT,
+      isNewRegistration: false,
+    });
   });
 
   it('refuses to link if existing email user already has a different Facebook linked (AC-21)', async () => {
@@ -217,7 +233,7 @@ describe('FacebookLoginHandler', () => {
       code: AuthErrorCodes.FACEBOOK_ACCOUNT_CONFLICT.code,
     });
     expect(credentialRepo.linkSocial).not.toHaveBeenCalled();
-    expect(sessionIssuer.start).not.toHaveBeenCalled();
+    expect(customerSessions.issue).not.toHaveBeenCalled();
   });
 
   it('refuses login when existing account is suspended (AUTH-020)', async () => {
@@ -234,7 +250,7 @@ describe('FacebookLoginHandler', () => {
     await expect(handler.execute(loginCommand())).rejects.toMatchObject({
       code: AuthErrorCodes.ACCOUNT_SUSPENDED.code,
     });
-    expect(sessionIssuer.start).not.toHaveBeenCalled();
+    expect(customerSessions.issue).not.toHaveBeenCalled();
   });
 
   it('retries resolving account if concurrent insert creates user at same moment', async () => {
@@ -255,7 +271,7 @@ describe('FacebookLoginHandler', () => {
 
     expect(result).toEqual({ ...TOKENS, isNewUser: false });
     expect(userRepo.findByCredential).toHaveBeenCalledTimes(3);
-    expect(sessionIssuer.start).toHaveBeenCalled();
+    expect(customerSessions.issue).toHaveBeenCalled();
   });
 
   it('propagates authentication error from FacebookIdentityService', async () => {
@@ -267,6 +283,6 @@ describe('FacebookLoginHandler', () => {
       AuthDomainException,
     );
     expect(userRepo.findByCredential).not.toHaveBeenCalled();
-    expect(sessionIssuer.start).not.toHaveBeenCalled();
+    expect(customerSessions.issue).not.toHaveBeenCalled();
   });
 });

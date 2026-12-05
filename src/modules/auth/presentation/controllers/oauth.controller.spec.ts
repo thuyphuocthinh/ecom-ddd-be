@@ -47,12 +47,13 @@ describe('OAuthController', () => {
 
     await controller.start(
       { provider: 'google' },
+      '550e8400-e29b-41d4-a716-446655440000',
       req,
       res as unknown as Response,
     );
 
     expect(commandBus.execute).toHaveBeenCalledWith(
-      new StartOAuthCommand('google'),
+      new StartOAuthCommand('google', '550e8400-e29b-41d4-a716-446655440000'),
     );
     expect(res.setHeader).toHaveBeenCalledWith(
       'Cross-Origin-Opener-Policy',
@@ -83,11 +84,38 @@ describe('OAuthController', () => {
 
     await controller.start(
       { provider: 'facebook' },
+      'invalid-short',
       req,
       res as unknown as Response,
     );
 
+    expect(commandBus.execute).toHaveBeenCalledWith(
+      new StartOAuthCommand('facebook', undefined),
+    );
     expect(res.cookie.mock.calls[0][2].secure).toBe(true);
+  });
+
+  it('falls back to ecom_device_id cookie in start when query deviceId is absent (AC-21)', async () => {
+    commandBus.execute.mockResolvedValueOnce({
+      authorizeUrl: 'https://accounts.google.com/auth',
+      txId: 'tx-cookie',
+    });
+    const cookieDeviceId = '6ba7b810-9dad-11d1-80b4-00c04fd430c8';
+    const req = {
+      secure: false,
+      headers: { cookie: `ecom_device_id=${cookieDeviceId}` },
+    } as unknown as Request;
+
+    await controller.start(
+      { provider: 'google' },
+      undefined,
+      req,
+      res as unknown as Response,
+    );
+
+    expect(commandBus.execute).toHaveBeenCalledWith(
+      new StartOAuthCommand('google', cookieDeviceId),
+    );
   });
 
   it('callback extracts cookie, passes bounded query fields, clears cookie, and redirects 302 (AC-24, AC-25)', async () => {

@@ -26,6 +26,7 @@ describe('Session', () => {
       expect(session).toMatchObject({
         id: 'sid-1',
         userId: 'user-1',
+        deviceId: null,
         refreshTokenHash: 'hash-1',
         previousRefreshTokenHash: null,
         rotatedAt: null,
@@ -36,6 +37,14 @@ describe('Session', () => {
         revokedReason: null,
       });
       expect(session.isActive(NOW)).toBe(true);
+    });
+
+    it('stores deviceId when provided', () => {
+      const session = start({
+        deviceId: '550e8400-e29b-41d4-a716-446655440000',
+      });
+
+      expect(session.deviceId).toBe('550e8400-e29b-41d4-a716-446655440000');
     });
 
     it('expires one refresh TTL after it starts', () => {

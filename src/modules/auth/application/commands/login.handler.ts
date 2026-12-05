@@ -5,7 +5,7 @@ import type { IUserRepository as IUserRepositoryType } from '../../../users/doma
 import { AuthDomainException } from '../../domain/index.js';
 import { AuthErrorCodes } from '@/core/domain/exceptions/error-codes.js';
 import { HashUtil } from '@/core/utils/hash.util.js';
-import { SessionIssuer } from '../services/session-issuer.service.js';
+import { CustomerSessionService } from '../services/customer-session.service.js';
 import { CredentialProvider } from '@prisma/client';
 
 @CommandHandler(LoginCommand)
@@ -21,7 +21,7 @@ export class LoginHandler implements ICommandHandler<LoginCommand> {
   constructor(
     @Inject('IUserRepository')
     private readonly userRepo: IUserRepositoryType,
-    private readonly sessionIssuer: SessionIssuer,
+    private readonly customerSessions: CustomerSessionService,
   ) {}
 
   async execute(
@@ -48,8 +48,12 @@ export class LoginHandler implements ICommandHandler<LoginCommand> {
       this.throwInvalidCredentials();
     }
 
-    // 3. Start a session and hand out its tokens
-    return this.sessionIssuer.start(user, command.client);
+    // 3. Start a session and evaluate device trust for Customer logins
+    return this.customerSessions.issue({
+      user,
+      client: command.client,
+      isNewRegistration: false,
+    });
   }
 
   /**
