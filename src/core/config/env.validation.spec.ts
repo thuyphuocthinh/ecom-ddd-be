@@ -146,13 +146,13 @@ describe('validateEnv', () => {
   });
 
   describe('JOB_QUEUE', () => {
-    it('defaults to rabbitmq and accepts rabbitmq or inline', () => {
+    it('defaults to rabbitmq and accepts rabbitmq, or inline only in test (AC-13)', () => {
       expect(() => validateEnv({ ...VALID })).not.toThrow();
       expect(() =>
         validateEnv({ ...VALID, JOB_QUEUE: 'rabbitmq' }),
       ).not.toThrow();
       expect(() =>
-        validateEnv({ ...VALID, JOB_QUEUE: 'inline' }),
+        validateEnv({ ...VALID, NODE_ENV: 'test', JOB_QUEUE: 'inline' }),
       ).not.toThrow();
     });
 
@@ -192,18 +192,21 @@ describe('validateEnv', () => {
       },
     );
 
-    it('refuses the inline queue in production: it would make forgot-password slower for an address with an account (AC-2)', () => {
-      expect(() =>
-        validateEnv({
-          ...VALID,
-          NODE_ENV: 'production',
-          JOB_QUEUE: 'inline',
-          EMAIL_PROVIDER: 'smtp',
-          SMTP_HOST: 'smtp.example.com',
-          EMAIL_FROM: 'no-reply@example.com',
-        }),
-      ).toThrow(/JOB_QUEUE=inline/);
-    });
+    it.each([undefined, 'development', 'staging', 'production'])(
+      'refuses the inline queue when NODE_ENV=%s: only allowed in tests (AC-2)',
+      (NODE_ENV) => {
+        expect(() =>
+          validateEnv({
+            ...VALID,
+            NODE_ENV,
+            JOB_QUEUE: 'inline',
+            EMAIL_PROVIDER: 'smtp',
+            SMTP_HOST: 'smtp.example.com',
+            EMAIL_FROM: 'no-reply@example.com',
+          }),
+        ).toThrow(/JOB_QUEUE=inline/);
+      },
+    );
 
     it('does not accept a blank RABBITMQ_URL where one is required', () => {
       expect(() =>
@@ -218,14 +221,14 @@ describe('validateEnv', () => {
       ).toThrow(/RABBITMQ_URL/);
     });
 
-    it('does not need RABBITMQ_URL in development or with the inline queue (outside production)', () => {
+    it('does not need RABBITMQ_URL in development or with the inline queue in test', () => {
       expect(() =>
         validateEnv({ ...VALID, NODE_ENV: 'development' }),
       ).not.toThrow();
       expect(() =>
         validateEnv({
           ...VALID,
-          NODE_ENV: 'staging',
+          NODE_ENV: 'test',
           JOB_QUEUE: 'inline',
           EMAIL_PROVIDER: 'smtp',
           SMTP_HOST: 'smtp.example.com',

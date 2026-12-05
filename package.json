@@ -26,6 +26,7 @@
     "sync:ghn": "node scripts/sync-ghn-locations.mjs",
     "sync:knowledge": "node scripts/sync-knowledge-docs.mjs",
     "ai:eval": "node scripts/ai-eval/runner.mjs",
+    "infra:up": "docker compose up -d postgres redis rabbitmq elasticsearch nginx",
     "prepare": "husky"
   },
   "dependencies": {

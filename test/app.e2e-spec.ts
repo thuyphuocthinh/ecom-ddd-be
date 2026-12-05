@@ -23,6 +23,10 @@ describe('AppController (e2e)', () => {
       .expect((res) => {
         expect(res.body.status).toBe('ok');
         expect(res.body).toHaveProperty('timestamp');
+        expect(res.body).toHaveProperty('jobQueue');
+        expect(['connected', 'disconnected', 'disabled']).toContain(
+          res.body.rabbitmq,
+        );
       });
   });
 

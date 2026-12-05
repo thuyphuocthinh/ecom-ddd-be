@@ -14,7 +14,7 @@ const CLOUDINARY_VARS = [
 const CLOUDINARY_CLOUD_NAME_PATTERN = /^[A-Za-z0-9_-]+$/;
 // A folder path such as ecom/avatars: letters, digits, _ and -, parts separated by one slash
 const CLOUDINARY_FOLDER_PATTERN = /^[A-Za-z0-9_-]+(\/[A-Za-z0-9_-]+)*$/;
-// Where background jobs (sending email) run: on RabbitMQ, or right inside the request (dev, tests)
+// Where background jobs (sending email) run: on RabbitMQ, or inside the request (tests only)
 const JOB_QUEUES = ['rabbitmq', 'inline'];
 // Which payment gateway is used. `fake` is a stand-in that runs inside the application; it never
 // moves real money, so it is for development and tests only. A real gateway is added here when
@@ -174,11 +174,11 @@ export function validateEnv(
     errors.push(
       `JOB_QUEUE must be one of: ${JOB_QUEUES.join(', ')} (got "${jobQueue}")`,
     );
-  } else if (jobQueue === 'inline' && config.NODE_ENV === 'production') {
-    // Inline runs the work inside the request: forgot-password would then take visibly longer for
-    // an address with an account (look-up, code, email), telling an outsider who is registered
+  } else if (jobQueue === 'inline' && config.NODE_ENV !== 'test') {
+    // Inline runs the work inside the request (blocking on SMTP/tasks and without retries);
+    // only permit it under NODE_ENV=test for deterministic test execution.
     errors.push(
-      'JOB_QUEUE=inline runs background work inside the request and is not allowed in production; use rabbitmq',
+      'JOB_QUEUE=inline runs background work inside the request and is only allowed when NODE_ENV=test; use rabbitmq',
     );
   } else if (
     jobQueue === 'rabbitmq' &&
