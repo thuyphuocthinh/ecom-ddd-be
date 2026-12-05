@@ -218,6 +218,7 @@ export function validateEnv(
   validateBackupConfig(config, errors);
   validateAiAssistantConfig(config, errors);
   validateSocialOAuthConfig(config, errors);
+  validateTurnstileConfig(config, errors);
 
   for (const name of OPTIONAL_POSITIVE_INT_VARS) {
     if (config[name] === undefined) continue;
@@ -506,6 +507,37 @@ function validateSocialOAuthConfig(
     if (!present('FACEBOOK_APP_ID') || !present('FACEBOOK_APP_SECRET')) {
       errors.push(
         'FACEBOOK_APP_ID and FACEBOOK_APP_SECRET must be set when FACEBOOK_OAUTH_REDIRECT_URI is provided',
+      );
+    }
+  }
+}
+
+/**
+ * Validate optional Cloudflare Turnstile bot protection settings.
+ * Disabled by default; when TURNSTILE_ENABLED=true, TURNSTILE_SECRET_KEY is required.
+ */
+function validateTurnstileConfig(
+  config: Record<string, unknown>,
+  errors: string[],
+): void {
+  const val = (name: string) =>
+    typeof config[name] === 'string' ? (config[name] as string).trim() : '';
+
+  const enabled = val('TURNSTILE_ENABLED');
+  if (enabled !== '' && enabled !== 'true' && enabled !== 'false') {
+    errors.push('TURNSTILE_ENABLED must be "true" or "false"');
+  }
+
+  const failOpen = val('TURNSTILE_FAIL_OPEN');
+  if (failOpen !== '' && failOpen !== 'true' && failOpen !== 'false') {
+    errors.push('TURNSTILE_FAIL_OPEN must be "true" or "false"');
+  }
+
+  if (enabled === 'true') {
+    const secret = val('TURNSTILE_SECRET_KEY');
+    if (secret.length < 16) {
+      errors.push(
+        'TURNSTILE_SECRET_KEY must be at least 16 characters when TURNSTILE_ENABLED=true',
       );
     }
   }

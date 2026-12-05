@@ -54,6 +54,7 @@ async function bootstrap() {
       'Idempotency-Key',
       'X-Guest-Id',
       'X-Device-Id',
+      'X-Turnstile-Token',
     ],
     // A browser on another origin can only read these response headers if they are listed: a
     // repeated request is told apart from a new one by Idempotency-Replayed

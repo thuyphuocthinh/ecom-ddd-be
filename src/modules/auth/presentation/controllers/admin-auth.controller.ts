@@ -31,6 +31,7 @@ import {
   CurrentUser,
   ClientInfo,
   RateLimit,
+  RequireTurnstile,
   buildTTL,
 } from '@/core/index.js';
 import type { ICurrentUser, IClientInfo } from '@/core/index.js';
@@ -41,6 +42,7 @@ export class AdminAuthController {
   constructor(private readonly commandBus: CommandBus) {}
 
   @Post('login')
+  @RequireTurnstile({ action: 'admin_login' })
   @RateLimit({ limit: 5, window: buildTTL('MINUTE', 15) })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({

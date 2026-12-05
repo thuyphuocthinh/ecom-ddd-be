@@ -48,6 +48,7 @@ import {
   CurrentUser,
   ClientInfo,
   RateLimit,
+  RequireTurnstile,
   buildTTL,
 } from '@/core/index.js';
 import type { ICurrentUser, IClientInfo } from '@/core/index.js';
@@ -58,6 +59,7 @@ export class AuthController {
   constructor(private readonly commandBus: CommandBus) {}
 
   @Post('register')
+  @RequireTurnstile({ action: 'register' })
   @RateLimit({ limit: 3, window: buildTTL('HOUR', 1) })
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({
@@ -127,6 +129,7 @@ export class AuthController {
   }
 
   @Post('forgot-password')
+  @RequireTurnstile({ action: 'forgot_password' })
   @RateLimit({ limit: 5, window: buildTTL('MINUTE', 15) })
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({
@@ -208,6 +211,7 @@ export class AuthController {
   }
 
   @Post('login')
+  @RequireTurnstile({ action: 'login' })
   @RateLimit({ limit: 5, window: buildTTL('MINUTE', 15) })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Login with email and password' })

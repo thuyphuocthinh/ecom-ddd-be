@@ -706,4 +706,34 @@ describe('validateEnv', () => {
       }
     });
   });
+
+  describe('TURNSTILE', () => {
+    it('allows omitting TURNSTILE_ENABLED (defaults disabled)', () => {
+      expect(() => validateEnv({ ...VALID })).not.toThrow();
+    });
+
+    it('requires TURNSTILE_SECRET_KEY when TURNSTILE_ENABLED=true', () => {
+      expect(() =>
+        validateEnv({ ...VALID, TURNSTILE_ENABLED: 'true' }),
+      ).toThrow(/TURNSTILE_SECRET_KEY/);
+
+      expect(() =>
+        validateEnv({
+          ...VALID,
+          TURNSTILE_ENABLED: 'true',
+          TURNSTILE_SECRET_KEY: '1x0000000000000000000000000000000AA',
+          TURNSTILE_FAIL_OPEN: 'true',
+        }),
+      ).not.toThrow();
+    });
+
+    it('rejects non-boolean TURNSTILE_ENABLED or TURNSTILE_FAIL_OPEN', () => {
+      expect(() => validateEnv({ ...VALID, TURNSTILE_ENABLED: 'yes' })).toThrow(
+        /TURNSTILE_ENABLED/,
+      );
+      expect(() => validateEnv({ ...VALID, TURNSTILE_FAIL_OPEN: '1' })).toThrow(
+        /TURNSTILE_FAIL_OPEN/,
+      );
+    });
+  });
 });

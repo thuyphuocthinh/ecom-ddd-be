@@ -32,6 +32,7 @@ import { EmailModule } from './core/infrastructure/email/email.module.js';
 import { ImageStorageModule } from './core/infrastructure/storage/image-storage.module.js';
 import { ElasticsearchModule } from './core/infrastructure/elasticsearch/elasticsearch.module.js';
 import { WebSocketModule } from './core/infrastructure/websocket/websocket.module.js';
+import { TurnstileModule } from './core/infrastructure/security/turnstile/turnstile.module.js';
 
 @Module({
   imports: [
@@ -57,6 +58,7 @@ import { WebSocketModule } from './core/infrastructure/websocket/websocket.modul
     ImageStorageModule,
     ElasticsearchModule,
     WebSocketModule,
+    TurnstileModule,
     UsersModule,
     AuthModule,
     CatalogModule,

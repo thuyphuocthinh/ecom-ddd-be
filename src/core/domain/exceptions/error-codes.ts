@@ -624,6 +624,21 @@ export const AuthErrorCodes = {
       'Cannot delete role because it is currently assigned to one or more users',
     status: HttpStatus.BAD_REQUEST,
   },
+  CAPTCHA_REQUIRED: {
+    code: 'AUTH-029',
+    message: 'Verification challenge token is required',
+    status: HttpStatus.BAD_REQUEST,
+  },
+  CAPTCHA_FAILED: {
+    code: 'AUTH-030',
+    message: 'Human verification failed, please try again',
+    status: HttpStatus.FORBIDDEN,
+  },
+  CAPTCHA_UNAVAILABLE: {
+    code: 'AUTH-031',
+    message: 'Verification service is temporarily unavailable',
+    status: HttpStatus.SERVICE_UNAVAILABLE,
+  },
 };
 
 export const CsvImportErrorCodes = {

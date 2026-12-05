@@ -31,8 +31,10 @@ export * from './http/guards/jwt-auth.guard.js';
 export * from './http/guards/roles.guard.js';
 export * from './http/guards/permissions.guard.js';
 export * from './http/guards/max-body-size.guard.js';
+export * from './http/guards/turnstile.guard.js';
 export * from './http/pipes/validate-image.pipe.js';
 export * from './http/decorators/rate-limit.decorator.js';
+export * from './http/decorators/require-turnstile.decorator.js';
 export * from './http/decorators/timeout.decorator.js';
 export * from './http/decorators/idempotent.decorator.js';
 export * from './http/interceptors/idempotency.interceptor.js';
@@ -45,6 +47,9 @@ export * from './http/interfaces/authenticated-request.interface.js';
 
 // Infrastructure — external systems (DB, cache, message broker, idempotency)
 export * from './infrastructure/http/third-party-http.util.js';
+export * from './infrastructure/security/turnstile/turnstile-verifier.port.js';
+export * from './infrastructure/security/turnstile/cloudflare-turnstile.service.js';
+export * from './infrastructure/security/turnstile/turnstile.module.js';
 export * from './infrastructure/redis/cache.constants.js';
 export * from './infrastructure/database/prisma.service.js';
 export * from './infrastructure/database/database.module.js';
