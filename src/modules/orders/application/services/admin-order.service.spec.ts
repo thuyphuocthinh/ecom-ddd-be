@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { CommandBus } from '@nestjs/cqrs';
+import type { ConfigService } from '@nestjs/config';
 import { Prisma, CredentialProvider } from '@prisma/client';
 import { PrismaService, OrderErrorCodes } from '@/core/index.js';
 import { AdminOrderService } from './admin-order.service.js';
@@ -269,6 +270,77 @@ describe('AdminOrderService', () => {
       await expect(
         service.getOrderDetail('invalid-order-uuid'),
       ).rejects.toThrow();
+    });
+
+    it('derives printA5Url from GHN_API_URL when GHN_PRINT_BASE_URL is unset and defaults trackingUrl to dev', async () => {
+      const mockConfig = {
+        get: vi.fn((key: string) => {
+          if (key === 'GHN_API_URL') {
+            return 'https://dev-online-gateway.ghn.vn/shiip/public-api';
+          }
+          return undefined;
+        }),
+      } as unknown as ConfigService;
+
+      const configuredService = new AdminOrderService(
+        prisma as unknown as PrismaService,
+        commandBus as unknown as CommandBus,
+        mockConfig,
+      );
+
+      prisma.order.findUnique.mockResolvedValue({
+        ...fakeOrderRow,
+        status: OrderStatus.SHIPPING,
+        shipment: {
+          carrier: 'GHN',
+          trackingCode: 'GHN-DEV-001',
+          shippingFee: new Prisma.Decimal('30000'),
+          codAmount: new Prisma.Decimal('0'),
+          weightInGrams: 500,
+          printToken: 'print-tok-1',
+          expectedDeliveryAt: null,
+          dispatchedAt: new Date('2026-10-18T12:00:00Z'),
+        },
+      });
+
+      const detail = await configuredService.getOrderDetail(
+        '123e4567-e89b-12d3-a456-426614174000',
+      );
+
+      expect(detail.shipment?.printA5Url).toBe(
+        'https://dev-online-gateway.ghn.vn/a5/public-api/printA5?token=print-tok-1',
+      );
+      expect(detail.shipment?.trackingUrl).toBe(
+        'https://tracking.ghn.dev/?order_code=GHN-DEV-001',
+      );
+    });
+
+    it('falls back to dev sandbox GHN URLs when ConfigService is not provided', async () => {
+      prisma.order.findUnique.mockResolvedValue({
+        ...fakeOrderRow,
+        status: OrderStatus.SHIPPING,
+        shipment: {
+          carrier: 'GHN',
+          trackingCode: 'GHN-DEV-002',
+          shippingFee: new Prisma.Decimal('30000'),
+          codAmount: new Prisma.Decimal('0'),
+          weightInGrams: 500,
+          printToken: 'print-tok-2',
+          expectedDeliveryAt: null,
+          dispatchedAt: new Date('2026-10-18T12:00:00Z'),
+        },
+      });
+
+      const detail = await service.getOrderDetail(
+        '123e4567-e89b-12d3-a456-426614174000',
+      );
+
+      expect(detail.shipment?.printA5Url).toBe(
+        'https://dev-online-gateway.ghn.vn/a5/public-api/printA5?token=print-tok-2',
+      );
+      expect(detail.shipment?.trackingUrl).toBe(
+        'https://tracking.ghn.dev/?order_code=GHN-DEV-002',
+      );
     });
   });
 

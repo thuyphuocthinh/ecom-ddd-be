@@ -59,6 +59,8 @@ export interface PendingOrderSkuDemandRow {
 
 /** Shown when neither the shipping address nor the account has a name */
 const DEFAULT_CUSTOMER_NAME = 'Khách hàng';
+const DEFAULT_GHN_DEV_GATEWAY_URL = 'https://dev-online-gateway.ghn.vn';
+const DEFAULT_GHN_DEV_TRACKING_URL = 'https://tracking.ghn.dev';
 
 /** The customer's account: the name and the email / phone it was registered with. */
 const CUSTOMER_ACCOUNT = {
@@ -240,12 +242,15 @@ export class AdminOrderService {
         ? {
             carrier: order.shipment.carrier,
             trackingCode: order.shipment.trackingCode,
+            trackingUrl: order.shipment.trackingCode
+              ? `${this.resolveGhnTrackingBaseUrl()}/?order_code=${encodeURIComponent(order.shipment.trackingCode)}`
+              : null,
             shippingFee: Number(order.shipment.shippingFee),
             codAmount: Number(order.shipment.codAmount),
             weightInGrams: order.shipment.weightInGrams,
             printToken: order.shipment.printToken,
             printA5Url: order.shipment.printToken
-              ? `${this.config?.get<string>('GHN_PRINT_BASE_URL', 'https://dev-online-gateway.ghn.vn') ?? 'https://dev-online-gateway.ghn.vn'}/a5/public-api/printA5?token=${order.shipment.printToken}`
+              ? `${this.resolveGhnPrintBaseUrl()}/a5/public-api/printA5?token=${encodeURIComponent(order.shipment.printToken)}`
               : null,
             expectedDeliveryAt: order.shipment.expectedDeliveryAt,
             dispatchedAt: order.shipment.dispatchedAt,
@@ -486,6 +491,43 @@ export class AdminOrderService {
       return `'${val}`;
     }
     return val;
+  }
+
+  /** Derive GHN print origin from GHN_PRINT_BASE_URL, else GHN_API_URL, defaulting to dev sandbox. */
+  private resolveGhnPrintBaseUrl(): string {
+    const explicit = this.config?.get<string>('GHN_PRINT_BASE_URL')?.trim();
+    if (explicit) {
+      return explicit.replace(/\/+$/, '');
+    }
+    const apiUrl = this.config?.get<string>('GHN_API_URL')?.trim();
+    if (apiUrl) {
+      try {
+        return new URL(apiUrl).origin;
+      } catch {
+        // Fallback to dev sandbox origin when GHN_API_URL is malformed
+      }
+    }
+    return DEFAULT_GHN_DEV_GATEWAY_URL;
+  }
+
+  /** Derive GHN tracking base URL from GHN_TRACKING_BASE_URL or GHN_API_URL, defaulting to dev sandbox. */
+  private resolveGhnTrackingBaseUrl(): string {
+    const explicit = this.config?.get<string>('GHN_TRACKING_BASE_URL')?.trim();
+    if (explicit) {
+      return explicit.replace(/\/+$/, '');
+    }
+    const apiUrl = this.config?.get<string>('GHN_API_URL')?.trim();
+    if (apiUrl) {
+      try {
+        const { hostname } = new URL(apiUrl);
+        if (hostname === 'online-gateway.ghn.vn') {
+          return 'https://donhang.ghn.vn';
+        }
+      } catch {
+        // Fallback to dev sandbox tracking URL
+      }
+    }
+    return DEFAULT_GHN_DEV_TRACKING_URL;
   }
 
   /** Nhu cầu SKU từ các đơn chưa giao (PENDING/PAYMENT_PROCESSING/CONFIRMED) cho công cụ đối chiếu tồn kho. */

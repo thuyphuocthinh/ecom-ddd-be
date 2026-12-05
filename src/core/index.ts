@@ -17,6 +17,7 @@ export * from './http/validation/validation-exception.factory.js';
 export * from './http/validation/defensive-pagination.util.js';
 export * from './http/filters/problem-details.mapper.js';
 export * from './http/filters/all-exceptions.filter.js';
+export * from './http/filters/compression.filter.js';
 export * from './http/interceptors/logging.interceptor.js';
 export * from './http/interceptors/response.interceptor.js';
 export * from './http/interceptors/rate-limit.interceptor.js';

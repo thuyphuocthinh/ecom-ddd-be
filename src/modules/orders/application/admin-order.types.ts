@@ -85,6 +85,7 @@ export interface OrderTimelineView {
 export interface ShipmentView {
   carrier: string;
   trackingCode: string;
+  trackingUrl?: string | null;
   shippingFee: number;
   codAmount: number;
   weightInGrams: number;
