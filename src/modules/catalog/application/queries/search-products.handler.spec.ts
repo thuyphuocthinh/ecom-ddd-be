@@ -336,6 +336,46 @@ describe('SearchProductsHandler', () => {
       expect(result.data).toEqual([prod]);
     });
   });
+
+  describe('explicit ids filter (Recently Viewed fast-path)', () => {
+    it('loads published products via findPublishedByIds preserving order without calling Elasticsearch', async () => {
+      const p3 = Product.create({ categoryId: 'c', name: 'P3' }, 'p3');
+      const p1 = product();
+      productRepo.findPublishedByIds = vi.fn().mockResolvedValue([p3, p1]);
+      productRepo.findInStockSkuIds = vi
+        .fn()
+        .mockResolvedValue(new Set(['sku-1']));
+      const esServiceMock: any = {
+        searchByCursor: vi.fn(),
+        searchByPage: vi.fn(),
+      };
+
+      const esHandler = new SearchProductsHandler(
+        productRepo,
+        categoryRepo,
+        esServiceMock,
+      );
+
+      const result = await esHandler.execute(
+        new SearchProductsQuery({
+          limit: 1,
+          sort: 'newest',
+          ids: ['p3', 'p1', 'p3', '  '],
+        }),
+      );
+
+      expect(esServiceMock.searchByCursor).not.toHaveBeenCalled();
+      expect(esServiceMock.searchByPage).not.toHaveBeenCalled();
+      expect(productRepo.findPublishedByIds).toHaveBeenCalledWith(['p3', 'p1']);
+      expect(result.data).toEqual([p3]);
+      expect(result.meta).toEqual({ hasMore: true, nextCursor: null });
+    });
+
+    it('refuses when more than 20 unique ids are requested', async () => {
+      const ids = Array.from({ length: 21 }, (_, idx) => `p${idx + 1}`);
+      expect(await refusal(run({ ids }))).toBe('CAT-017');
+    });
+  });
 });
 
 describe('GetProductFacetsHandler', () => {

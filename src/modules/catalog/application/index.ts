@@ -46,6 +46,7 @@ export * from './queries/suggest-products.query.js';
 export * from './queries/suggest-products.handler.js';
 export * from './listeners/product-search-sync.listener.js';
 export * from './services/sku-lookup.service.js';
+export * from './services/recently-viewed.service.js';
 export * from './commands/start-csv-import.command.js';
 export * from './commands/start-csv-import.handler.js';
 export * from './commands/process-csv-import.command.js';

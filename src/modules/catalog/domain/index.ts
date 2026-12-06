@@ -11,3 +11,4 @@ export * from './repositories/csv-import.repository.interface.js';
 export * from './product-search.js';
 export * from './events/product-events.js';
 export * from './types/product-index.types.js';
+export * from './ports/recently-viewed-store.port.js';

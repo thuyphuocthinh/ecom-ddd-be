@@ -102,6 +102,7 @@ export class ProductController {
         page: dto.page,
         cursor: dto.cursor,
         sort: dto.sort,
+        ids: dto.ids,
         categoryId: dto.categoryId,
         search: dto.search,
         minPrice: dto.minPrice,

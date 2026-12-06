@@ -8,6 +8,8 @@ export interface SearchProductsOptions {
   /** Read after this product ("load more"). Only for `sort = newest`. */
   cursor?: string;
   sort: ProductSort;
+  /** Explicit product IDs (preserving input order for Recently Viewed). */
+  ids?: readonly string[];
   /** The products of this category and of every category below it. */
   categoryId?: string;
   search?: string;

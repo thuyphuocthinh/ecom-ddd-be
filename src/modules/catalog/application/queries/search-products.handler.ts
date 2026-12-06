@@ -57,6 +57,33 @@ export class SearchProductsHandler implements IQueryHandler<
     const { limit, page, cursor, sort } = options;
     const search = options.search?.trim() || undefined;
 
+    if (options.ids !== undefined && options.ids.length > 0) {
+      const uniqueIds = [
+        ...new Set(options.ids.map((id) => id.trim()).filter(Boolean)),
+      ];
+      if (uniqueIds.length > 20) {
+        refuse('At most 20 product IDs can be requested at once');
+      }
+      const published = await this.productRepo.findPublishedByIds(uniqueIds);
+      const sliced = published.slice(0, limit);
+      const inStockSkuIds = await this.productRepo.findInStockSkuIds(
+        sliced.flatMap((product) => product.skus.map((sku) => sku.id)),
+      );
+      return {
+        data: sliced,
+        meta:
+          page !== undefined
+            ? toNumberedPage(sliced, {
+                page,
+                limit,
+                total: published.length,
+                totalCapped: false,
+              }).meta
+            : { hasMore: published.length > sliced.length, nextCursor: null },
+        inStockSkuIds,
+      };
+    }
+
     // The options that cannot go together are refused here, whoever the caller is
     if (!PRODUCT_SORTS.includes(sort)) refuse('Unknown sort');
     if (page !== undefined && cursor !== undefined) {

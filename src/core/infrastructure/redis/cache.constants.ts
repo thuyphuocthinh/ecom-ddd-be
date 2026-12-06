@@ -34,6 +34,11 @@ export const CACHE = {
   CATALOG: {
     _VER: 'v1',
 
+    SETTINGS: {
+      RECENTLY_VIEWED_MAX_ITEMS: 20,
+      RECENTLY_VIEWED_TTL: buildTTL('DAY', 30),
+    },
+
     TRACKERS: {
       SEARCH: `${GLOBAL_PREFIX}:${GLOBAL_VER}:catalog:v1:tracker:search`,
       CATEGORIES: `${GLOBAL_PREFIX}:${GLOBAL_VER}:catalog:v1:tracker:categories`,
@@ -56,6 +61,9 @@ export const CACHE = {
 
       SKU_LOOKUP: (skuId: string): string =>
         `${GLOBAL_PREFIX}:${GLOBAL_VER}:catalog:${CACHE.CATALOG._VER}:sku:id_${skuId}`,
+
+      RECENTLY_VIEWED: (userId: string): string =>
+        `${GLOBAL_PREFIX}:${GLOBAL_VER}:catalog:${CACHE.CATALOG._VER}:recently_viewed:user_${userId}`,
     },
   },
   AUTH: {

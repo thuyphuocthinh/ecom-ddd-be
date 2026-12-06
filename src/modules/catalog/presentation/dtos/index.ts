@@ -14,3 +14,4 @@ export * from './update-product.dto.js';
 export * from './update-sku-price.dto.js';
 export * from './product-suggest-response.dto.js';
 export * from './admin-import.dto.js';
+export * from './recently-viewed.dto.js';

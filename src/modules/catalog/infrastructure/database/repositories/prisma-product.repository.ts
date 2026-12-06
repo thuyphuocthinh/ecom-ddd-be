@@ -148,15 +148,31 @@ export class PrismaProductRepository implements IProductRepository {
   }
 
   async findByIds(ids: string[]): Promise<Product[]> {
+    return this.loadByIdsWithFilter(ids, false);
+  }
+
+  async findPublishedByIds(ids: readonly string[]): Promise<Product[]> {
+    return this.loadByIdsWithFilter(ids, true);
+  }
+
+  private async loadByIdsWithFilter(
+    ids: readonly string[],
+    publishedOnly: boolean,
+  ): Promise<Product[]> {
     if (ids.length === 0) return [];
     const rows = await this.prisma.product.findMany({
-      where: { id: { in: ids } },
+      where: {
+        id: { in: [...ids] },
+        ...(publishedOnly ? { status: 'PUBLISHED' } : {}),
+      },
       include: { skus: true, category: true },
     });
     const map = new Map(
       rows.map((row) => [row.id, CatalogMapper.toProductDomain(row)]),
     );
-    return ids.map((id) => map.get(id)).filter((p): p is Product => Boolean(p));
+    return ids
+      .map((id) => map.get(id))
+      .filter((product): product is Product => Boolean(product));
   }
 
   async findByIdOrSlug(identifier: string): Promise<Product | null> {

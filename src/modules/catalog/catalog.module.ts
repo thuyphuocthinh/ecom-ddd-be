@@ -9,6 +9,7 @@ import {
   AdminCategoryController,
   AdminImportController,
   CatalogSitemapController,
+  RecentlyViewedController,
 } from './presentation/index.js';
 
 // Handlers
@@ -35,6 +36,7 @@ import {
   UpdateSkuPriceHandler,
   UpdateSkuImageHandler,
   SkuLookupService,
+  RecentlyViewedService,
   SuggestProductsHandler,
   ProductSearchSyncListener,
   StartCsvImportHandler,
@@ -51,12 +53,15 @@ import {
   UploadProductImagesHandler,
 } from './application/index.js';
 
+import { RECENTLY_VIEWED_STORE } from './domain/index.js';
+
 // Repositories & Services
 import {
   PrismaProductRepository,
   PrismaCategoryRepository,
   PrismaCsvImportRepository,
   ElasticsearchCatalogService,
+  RedisRecentlyViewedStore,
 } from './infrastructure/index.js';
 
 const CommandHandlers = [
@@ -102,6 +107,7 @@ const QueryHandlers = [
     AdminCategoryController,
     AdminImportController,
     CatalogSitemapController,
+    RecentlyViewedController,
   ],
   providers: [
     // Repositories
@@ -117,6 +123,10 @@ const QueryHandlers = [
       provide: 'ICsvImportRepository',
       useClass: PrismaCsvImportRepository,
     },
+    {
+      provide: RECENTLY_VIEWED_STORE,
+      useClass: RedisRecentlyViewedStore,
+    },
     // Strategies
     SpuImportStrategy,
     SkuImportStrategy,
@@ -128,6 +138,7 @@ const QueryHandlers = [
     ElasticsearchCatalogService,
     ProductSearchSyncListener,
     SkuLookupService,
+    RecentlyViewedService,
     // Handlers
     ...CommandHandlers,
     ...QueryHandlers,

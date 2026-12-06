@@ -43,6 +43,8 @@ export type ProductStatusCounts = Record<ProductStatus, number> & {
 export interface IProductRepository {
   findById(id: string): Promise<Product | null>;
   findByIds(ids: string[]): Promise<Product[]>;
+  /** Published products matching `ids`, filtered to `PUBLISHED` and preserving input order. */
+  findPublishedByIds(ids: readonly string[]): Promise<Product[]>;
   findByIdOrSlug(identifier: string): Promise<Product | null>;
   findSitemapData(): Promise<Array<{ slug: string; updatedAt: Date }>>;
   save(product: Product): Promise<void>;

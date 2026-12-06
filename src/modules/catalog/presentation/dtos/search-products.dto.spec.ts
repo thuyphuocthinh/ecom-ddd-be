@@ -30,6 +30,26 @@ describe('the query of the public product list', () => {
     expect(query.cursor).toBeUndefined();
   });
 
+  it('parses comma-separated or repeated ids cleanly and deduplicates preserving order', async () => {
+    const fromCsv = await parse(SearchProductsDto, { ids: ' p3, p1 ,p2,p1 ' });
+    expect(fromCsv.ids).toEqual(['p3', 'p1', 'p2']);
+
+    const fromArray = await parse(SearchProductsDto, {
+      ids: ['p2', 'p1,p3', 'p2'],
+    });
+    expect(fromArray.ids).toEqual(['p2', 'p1', 'p3']);
+
+    const emptyCsv = await parse(SearchProductsDto, { ids: ' , , ' });
+    expect(emptyCsv.ids).toBeUndefined();
+  });
+
+  it('rejects more than 20 product IDs', async () => {
+    const tooMany = Array.from({ length: 21 }, (_, idx) => `p${idx + 1}`).join(
+      ',',
+    );
+    await refused(parse(SearchProductsDto, { ids: tooMany }));
+  });
+
   it('takes everything together', async () => {
     const query = await parse(SearchProductsDto, {
       page: '2',
