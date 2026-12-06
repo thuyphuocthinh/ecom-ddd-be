@@ -43,6 +43,7 @@ export class CustomerMcpToolsRegistrar {
     this.registerCartTools(server, userId);
     this.registerVoucherAndAddressTools(server, userId);
     this.registerOrderAndCheckoutDraftTools(server, userId);
+    this.registerAccountTools(server, userId);
     this.registerSupportTools(server, userId);
   }
 
@@ -116,6 +117,21 @@ export class CustomerMcpToolsRegistrar {
           return { removed: true, skuId };
         }),
     );
+
+    server.registerTool(
+      'clear_cart',
+      {
+        description:
+          'Remove all items from the signed-in customer shopping cart. Destructive action requiring explicit user confirmation.',
+        inputSchema: {},
+        annotations: {
+          readOnlyHint: false,
+          destructiveHint: true,
+          idempotentHint: true,
+        },
+      },
+      async () => runMcpTool(() => this.commercePort.clearCart(userId)),
+    );
   }
 
   private registerVoucherAndAddressTools(
@@ -167,6 +183,48 @@ export class CustomerMcpToolsRegistrar {
         annotations: MCP_READ_ONLY_ANNOTATIONS,
       },
       async () => runMcpTool(() => this.commercePort.listAddresses(userId)),
+    );
+
+    server.registerTool(
+      'add_my_address',
+      {
+        description:
+          'Save a new shipping address for the signed-in customer using a valid wardCode (resolve via list_provinces / list_wards first).',
+        inputSchema: {
+          recipientName: z.string().trim().min(1).max(120),
+          phone: z.string().trim().min(8).max(20),
+          wardCode: z.string().trim().min(1).max(16),
+          street: z.string().trim().min(2).max(255),
+          label: z.string().trim().max(40).nullable().optional(),
+          isDefault: z.boolean().optional(),
+        },
+        annotations: {
+          readOnlyHint: false,
+          destructiveHint: false,
+          idempotentHint: false,
+        },
+      },
+      async (args) =>
+        runMcpTool(() => this.commercePort.addMyAddress(userId, args)),
+    );
+
+    server.registerTool(
+      'set_default_address',
+      {
+        description: 'Set an existing saved address as the default address.',
+        inputSchema: {
+          addressId: z.string().trim().min(1),
+        },
+        annotations: {
+          readOnlyHint: false,
+          destructiveHint: false,
+          idempotentHint: true,
+        },
+      },
+      async ({ addressId }) =>
+        runMcpTool(() =>
+          this.commercePort.setDefaultAddress(userId, addressId),
+        ),
     );
 
     server.registerTool(
@@ -230,6 +288,17 @@ export class CustomerMcpToolsRegistrar {
     );
 
     server.registerTool(
+      'get_my_order_counts',
+      {
+        description:
+          'Get counts of the signed-in customer orders grouped by status.',
+        inputSchema: {},
+        annotations: MCP_READ_ONLY_ANNOTATIONS,
+      },
+      async () => runMcpTool(() => this.commercePort.getOrderCounts(userId)),
+    );
+
+    server.registerTool(
       'get_order_detail',
       {
         description:
@@ -241,6 +310,36 @@ export class CustomerMcpToolsRegistrar {
       },
       async ({ orderId }) =>
         runMcpTool(() => this.commercePort.getOrderDetail(userId, orderId)),
+    );
+
+    server.registerTool(
+      'get_order_payments',
+      {
+        description:
+          'Get payment records and active payUrl status for a specific order belonging to the customer.',
+        inputSchema: {
+          orderId: z.string().trim().min(1),
+        },
+        annotations: MCP_READ_ONLY_ANNOTATIONS,
+      },
+      async ({ orderId }) =>
+        runMcpTool(() => this.commercePort.listOrderPayments(userId, orderId)),
+    );
+
+    server.registerTool(
+      'get_order_review_status',
+      {
+        description:
+          'Check which items in a customer order have already been reviewed or can still be reviewed.',
+        inputSchema: {
+          orderId: z.string().trim().min(1),
+        },
+        annotations: MCP_READ_ONLY_ANNOTATIONS,
+      },
+      async ({ orderId }) =>
+        runMcpTool(() =>
+          this.commercePort.getOrderReviewStatus(userId, orderId),
+        ),
     );
 
     server.registerTool(
@@ -294,6 +393,42 @@ export class CustomerMcpToolsRegistrar {
       },
       async ({ orderId }) =>
         runMcpTool(() => this.commercePort.reorderFromOrder(userId, orderId)),
+    );
+  }
+
+  private registerAccountTools(server: McpServer, userId: string): void {
+    server.registerTool(
+      'get_my_profile',
+      {
+        description:
+          'Get basic account profile details of the signed-in customer.',
+        inputSchema: {},
+        annotations: MCP_READ_ONLY_ANNOTATIONS,
+      },
+      async () => runMcpTool(() => this.commercePort.getMyProfile(userId)),
+    );
+
+    server.registerTool(
+      'list_my_notifications',
+      {
+        description:
+          'List customer notifications and unread count (order, support, voucher updates).',
+        inputSchema: {
+          unreadOnly: z.boolean().optional(),
+          limit: z.number().int().min(1).max(20).optional(),
+          cursor: z.string().trim().optional(),
+        },
+        annotations: MCP_READ_ONLY_ANNOTATIONS,
+      },
+      async ({ unreadOnly, limit, cursor }) =>
+        runMcpTool(() =>
+          this.commercePort.listMyNotifications({
+            userId,
+            unreadOnly,
+            limit: limit ?? 10,
+            cursor,
+          }),
+        ),
     );
   }
 
@@ -501,6 +636,38 @@ export class CustomerMcpToolsRegistrar {
               attachments: [...m.attachments],
               createdAt: m.createdAt.toISOString(),
             })),
+          };
+        }),
+    );
+
+    server.registerTool(
+      'reply_support_ticket',
+      {
+        description:
+          'Send a follow-up message from the signed-in customer on an existing non-closed support ticket.',
+        inputSchema: {
+          ticketId: z.string().trim().min(1),
+          body: z.string().trim().min(1).max(4000),
+        },
+        annotations: {
+          readOnlyHint: false,
+          destructiveHint: false,
+          idempotentHint: false,
+        },
+      },
+      async ({ ticketId, body }) =>
+        runMcpTool(async () => {
+          const ticket = await supportPort.replyAsCustomer(
+            userId,
+            ticketId,
+            body,
+          );
+          return {
+            ticketId: ticket.id,
+            ticketCode: ticket.ticketCode,
+            status: ticket.status,
+            messageCount: ticket.messageCount,
+            updatedAt: ticket.updatedAt.toISOString(),
           };
         }),
     );

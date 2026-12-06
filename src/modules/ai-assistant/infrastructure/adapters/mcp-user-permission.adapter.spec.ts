@@ -64,7 +64,14 @@ describe('McpUserPermissionAdapter', () => {
         'ops:inventory:read',
         'ops:analytics:read',
         'ops:orders:write',
+        'ops:orders:update_status',
+        'ops:inventory:adjust',
         'ops:support:read',
+        'ops:support:write',
+        'ops:products:read',
+        'ops:products:update',
+        'ops:vouchers:read',
+        'ops:vouchers:update',
       ]);
     }
     expect(rolePermissionCache.getPermissions).not.toHaveBeenCalled();

@@ -56,5 +56,6 @@ const QueryHandlers = [
     ...CommandHandlers,
     ...QueryHandlers,
   ],
+  exports: [AdminVoucherService],
 })
 export class VouchersModule {}

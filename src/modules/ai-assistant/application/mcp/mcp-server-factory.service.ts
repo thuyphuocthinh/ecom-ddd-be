@@ -4,15 +4,15 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import type { Request, Response } from 'express';
 import { AiAssistantErrorCodes } from '@/core/index.js';
 import { AiAssistantDomainException } from '../../domain/exceptions/ai-assistant.exception.js';
-import type { McpDomain } from '../../domain/types/ai-assistant.types.js';
+import type {
+  McpDomain,
+  McpOpsCapabilities,
+} from '../../domain/types/ai-assistant.types.js';
 import { CustomerMcpToolsRegistrar } from './customer-mcp-tools.registrar.js';
 import { GuestMcpToolsRegistrar } from './guest-mcp-tools.registrar.js';
 import { OpsMcpToolsRegistrar } from './ops-mcp-tools.registrar.js';
 
-export interface McpRequestCapabilities {
-  canWriteOrders?: boolean;
-  canReadSupport?: boolean;
-}
+export type McpRequestCapabilities = McpOpsCapabilities;
 
 @Injectable()
 export class McpServerFactoryService {
@@ -67,20 +67,19 @@ export class McpServerFactoryService {
         this.customerTools.register(server, userId);
         return server;
       case 'ops-orders':
-        this.opsTools.registerOrders(
-          server,
-          Boolean(capabilities?.canWriteOrders),
-          Boolean(capabilities?.canReadSupport),
-        );
+        this.opsTools.registerOrders(server, {
+          ...capabilities,
+          staffId: userId,
+        });
         return server;
       case 'ops-inventory':
-        this.opsTools.registerInventory(server);
+        this.opsTools.registerInventory(server, capabilities);
         return server;
       case 'ops-analytics':
-        this.opsTools.registerAnalytics(
-          server,
-          Boolean(capabilities?.canReadSupport),
-        );
+        this.opsTools.registerAnalytics(server, {
+          ...capabilities,
+          staffId: userId,
+        });
         return server;
       default:
         throw new AiAssistantDomainException(

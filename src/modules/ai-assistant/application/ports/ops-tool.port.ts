@@ -48,4 +48,35 @@ export interface IOpsToolPort {
     orderId: string,
     reason?: string,
   ): Promise<{ cancelled: true; orderId: string }>;
+  shipOrder(
+    orderId: string,
+    payload?: {
+      weightInGrams?: number;
+      length?: number;
+      width?: number;
+      height?: number;
+      note?: string;
+      requiredNote?: 'CHOXEMHANGKHONGTHU' | 'CHOTHUBANG' | 'KHONGCHOXEMHANG';
+    },
+  ): Promise<unknown>;
+  deliverOrder(orderId: string): Promise<unknown>;
+  adjustInventoryStock(skuId: string, totalStock: number): Promise<unknown>;
+  listProducts(params: {
+    limit?: number;
+    cursor?: string;
+    categoryId?: string;
+    search?: string;
+    status?: string;
+  }): Promise<unknown>;
+  getProductCounts(): Promise<unknown>;
+  getProductDetail(productId: string): Promise<unknown>;
+  setProductPublish(productId: string, published: boolean): Promise<unknown>;
+  listVouchers(params: {
+    page?: number;
+    limit?: number;
+    status?: string;
+    search?: string;
+  }): Promise<unknown>;
+  getVoucherKpis(): Promise<unknown>;
+  toggleVoucherStatus(voucherId: string, active: boolean): Promise<unknown>;
 }

@@ -35,15 +35,23 @@ describe('CustomerMcpToolsRegistrar', () => {
     addToCart: ReturnType<typeof vi.fn>;
     setCartItemQuantity: ReturnType<typeof vi.fn>;
     removeCartItem: ReturnType<typeof vi.fn>;
+    clearCart: ReturnType<typeof vi.fn>;
     listVouchers: ReturnType<typeof vi.fn>;
     findBestVoucherForCart: ReturnType<typeof vi.fn>;
     previewVoucher: ReturnType<typeof vi.fn>;
     listAddresses: ReturnType<typeof vi.fn>;
+    addMyAddress: ReturnType<typeof vi.fn>;
+    setDefaultAddress: ReturnType<typeof vi.fn>;
     estimateShippingFee: ReturnType<typeof vi.fn>;
     listOrders: ReturnType<typeof vi.fn>;
+    getOrderCounts: ReturnType<typeof vi.fn>;
     getOrderDetail: ReturnType<typeof vi.fn>;
+    listOrderPayments: ReturnType<typeof vi.fn>;
+    getOrderReviewStatus: ReturnType<typeof vi.fn>;
     cancelMyOrder: ReturnType<typeof vi.fn>;
     reorderFromOrder: ReturnType<typeof vi.fn>;
+    getMyProfile: ReturnType<typeof vi.fn>;
+    listMyNotifications: ReturnType<typeof vi.fn>;
   };
   let registrar: CustomerMcpToolsRegistrar;
 
@@ -54,21 +62,32 @@ describe('CustomerMcpToolsRegistrar', () => {
       getProductDetail: vi.fn(),
       getCategories: vi.fn(),
       getProductFacets: vi.fn(),
+      getProductReviews: vi.fn(),
+      listProvinces: vi.fn(),
+      listWards: vi.fn(),
     };
     commercePort = {
       getCart: vi.fn(),
       addToCart: vi.fn(),
       setCartItemQuantity: vi.fn(),
       removeCartItem: vi.fn(),
+      clearCart: vi.fn(),
       listVouchers: vi.fn(),
       findBestVoucherForCart: vi.fn(),
       previewVoucher: vi.fn(),
       listAddresses: vi.fn(),
+      addMyAddress: vi.fn(),
+      setDefaultAddress: vi.fn(),
       estimateShippingFee: vi.fn(),
       listOrders: vi.fn(),
+      getOrderCounts: vi.fn(),
       getOrderDetail: vi.fn(),
+      listOrderPayments: vi.fn(),
+      getOrderReviewStatus: vi.fn(),
       cancelMyOrder: vi.fn(),
       reorderFromOrder: vi.fn(),
+      getMyProfile: vi.fn(),
+      listMyNotifications: vi.fn(),
     };
     registrar = new CustomerMcpToolsRegistrar(
       commercePort as unknown as ICustomerCommercePort,
@@ -88,6 +107,7 @@ describe('CustomerMcpToolsRegistrar', () => {
       expect(names).toContain('reorder_from_order');
       expect(names).not.toContain('place_order');
       expect(names).not.toContain('start_payment');
+      expect(names).not.toContain('create_review');
       expect(names).not.toContain('admin_list_orders');
       expect(names).not.toContain('admin_cancel_order');
       expect(names).not.toContain('get_dashboard_kpis');
@@ -452,13 +472,16 @@ describe('CustomerMcpToolsRegistrar', () => {
     }
   });
 
-  it('registers support tools with aiSessionId and scopes list/get strictly to token userId', async () => {
+  it('registers support tools with aiSessionId and scopes list/get/reply strictly to token userId', async () => {
     const catalogPort: ICatalogToolPort = {
       searchProducts: vi.fn(),
       suggestProducts: vi.fn(),
       getProductDetail: vi.fn(),
       getCategories: vi.fn(),
       getProductFacets: vi.fn(),
+      getProductReviews: vi.fn(),
+      listProvinces: vi.fn(),
+      listWards: vi.fn(),
     };
     const supportPort = {
       createFromAi: vi.fn().mockResolvedValue({
@@ -484,8 +507,19 @@ describe('CustomerMcpToolsRegistrar', () => {
         updatedAt: new Date('2026-12-02T00:00:00.000Z'),
         messages: [],
       }),
+      replyAsCustomer: vi.fn().mockResolvedValue({
+        id: 'tkt_1',
+        ticketCode: 'TK-001',
+        status: 'IN_PROGRESS',
+        messageCount: 2,
+        updatedAt: new Date('2026-12-02T01:00:00.000Z'),
+      }),
       getAdminTicketCounts: vi.fn(),
       listAdminTickets: vi.fn(),
+      getAdminTicketDetail: vi.fn(),
+      claimAsStaff: vi.fn(),
+      replyAsStaff: vi.fn(),
+      updateAsAdmin: vi.fn(),
     };
 
     const withSupport = new CustomerMcpToolsRegistrar(
@@ -528,6 +562,113 @@ describe('CustomerMcpToolsRegistrar', () => {
       expect(supportPort.getCustomerTicketDetail).toHaveBeenCalledWith(
         'cust-support-1',
         'tkt_1',
+      );
+
+      await client.callTool({
+        name: 'reply_support_ticket',
+        arguments: { ticketId: 'tkt_1', body: 'Mình gửi thêm mã vận đơn' },
+      });
+      expect(supportPort.replyAsCustomer).toHaveBeenCalledWith(
+        'cust-support-1',
+        'tkt_1',
+        'Mình gửi thêm mã vận đơn',
+      );
+    } finally {
+      await close();
+    }
+  });
+
+  it('executes new self-service customer tools strictly scoped to token userId', async () => {
+    commercePort.clearCart.mockResolvedValue({ cleared: true });
+    commercePort.getOrderCounts.mockResolvedValue({ DELIVERED: 2 });
+    commercePort.listOrderPayments.mockResolvedValue([]);
+    commercePort.getOrderReviewStatus.mockResolvedValue({
+      orderId: 'ord-1',
+      orderStatus: 'DELIVERED',
+      items: [],
+    });
+    commercePort.getMyProfile.mockResolvedValue({
+      id: 'cust-self-1',
+      displayName: 'Minh',
+      email: 'minh@example.com',
+      role: 'CUSTOMER',
+      createdAt: '2026-01-01T00:00:00.000Z',
+    });
+    commercePort.listMyNotifications.mockResolvedValue({
+      unreadCount: 1,
+      items: [],
+      meta: { hasMore: false, nextCursor: null },
+    });
+    commercePort.addMyAddress.mockResolvedValue({ id: 'addr-new' });
+    commercePort.setDefaultAddress.mockResolvedValue({
+      id: 'addr-new',
+      isDefault: true,
+    });
+
+    const { client, close } = await connectCustomerClient(
+      registrar,
+      'cust-self-1',
+    );
+    try {
+      await client.callTool({ name: 'clear_cart', arguments: {} });
+      expect(commercePort.clearCart).toHaveBeenCalledWith('cust-self-1');
+
+      await client.callTool({ name: 'get_my_order_counts', arguments: {} });
+      expect(commercePort.getOrderCounts).toHaveBeenCalledWith('cust-self-1');
+
+      await client.callTool({
+        name: 'get_order_payments',
+        arguments: { orderId: 'ord-1' },
+      });
+      expect(commercePort.listOrderPayments).toHaveBeenCalledWith(
+        'cust-self-1',
+        'ord-1',
+      );
+
+      await client.callTool({
+        name: 'get_order_review_status',
+        arguments: { orderId: 'ord-1' },
+      });
+      expect(commercePort.getOrderReviewStatus).toHaveBeenCalledWith(
+        'cust-self-1',
+        'ord-1',
+      );
+
+      await client.callTool({ name: 'get_my_profile', arguments: {} });
+      expect(commercePort.getMyProfile).toHaveBeenCalledWith('cust-self-1');
+
+      await client.callTool({
+        name: 'list_my_notifications',
+        arguments: { unreadOnly: true, limit: 5 },
+      });
+      expect(commercePort.listMyNotifications).toHaveBeenCalledWith({
+        userId: 'cust-self-1',
+        unreadOnly: true,
+        limit: 5,
+        cursor: undefined,
+      });
+
+      await client.callTool({
+        name: 'add_my_address',
+        arguments: {
+          recipientName: 'Minh',
+          phone: '0901234567',
+          wardCode: '00001',
+          street: '123 Lê Lợi',
+        },
+      });
+      expect(commercePort.addMyAddress).toHaveBeenCalledWith(
+        'cust-self-1',
+        expect.objectContaining({ wardCode: '00001', street: '123 Lê Lợi' }),
+      );
+
+      await client.callTool({
+        name: 'set_default_address',
+        arguments: { addressId: 'addr-new' },
+      });
+      expect(commercePort.setDefaultAddress).toHaveBeenCalledWith(
+        'cust-self-1',
+        'addr-new',
       );
     } finally {
       await close();

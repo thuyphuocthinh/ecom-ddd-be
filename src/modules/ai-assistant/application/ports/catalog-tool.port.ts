@@ -20,6 +20,8 @@ export interface McpProductSummaryView {
   minPrice: number | null;
   onSale: boolean;
   discountPercent: number;
+  ratingAvg: number;
+  reviewCount: number;
   inStock: boolean;
   skus: McpProductSkuView[];
 }
@@ -33,9 +35,10 @@ export interface McpSearchProductsInput {
   categoryId?: string;
   minPrice?: number;
   maxPrice?: number;
+  minRating?: number;
   inStock?: boolean;
   onSale?: boolean;
-  sort: 'newest' | 'price_asc' | 'price_desc' | 'relevance';
+  sort: 'newest' | 'price_asc' | 'price_desc' | 'relevance' | 'rating_desc';
   page: number;
   limit: number;
 }
@@ -52,6 +55,36 @@ export interface McpCategoryView {
   parentId: string | null;
 }
 
+export interface McpProductReviewItemView {
+  id: string;
+  authorName: string;
+  variantLabel: string | null;
+  rating: number;
+  comment: string | null;
+  verifiedPurchase: true;
+  createdAt: string;
+}
+
+export interface McpProductReviewsResult {
+  summary: {
+    ratingAvg: number;
+    reviewCount: number;
+    breakdown: { 1: number; 2: number; 3: number; 4: number; 5: number };
+  };
+  items: McpProductReviewItemView[];
+  meta: {
+    hasMore: boolean;
+    nextCursor: string | null;
+  };
+}
+
+export interface McpLocationView {
+  code: string;
+  name: string;
+  fullName: string;
+  type: string;
+}
+
 export interface ICatalogToolPort {
   searchProducts(
     input: McpSearchProductsInput,
@@ -63,4 +96,13 @@ export interface ICatalogToolPort {
     parentId: string | null,
     filters: { search?: string; inStock?: boolean; onSale?: boolean },
   ): Promise<unknown>;
+  getProductReviews(input: {
+    productId: string;
+    rating?: number;
+    sort?: 'newest' | 'rating_desc' | 'rating_asc';
+    cursor?: string;
+    limit?: number;
+  }): Promise<McpProductReviewsResult>;
+  listProvinces(search?: string): Promise<McpLocationView[]>;
+  listWards(provinceCode: string, search?: string): Promise<McpLocationView[]>;
 }

@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Request } from 'express';
-import { AiAssistantErrorCodes, HashUtil, Permission } from '@/core/index.js';
+import { AiAssistantErrorCodes, HashUtil } from '@/core/index.js';
 import {
   MCP_USER_PERMISSION_PORT,
   type IMcpUserPermissionPort,
@@ -15,16 +15,14 @@ import { DelegationTokenService } from '../../application/services/delegation-to
 import { AiAssistantDomainException } from '../../domain/exceptions/ai-assistant.exception.js';
 import {
   OPS_DOMAIN_REQUIRED_PERMISSIONS,
-  OPS_ORDERS_WRITE_SCOPE,
-  OPS_SUPPORT_READ_SCOPE,
+  OPS_OPTIONAL_WRITE_PERMISSIONS,
   type McpDomain,
+  type McpOpsCapabilities,
 } from '../../domain/types/ai-assistant.types.js';
 
-export interface McpAuthContext {
+export interface McpAuthContext extends McpOpsCapabilities {
   domain: McpDomain;
   userId?: string;
-  canWriteOrders?: boolean;
-  canReadSupport?: boolean;
 }
 
 export interface McpAuthenticatedRequest extends Request {
@@ -101,30 +99,25 @@ export class InternalMcpGuard implements CanActivate {
         .filter(Boolean),
     );
 
-    let canWriteOrders = false;
-    if (domain === 'ops-orders' && tokenScopes.has(OPS_ORDERS_WRITE_SCOPE)) {
-      canWriteOrders = await this.userPermissionPort.hasAllPermissions(
-        claims.sub,
-        [Permission.ORDERS_CANCEL],
-      );
-    }
-
-    let canReadSupport = false;
-    if (
-      (domain === 'ops-orders' || domain === 'ops-analytics') &&
-      tokenScopes.has(OPS_SUPPORT_READ_SCOPE)
-    ) {
-      canReadSupport = await this.userPermissionPort.hasAllPermissions(
-        claims.sub,
-        [Permission.SUPPORT_READ],
-      );
+    const capabilities: McpOpsCapabilities = {};
+    for (const rule of OPS_OPTIONAL_WRITE_PERMISSIONS) {
+      if (!rule.domains.includes(domain) || !tokenScopes.has(rule.scope)) {
+        continue;
+      }
+      if (
+        await this.userPermissionPort.hasAllPermissions(
+          claims.sub,
+          rule.permissions,
+        )
+      ) {
+        capabilities[rule.capability] = true;
+      }
     }
 
     request.mcpAuth = {
       domain,
       userId: claims.sub,
-      ...(canWriteOrders ? { canWriteOrders: true } : {}),
-      ...(canReadSupport ? { canReadSupport: true } : {}),
+      ...capabilities,
     };
     return true;
   }

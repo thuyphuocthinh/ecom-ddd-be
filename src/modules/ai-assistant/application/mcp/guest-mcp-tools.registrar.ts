@@ -31,16 +31,23 @@ export class GuestMcpToolsRegistrar {
       'search_products',
       {
         description:
-          'Search published products on the storefront by keyword, price range, category, stock or sale filter.',
+          'Search published products on the storefront by keyword, price range, minimum rating, category, stock or sale filter.',
         inputSchema: {
           search: z.string().trim().max(120).optional(),
           categoryId: z.string().trim().optional(),
           minPrice: z.number().nonnegative().optional(),
           maxPrice: z.number().nonnegative().optional(),
+          minRating: z.number().min(1).max(5).optional(),
           inStock: z.boolean().optional(),
           onSale: z.boolean().optional(),
           sort: z
-            .enum(['newest', 'price_asc', 'price_desc', 'relevance'])
+            .enum([
+              'newest',
+              'price_asc',
+              'price_desc',
+              'relevance',
+              'rating_desc',
+            ])
             .optional(),
           page: z.number().int().min(1).max(50).optional(),
           limit: z.number().int().min(1).max(20).optional(),
@@ -54,6 +61,7 @@ export class GuestMcpToolsRegistrar {
             categoryId: args.categoryId,
             minPrice: args.minPrice,
             maxPrice: args.maxPrice,
+            minRating: args.minRating,
             inStock: args.inStock,
             onSale: args.onSale,
             sort: args.sort ?? (args.search ? 'relevance' : 'newest'),
@@ -127,6 +135,61 @@ export class GuestMcpToolsRegistrar {
             onSale,
           }),
         ),
+    );
+
+    server.registerTool(
+      'get_product_reviews',
+      {
+        description:
+          'Read verified-purchase customer reviews, rating average and 1-5 star breakdown for a product.',
+        inputSchema: {
+          productId: z.string().trim().min(1),
+          rating: z.number().int().min(1).max(5).optional(),
+          sort: z.enum(['newest', 'rating_desc', 'rating_asc']).optional(),
+          cursor: z.string().trim().optional(),
+          limit: z.number().int().min(1).max(20).optional(),
+        },
+        annotations: MCP_READ_ONLY_ANNOTATIONS,
+      },
+      async (args) =>
+        runMcpTool(() =>
+          this.catalogPort.getProductReviews({
+            productId: args.productId,
+            rating: args.rating,
+            sort: args.sort,
+            cursor: args.cursor,
+            limit: args.limit ?? 5,
+          }),
+        ),
+    );
+
+    server.registerTool(
+      'list_provinces',
+      {
+        description:
+          'List Vietnam provinces and centrally governed cities (code, name, fullName), optionally filtered by keyword.',
+        inputSchema: {
+          search: z.string().trim().max(80).optional(),
+        },
+        annotations: MCP_READ_ONLY_ANNOTATIONS,
+      },
+      async ({ search }) =>
+        runMcpTool(() => this.catalogPort.listProvinces(search)),
+    );
+
+    server.registerTool(
+      'list_wards',
+      {
+        description:
+          'List wards/communes/special zones of a province by provinceCode to resolve wardCode for shipping estimation, optionally filtered by keyword.',
+        inputSchema: {
+          provinceCode: z.string().trim().min(1).max(16),
+          search: z.string().trim().max(80).optional(),
+        },
+        annotations: MCP_READ_ONLY_ANNOTATIONS,
+      },
+      async ({ provinceCode, search }) =>
+        runMcpTool(() => this.catalogPort.listWards(provinceCode, search)),
     );
 
     if (this.knowledgePort) {

@@ -2,9 +2,12 @@ import { Module } from '@nestjs/common';
 import { CqrsModule } from '@nestjs/cqrs';
 import { DashboardModule } from '../dashboard/dashboard.module.js';
 import { InventoryModule } from '../inventory/inventory.module.js';
+import { LocationsModule } from '../locations/locations.module.js';
+import { NotificationsModule } from '../notifications/notifications.module.js';
 import { OrdersModule } from '../orders/orders.module.js';
 import { ShippingModule } from '../shipping/shipping.module.js';
 import { SupportModule } from '../support/support.module.js';
+import { VouchersModule } from '../vouchers/vouchers.module.js';
 import { CustomerMcpToolsRegistrar } from './application/mcp/customer-mcp-tools.registrar.js';
 import { GuestMcpToolsRegistrar } from './application/mcp/guest-mcp-tools.registrar.js';
 import { McpServerFactoryService } from './application/mcp/mcp-server-factory.service.js';
@@ -37,11 +40,14 @@ import { InternalMcpGuard } from './presentation/guards/internal-mcp.guard.js';
 @Module({
   imports: [
     CqrsModule,
+    LocationsModule,
+    NotificationsModule,
     ShippingModule,
     OrdersModule,
     InventoryModule,
     DashboardModule,
     SupportModule,
+    VouchersModule,
   ],
   controllers: [
     AiChatController,

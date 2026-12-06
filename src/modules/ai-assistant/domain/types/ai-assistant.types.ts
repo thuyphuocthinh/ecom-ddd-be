@@ -94,18 +94,94 @@ export const CUSTOMER_DELEGATION_SCOPES = [
 ] as const;
 
 export const OPS_ORDERS_WRITE_SCOPE = 'ops:orders:write' as const;
+export const OPS_ORDERS_UPDATE_STATUS_SCOPE =
+  'ops:orders:update_status' as const;
+export const OPS_INVENTORY_ADJUST_SCOPE = 'ops:inventory:adjust' as const;
 export const OPS_SUPPORT_READ_SCOPE = 'ops:support:read' as const;
+export const OPS_SUPPORT_WRITE_SCOPE = 'ops:support:write' as const;
+export const OPS_PRODUCTS_READ_SCOPE = 'ops:products:read' as const;
+export const OPS_PRODUCTS_UPDATE_SCOPE = 'ops:products:update' as const;
+export const OPS_VOUCHERS_READ_SCOPE = 'ops:vouchers:read' as const;
+export const OPS_VOUCHERS_UPDATE_SCOPE = 'ops:vouchers:update' as const;
 
-export const OPS_OPTIONAL_WRITE_PERMISSIONS = [
-  {
-    scope: OPS_ORDERS_WRITE_SCOPE,
-    permissions: [Permission.ORDERS_CANCEL] as readonly Permission[],
-  },
-  {
-    scope: OPS_SUPPORT_READ_SCOPE,
-    permissions: [Permission.SUPPORT_READ] as readonly Permission[],
-  },
-] as const;
+export interface McpOpsCapabilities {
+  canWriteOrders?: boolean;
+  canUpdateOrderStatus?: boolean;
+  canAdjustInventory?: boolean;
+  canReadSupport?: boolean;
+  canWriteSupport?: boolean;
+  canReadProducts?: boolean;
+  canUpdateProducts?: boolean;
+  canReadVouchers?: boolean;
+  canUpdateVouchers?: boolean;
+}
+
+export type OpsCapabilityKey = keyof McpOpsCapabilities;
+
+export interface OpsOptionalPermissionRule {
+  capability: OpsCapabilityKey;
+  scope: string;
+  permissions: readonly Permission[];
+  domains: readonly OpsChatDomain[];
+}
+
+export const OPS_OPTIONAL_WRITE_PERMISSIONS: readonly OpsOptionalPermissionRule[] =
+  [
+    {
+      capability: 'canWriteOrders',
+      scope: OPS_ORDERS_WRITE_SCOPE,
+      permissions: [Permission.ORDERS_CANCEL],
+      domains: ['ops-orders'],
+    },
+    {
+      capability: 'canUpdateOrderStatus',
+      scope: OPS_ORDERS_UPDATE_STATUS_SCOPE,
+      permissions: [Permission.ORDERS_UPDATE_STATUS],
+      domains: ['ops-orders'],
+    },
+    {
+      capability: 'canAdjustInventory',
+      scope: OPS_INVENTORY_ADJUST_SCOPE,
+      permissions: [Permission.INVENTORY_ADJUST],
+      domains: ['ops-inventory'],
+    },
+    {
+      capability: 'canReadSupport',
+      scope: OPS_SUPPORT_READ_SCOPE,
+      permissions: [Permission.SUPPORT_READ],
+      domains: ['ops-orders', 'ops-analytics'],
+    },
+    {
+      capability: 'canWriteSupport',
+      scope: OPS_SUPPORT_WRITE_SCOPE,
+      permissions: [Permission.SUPPORT_WRITE],
+      domains: ['ops-orders', 'ops-analytics'],
+    },
+    {
+      capability: 'canReadProducts',
+      scope: OPS_PRODUCTS_READ_SCOPE,
+      permissions: [Permission.PRODUCTS_READ],
+      domains: ['ops-inventory', 'ops-analytics'],
+    },
+    {
+      capability: 'canUpdateProducts',
+      scope: OPS_PRODUCTS_UPDATE_SCOPE,
+      permissions: [Permission.PRODUCTS_UPDATE],
+      domains: ['ops-inventory', 'ops-analytics'],
+    },
+    {
+      capability: 'canReadVouchers',
+      scope: OPS_VOUCHERS_READ_SCOPE,
+      permissions: [Permission.VOUCHERS_READ],
+      domains: ['ops-analytics'],
+    },
+    {
+      capability: 'canUpdateVouchers',
+      scope: OPS_VOUCHERS_UPDATE_SCOPE,
+      permissions: [Permission.VOUCHERS_UPDATE],
+      domains: ['ops-analytics'],
+    },
+  ] as const;
 
 export const OPS_DOMAIN_REQUIRED_PERMISSIONS: Record<
   Exclude<McpDomain, 'guest' | 'customer'>,

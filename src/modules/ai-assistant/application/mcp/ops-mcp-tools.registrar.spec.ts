@@ -43,6 +43,16 @@ describe('OpsMcpToolsRegistrar', () => {
     getPendingOrdersStockRisk: ReturnType<typeof vi.fn>;
     getSalesSummaryByRange: ReturnType<typeof vi.fn>;
     cancelOrder: ReturnType<typeof vi.fn>;
+    shipOrder: ReturnType<typeof vi.fn>;
+    deliverOrder: ReturnType<typeof vi.fn>;
+    adjustInventoryStock: ReturnType<typeof vi.fn>;
+    listProducts: ReturnType<typeof vi.fn>;
+    getProductCounts: ReturnType<typeof vi.fn>;
+    getProductDetail: ReturnType<typeof vi.fn>;
+    setProductPublish: ReturnType<typeof vi.fn>;
+    listVouchers: ReturnType<typeof vi.fn>;
+    getVoucherKpis: ReturnType<typeof vi.fn>;
+    toggleVoucherStatus: ReturnType<typeof vi.fn>;
   };
   let registrar: OpsMcpToolsRegistrar;
 
@@ -59,6 +69,16 @@ describe('OpsMcpToolsRegistrar', () => {
       getPendingOrdersStockRisk: vi.fn(),
       getSalesSummaryByRange: vi.fn(),
       cancelOrder: vi.fn(),
+      shipOrder: vi.fn(),
+      deliverOrder: vi.fn(),
+      adjustInventoryStock: vi.fn(),
+      listProducts: vi.fn(),
+      getProductCounts: vi.fn(),
+      getProductDetail: vi.fn(),
+      setProductPublish: vi.fn(),
+      listVouchers: vi.fn(),
+      getVoucherKpis: vi.fn(),
+      toggleVoucherStatus: vi.fn(),
     };
     registrar = new OpsMcpToolsRegistrar(opsPort as unknown as IOpsToolPort);
   });
@@ -275,6 +295,43 @@ describe('OpsMcpToolsRegistrar', () => {
         data: [],
         meta: { page: 1, limit: 20, total: 0, totalPages: 1, hasMore: false },
       }),
+      getAdminTicketDetail: vi.fn().mockResolvedValue({
+        id: 'tkt-1',
+        ticketCode: 'TK-001',
+        subject: 'Đơn kẹt',
+        category: 'ORDER_ISSUE',
+        priority: 'HIGH',
+        status: 'OPEN',
+        version: 1,
+        orderId: 'ord-1',
+        aiHandoverSummary: 'Tóm tắt AI',
+        customer: { id: 'cust-1', displayName: 'Minh', email: 'm@x.com' },
+        assignedTo: null,
+        updatedAt: new Date('2026-12-06T00:00:00.000Z'),
+        messages: [],
+      }),
+      claimAsStaff: vi.fn().mockResolvedValue({
+        id: 'tkt-1',
+        ticketCode: 'TK-001',
+        status: 'IN_PROGRESS',
+        assignedToId: 'staff-1',
+        version: 2,
+      }),
+      replyAsStaff: vi.fn().mockResolvedValue({
+        id: 'tkt-1',
+        ticketCode: 'TK-001',
+        status: 'WAITING_CUSTOMER',
+        version: 3,
+        messageCount: 2,
+      }),
+      updateAsAdmin: vi.fn().mockResolvedValue({
+        id: 'tkt-1',
+        ticketCode: 'TK-001',
+        status: 'RESOLVED',
+        priority: 'HIGH',
+        assignedToId: 'staff-1',
+        version: 4,
+      }),
     };
     const withSupport = new OpsMcpToolsRegistrar(
       opsPort as unknown as IOpsToolPort,
@@ -286,30 +343,152 @@ describe('OpsMcpToolsRegistrar', () => {
       withSupport.registerOrders(s, false, false),
     );
     const withPerm = await listToolsFor((s) =>
-      withSupport.registerOrders(s, false, true),
+      withSupport.registerOrders(s, {
+        canReadSupport: true,
+        canWriteSupport: true,
+        staffId: 'staff-1',
+      }),
     );
     try {
       expect(withoutPerm.tools).not.toContain('admin_support_ticket_counts');
       expect(withoutPerm.tools).not.toContain('admin_list_support_tickets');
+      expect(withoutPerm.tools).not.toContain('admin_get_support_ticket');
+      expect(withoutPerm.tools).not.toContain('admin_claim_support_ticket');
 
       expect(withPerm.tools).toContain('admin_support_ticket_counts');
       expect(withPerm.tools).toContain('admin_list_support_tickets');
+      expect(withPerm.tools).toContain('admin_get_support_ticket');
+      expect(withPerm.tools).toContain('admin_claim_support_ticket');
+      expect(withPerm.tools).toContain('admin_reply_support_ticket');
+      expect(withPerm.tools).toContain('admin_update_support_ticket');
 
       await withPerm.client.callTool({
-        name: 'admin_support_ticket_counts',
-        arguments: {},
+        name: 'admin_get_support_ticket',
+        arguments: { ticketId: 'tkt-1' },
       });
-      expect(supportPort.getAdminTicketCounts).toHaveBeenCalledTimes(1);
+      expect(supportPort.getAdminTicketDetail).toHaveBeenCalledWith('tkt-1');
 
       await withPerm.client.callTool({
-        name: 'admin_list_support_tickets',
-        arguments: { unassignedOnly: true, limit: 5 },
+        name: 'admin_claim_support_ticket',
+        arguments: { ticketId: 'tkt-1' },
       });
-      expect(supportPort.listAdminTickets).toHaveBeenCalledWith(
-        expect.objectContaining({ unassignedOnly: true, limit: 5 }),
+      expect(supportPort.claimAsStaff).toHaveBeenCalledWith('staff-1', 'tkt-1');
+
+      await withPerm.client.callTool({
+        name: 'admin_reply_support_ticket',
+        arguments: { ticketId: 'tkt-1', body: 'Đang kiểm tra đơn ạ' },
+      });
+      expect(supportPort.replyAsStaff).toHaveBeenCalledWith(
+        'staff-1',
+        'tkt-1',
+        expect.objectContaining({ body: 'Đang kiểm tra đơn ạ' }),
+      );
+
+      await withPerm.client.callTool({
+        name: 'admin_update_support_ticket',
+        arguments: { ticketId: 'tkt-1', status: 'RESOLVED' },
+      });
+      expect(supportPort.updateAsAdmin).toHaveBeenCalledWith(
+        'tkt-1',
+        expect.objectContaining({ status: 'RESOLVED' }),
+        'staff-1',
       );
     } finally {
       await Promise.all([withoutPerm.close(), withPerm.close()]);
+    }
+  });
+
+  it('registers status, inventory adjust, admin catalog and voucher tools only when capabilities are granted', async () => {
+    opsPort.shipOrder.mockResolvedValue({ id: 'ord-1', status: 'SHIPPING' });
+    opsPort.deliverOrder.mockResolvedValue({
+      id: 'ord-1',
+      status: 'DELIVERED',
+    });
+    opsPort.adjustInventoryStock.mockResolvedValue({
+      skuId: 'sku-1',
+      totalStock: 25,
+    });
+    opsPort.listProducts.mockResolvedValue({ data: [], meta: {} });
+    opsPort.getProductCounts.mockResolvedValue({ ALL: 10, DRAFT: 2 });
+    opsPort.getProductDetail.mockResolvedValue({ id: 'prod-1' });
+    opsPort.setProductPublish.mockResolvedValue({
+      id: 'prod-1',
+      status: 'PUBLISHED',
+    });
+    opsPort.listVouchers.mockResolvedValue({ data: [], meta: {} });
+    opsPort.getVoucherKpis.mockResolvedValue({ activeCount: 3 });
+    opsPort.toggleVoucherStatus.mockResolvedValue({
+      id: 'v-1',
+      status: 'DISABLED',
+    });
+
+    const orders = await listToolsFor((s) =>
+      registrar.registerOrders(s, { canUpdateOrderStatus: true }),
+    );
+    const inventory = await listToolsFor((s) =>
+      registrar.registerInventory(s, {
+        canAdjustInventory: true,
+        canReadProducts: true,
+        canUpdateProducts: true,
+      }),
+    );
+    const analytics = await listToolsFor((s) =>
+      registrar.registerAnalytics(s, {
+        canReadProducts: true,
+        canUpdateProducts: true,
+        canReadVouchers: true,
+        canUpdateVouchers: true,
+      }),
+    );
+
+    try {
+      await orders.client.callTool({
+        name: 'admin_ship_order',
+        arguments: { orderId: 'ord-1', weightInGrams: 500 },
+      });
+      expect(opsPort.shipOrder).toHaveBeenCalledWith('ord-1', {
+        weightInGrams: 500,
+      });
+
+      await orders.client.callTool({
+        name: 'admin_deliver_order',
+        arguments: { orderId: 'ord-1' },
+      });
+      expect(opsPort.deliverOrder).toHaveBeenCalledWith('ord-1');
+
+      await inventory.client.callTool({
+        name: 'admin_adjust_inventory_stock',
+        arguments: { skuId: 'sku-1', totalStock: 25 },
+      });
+      expect(opsPort.adjustInventoryStock).toHaveBeenCalledWith('sku-1', 25);
+
+      await inventory.client.callTool({
+        name: 'admin_list_products',
+        arguments: { status: 'DRAFT' },
+      });
+      expect(opsPort.listProducts).toHaveBeenCalledWith(
+        expect.objectContaining({ status: 'DRAFT' }),
+      );
+
+      await analytics.client.callTool({
+        name: 'admin_voucher_kpis',
+        arguments: {},
+      });
+      expect(opsPort.getVoucherKpis).toHaveBeenCalledTimes(1);
+
+      await analytics.client.callTool({
+        name: 'admin_toggle_voucher_status',
+        arguments: { voucherId: 'v-1', active: false },
+      });
+      expect(opsPort.toggleVoucherStatus).toHaveBeenCalledWith('v-1', false);
+
+      await analytics.client.callTool({
+        name: 'admin_set_product_publish',
+        arguments: { productId: 'prod-1', published: true },
+      });
+      expect(opsPort.setProductPublish).toHaveBeenCalledWith('prod-1', true);
+    } finally {
+      await Promise.all([orders.close(), inventory.close(), analytics.close()]);
     }
   });
 });

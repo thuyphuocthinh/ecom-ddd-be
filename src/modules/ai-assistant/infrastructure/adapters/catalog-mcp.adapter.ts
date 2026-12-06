@@ -16,15 +16,32 @@ import type {
   ProductSuggestResult,
 } from '../../../catalog/domain/index.js';
 import { StockAvailabilityService } from '../../../inventory/application/index.js';
+import { LocationsService } from '../../../locations/locations.service.js';
+import {
+  GetProductReviewsQuery,
+  type ProductReviewsView,
+} from '../../../reviews/application/index.js';
 import type {
   ICatalogToolPort,
   McpCategoryView,
+  McpLocationView,
   McpProductDetailView,
+  McpProductReviewsResult,
   McpProductSummaryView,
   McpSearchProductsInput,
   McpSearchProductsResult,
 } from '../../application/ports/catalog-tool.port.js';
 import { sanitizeProductDescription } from '../../domain/services/product-description.util.js';
+
+function normalizeLocationSearch(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase()
+    .trim();
+}
 
 @Injectable()
 export class CatalogMcpAdapter implements ICatalogToolPort {
@@ -32,6 +49,8 @@ export class CatalogMcpAdapter implements ICatalogToolPort {
     private readonly queryBus: QueryBus,
     @Optional()
     private readonly stockAvailability?: StockAvailabilityService,
+    @Optional()
+    private readonly locationsService?: LocationsService,
   ) {}
 
   async searchProducts(
@@ -99,6 +118,73 @@ export class CatalogMcpAdapter implements ICatalogToolPort {
     );
   }
 
+  async getProductReviews(input: {
+    productId: string;
+    rating?: number;
+    sort?: 'newest' | 'rating_desc' | 'rating_asc';
+    cursor?: string;
+    limit?: number;
+  }): Promise<McpProductReviewsResult> {
+    const view = await this.queryBus.execute<
+      GetProductReviewsQuery,
+      ProductReviewsView
+    >(
+      new GetProductReviewsQuery(
+        input.productId,
+        input.rating,
+        input.sort ?? 'newest',
+        input.cursor,
+        input.limit ?? 5,
+      ),
+    );
+
+    return {
+      summary: view.summary,
+      items: view.items.map((review) => ({
+        id: review.id,
+        authorName: review.authorName,
+        variantLabel: review.variantLabel,
+        rating: review.rating,
+        comment: review.comment,
+        verifiedPurchase: true,
+        createdAt: review.createdAt.toISOString(),
+      })),
+      meta: view.meta,
+    };
+  }
+
+  async listProvinces(search?: string): Promise<McpLocationView[]> {
+    if (!this.locationsService) {
+      throw new Error('Locations service is unavailable');
+    }
+    const provinces = await this.locationsService.listProvinces();
+    return this.filterLocations(provinces, search);
+  }
+
+  async listWards(
+    provinceCode: string,
+    search?: string,
+  ): Promise<McpLocationView[]> {
+    if (!this.locationsService) {
+      throw new Error('Locations service is unavailable');
+    }
+    const wards = await this.locationsService.listWards(provinceCode);
+    return this.filterLocations(wards, search);
+  }
+
+  private filterLocations(
+    rows: readonly McpLocationView[],
+    search?: string,
+  ): McpLocationView[] {
+    const needle = search ? normalizeLocationSearch(search) : '';
+    if (!needle) return [...rows];
+    return rows.filter(
+      (row) =>
+        normalizeLocationSearch(row.name).includes(needle) ||
+        normalizeLocationSearch(row.fullName).includes(needle),
+    );
+  }
+
   private async safeReadSkuAvailability(
     skuIds: string[],
   ): Promise<Map<string, number> | undefined> {
@@ -137,6 +223,8 @@ export class CatalogMcpAdapter implements ICatalogToolPort {
       minPrice: product.minPrice,
       onSale: product.onSale,
       discountPercent: product.discountPercent,
+      ratingAvg: product.ratingAvg,
+      reviewCount: product.reviewCount,
       inStock: skus.some((sku) => sku.inStock),
       skus,
     };

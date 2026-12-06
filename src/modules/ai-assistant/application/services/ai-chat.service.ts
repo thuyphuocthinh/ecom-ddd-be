@@ -1,7 +1,7 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Response } from 'express';
-import { AiAssistantErrorCodes, Permission } from '@/core/index.js';
+import { AiAssistantErrorCodes } from '@/core/index.js';
 import { AiAssistantDomainException } from '../../domain/exceptions/ai-assistant.exception.js';
 import {
   AiChatScope,
@@ -16,8 +16,7 @@ import {
   GUEST_SYSTEM_INSTRUCTIONS,
   OPS_DOMAIN_REQUIRED_PERMISSIONS,
   OPS_DOMAIN_TO_MCP_PROVIDERS,
-  OPS_ORDERS_WRITE_SCOPE,
-  OPS_SUPPORT_READ_SCOPE,
+  OPS_OPTIONAL_WRITE_PERMISSIONS,
   OPS_SYSTEM_INSTRUCTIONS,
   OPS_UNIFIED_SYSTEM_INSTRUCTIONS,
   resolveOpsProvidersForScopes,
@@ -219,21 +218,16 @@ export class AiChatService {
       );
     }
     const scopes: string[] = [OPS_DOMAIN_REQUIRED_PERMISSIONS[domain].scope];
-    if (
-      domain === 'ops-orders' &&
-      (await this.userPermissionPort.hasAllPermissions(userId, [
-        Permission.ORDERS_CANCEL,
-      ]))
-    ) {
-      scopes.push(OPS_ORDERS_WRITE_SCOPE);
-    }
-    if (
-      (domain === 'ops-orders' || domain === 'ops-analytics') &&
-      (await this.userPermissionPort.hasAllPermissions(userId, [
-        Permission.SUPPORT_READ,
-      ]))
-    ) {
-      scopes.push(OPS_SUPPORT_READ_SCOPE);
+    for (const rule of OPS_OPTIONAL_WRITE_PERMISSIONS) {
+      if (!rule.domains.includes(domain)) continue;
+      if (
+        await this.userPermissionPort.hasAllPermissions(
+          userId,
+          rule.permissions,
+        )
+      ) {
+        scopes.push(rule.scope);
+      }
     }
     const token = await this.delegationTokenService.mintToken(userId, scopes);
     const opsComplexModel = this.getOpsComplexModel();

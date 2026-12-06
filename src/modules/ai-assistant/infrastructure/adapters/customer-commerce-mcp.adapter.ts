@@ -1,23 +1,45 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import type { CursorPage, CursorPageMeta } from '@/core/index.js';
 import {
   AddCartItemCommand,
+  ClearCartCommand,
   GetCartQuery,
   RemoveCartItemCommand,
   SetCartItemQuantityCommand,
   type CartItemResult,
 } from '../../../cart/application/index.js';
 import type { CartView } from '../../../cart/domain/index.js';
+import { NotificationQueryService } from '../../../notifications/application/index.js';
+import {
+  NotificationScope,
+  type NotificationCursorPage,
+} from '../../../notifications/domain/index.js';
 import {
   CancelOrderCommand,
+  CountOrdersByStatusQuery,
   GetOrderQuery,
   ListOrdersQuery,
 } from '../../../orders/application/index.js';
-import type { Order, OrderStatus } from '../../../orders/domain/index.js';
+import type {
+  Order,
+  OrderStatus,
+  OrderStatusCounts,
+} from '../../../orders/domain/index.js';
+import { ListOrderPaymentsQuery } from '../../../payments/application/index.js';
+import { PaymentStatus, type Payment } from '../../../payments/domain/index.js';
+import {
+  GetOrderReviewStatusQuery,
+  type OrderReviewStatusView,
+} from '../../../reviews/application/index.js';
 import { ShippingService } from '../../../shipping/application/services/shipping.service.js';
-import { ListAddressesQuery } from '../../../users/application/index.js';
-import type { Address } from '../../../users/domain/index.js';
+import {
+  AddAddressCommand,
+  GetMeQuery,
+  ListAddressesQuery,
+  SetDefaultAddressCommand,
+} from '../../../users/application/index.js';
+import type { Address, User } from '../../../users/domain/index.js';
 import {
   ListVouchersQuery,
   PreviewVoucherQuery,
@@ -26,11 +48,16 @@ import {
 } from '../../../vouchers/application/index.js';
 import type {
   ICustomerCommercePort,
+  McpAddAddressInput,
   McpAddressSummary,
   McpBestVoucherResult,
   McpCancelOrderResult,
   McpCartSummary,
+  McpCustomerNotificationsResult,
+  McpCustomerProfileView,
   McpOrderDetailView,
+  McpOrderPaymentSummaryView,
+  McpOrderReviewStatusResult,
   McpOrderSummaryView,
   McpReorderResult,
   McpReorderSkippedItem,
@@ -43,6 +70,8 @@ export class CustomerCommerceMcpAdapter implements ICustomerCommercePort {
     private readonly queryBus: QueryBus,
     private readonly commandBus: CommandBus,
     private readonly shippingService: ShippingService,
+    @Optional()
+    private readonly notificationQueryService?: NotificationQueryService,
   ) {}
 
   async getCart(userId: string): Promise<McpCartSummary> {
@@ -73,6 +102,11 @@ export class CustomerCommerceMcpAdapter implements ICustomerCommercePort {
 
   async removeCartItem(userId: string, skuId: string): Promise<void> {
     await this.commandBus.execute(new RemoveCartItemCommand(userId, skuId));
+  }
+
+  async clearCart(userId: string): Promise<{ cleared: true }> {
+    await this.commandBus.execute(new ClearCartCommand(userId));
+    return { cleared: true };
   }
 
   listVouchers(userId: string): Promise<VoucherListItem[]> {
@@ -132,7 +166,32 @@ export class CustomerCommerceMcpAdapter implements ICustomerCommercePort {
       Address[]
     >(new ListAddressesQuery(userId));
 
-    return addresses.map((addr) => ({
+    return addresses.map((addr) => this.mapAddressSummary(addr));
+  }
+
+  async addMyAddress(
+    userId: string,
+    input: McpAddAddressInput,
+  ): Promise<McpAddressSummary> {
+    const addr = await this.commandBus.execute<AddAddressCommand, Address>(
+      new AddAddressCommand(userId, input),
+    );
+    return this.mapAddressSummary(addr);
+  }
+
+  async setDefaultAddress(
+    userId: string,
+    addressId: string,
+  ): Promise<McpAddressSummary> {
+    const addr = await this.commandBus.execute<
+      SetDefaultAddressCommand,
+      Address
+    >(new SetDefaultAddressCommand(userId, addressId));
+    return this.mapAddressSummary(addr);
+  }
+
+  private mapAddressSummary(addr: Address): McpAddressSummary {
+    return {
       id: addr.id,
       label: addr.label,
       recipientName: addr.recipientName,
@@ -141,7 +200,7 @@ export class CustomerCommerceMcpAdapter implements ICustomerCommercePort {
       wardName: addr.wardName,
       provinceName: addr.provinceName,
       isDefault: addr.isDefault,
-    }));
+    };
   }
 
   estimateShippingFee(params: {
@@ -245,6 +304,120 @@ export class CustomerCommerceMcpAdapter implements ICustomerCommercePort {
       addedCount: addedSkuIds.length,
       addedSkuIds,
       skipped,
+    };
+  }
+
+  async getOrderCounts(userId: string): Promise<Record<string, number>> {
+    const counts = await this.queryBus.execute<
+      CountOrdersByStatusQuery,
+      OrderStatusCounts
+    >(new CountOrdersByStatusQuery(userId));
+    return counts as unknown as Record<string, number>;
+  }
+
+  async listOrderPayments(
+    userId: string,
+    orderId: string,
+  ): Promise<McpOrderPaymentSummaryView[]> {
+    const payments = await this.queryBus.execute<
+      ListOrderPaymentsQuery,
+      Payment[]
+    >(new ListOrderPaymentsQuery(userId, orderId));
+
+    return payments.map((p) => {
+      const payable = p.status === PaymentStatus.INITIATED;
+      return {
+        id: p.id,
+        orderId: p.orderId,
+        status: p.status,
+        amount: p.amount,
+        payUrl: payable ? p.payUrl : null,
+        hasQrCode: payable && Boolean(p.qrCode),
+        expiresAt: p.expiresAt ? p.expiresAt.toISOString() : null,
+        createdAt: p.createdAt.toISOString(),
+        updatedAt: p.updatedAt.toISOString(),
+      };
+    });
+  }
+
+  async getOrderReviewStatus(
+    userId: string,
+    orderId: string,
+  ): Promise<McpOrderReviewStatusResult> {
+    const view = await this.queryBus.execute<
+      GetOrderReviewStatusQuery,
+      OrderReviewStatusView
+    >(new GetOrderReviewStatusQuery(userId, orderId));
+
+    return {
+      orderId: view.orderId,
+      orderStatus: view.orderStatus,
+      items: view.items.map((item) => ({
+        skuId: item.skuId,
+        reviewed: item.reviewed,
+        review: item.review
+          ? {
+              id: item.review.id,
+              rating: item.review.rating,
+              comment: item.review.comment,
+              createdAt: item.review.createdAt.toISOString(),
+            }
+          : null,
+      })),
+    };
+  }
+
+  async getMyProfile(userId: string): Promise<McpCustomerProfileView> {
+    const user = await this.queryBus.execute<GetMeQuery, User>(
+      new GetMeQuery(userId),
+    );
+    return {
+      id: user.id,
+      displayName: user.displayName,
+      email: user.email,
+      role: user.role,
+      createdAt: user.createdAt.toISOString(),
+    };
+  }
+
+  async listMyNotifications(params: {
+    userId: string;
+    unreadOnly?: boolean;
+    limit?: number;
+    cursor?: string;
+  }): Promise<McpCustomerNotificationsResult> {
+    if (!this.notificationQueryService) {
+      throw new Error('Notification service is unavailable');
+    }
+
+    const [unreadCount, page] = await Promise.all([
+      this.notificationQueryService.getUnreadCount(
+        params.userId,
+        NotificationScope.CUSTOMER,
+      ),
+      this.notificationQueryService.list({
+        userId: params.userId,
+        scope: NotificationScope.CUSTOMER,
+        unreadOnly: params.unreadOnly,
+        limit: params.limit ?? 10,
+        cursor: params.cursor,
+      }) as Promise<NotificationCursorPage>,
+    ]);
+
+    return {
+      unreadCount,
+      items: page.data.map((n) => ({
+        id: n.id,
+        category: n.category,
+        type: n.type,
+        targetType: n.targetType,
+        targetId: n.targetId,
+        title: n.title,
+        body: n.body,
+        readAt: n.readAt ? n.readAt.toISOString() : null,
+        createdAt: n.createdAt.toISOString(),
+      })),
+      meta: page.meta,
     };
   }
 }

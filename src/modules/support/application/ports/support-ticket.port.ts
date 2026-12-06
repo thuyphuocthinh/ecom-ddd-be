@@ -45,9 +45,43 @@ export interface ISupportTicketPort {
     ticketId: string,
   ): Promise<SupportTicket>;
 
+  replyAsCustomer(
+    userId: string,
+    ticketId: string,
+    body: string,
+    attachments?: readonly string[],
+  ): Promise<SupportTicket>;
+
   getAdminTicketCounts(): Promise<SupportTicketStatusCounts>;
 
   listAdminTickets(
     criteria: ListAdminTicketsCriteria,
   ): Promise<NumberedPage<SupportTicket>>;
+
+  getAdminTicketDetail(ticketId: string): Promise<SupportTicket>;
+
+  claimAsStaff(staffId: string, ticketId: string): Promise<SupportTicket>;
+
+  replyAsStaff(
+    staffId: string,
+    ticketId: string,
+    input: {
+      body: string;
+      nextStatus?: SupportTicketStatus;
+      isInternal?: boolean;
+      attachments?: readonly string[];
+      expectedVersion?: number;
+    },
+  ): Promise<SupportTicket>;
+
+  updateAsAdmin(
+    ticketId: string,
+    input: {
+      status?: SupportTicketStatus;
+      priority?: SupportTicketPriority;
+      assignedToId?: string | null;
+      expectedVersion?: number;
+    },
+    actorId?: string,
+  ): Promise<SupportTicket>;
 }

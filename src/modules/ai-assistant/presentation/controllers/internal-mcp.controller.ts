@@ -20,16 +20,13 @@ export class InternalMcpController {
     @Req() req: McpAuthenticatedRequest,
     @Res() res: Response,
   ): Promise<void> {
-    const auth = req.mcpAuth!;
+    const { domain, userId, ...capabilities } = req.mcpAuth!;
     await this.mcpFactory.handleStatelessRequest(
-      auth.domain,
-      auth.userId,
+      domain,
+      userId,
       req,
       res,
-      {
-        canWriteOrders: auth.canWriteOrders,
-        canReadSupport: auth.canReadSupport,
-      },
+      capabilities,
     );
   }
 }

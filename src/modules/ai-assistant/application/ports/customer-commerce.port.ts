@@ -95,6 +95,66 @@ export interface McpReorderResult {
   skipped: McpReorderSkippedItem[];
 }
 
+export interface McpOrderPaymentSummaryView {
+  id: string;
+  orderId: string;
+  status: string;
+  amount: number;
+  payUrl: string | null;
+  hasQrCode: boolean;
+  expiresAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface McpOrderReviewStatusResult {
+  orderId: string;
+  orderStatus: string;
+  items: Array<{
+    skuId: string;
+    reviewed: boolean;
+    review: {
+      id: string;
+      rating: number;
+      comment: string | null;
+      createdAt: string;
+    } | null;
+  }>;
+}
+
+export interface McpCustomerProfileView {
+  id: string;
+  displayName: string | null;
+  email: string | null;
+  role: string;
+  createdAt: string;
+}
+
+export interface McpAddAddressInput {
+  recipientName: string;
+  phone: string;
+  wardCode: string;
+  street: string;
+  label?: string | null;
+  isDefault?: boolean;
+}
+
+export interface McpCustomerNotificationsResult {
+  unreadCount: number;
+  items: Array<{
+    id: string;
+    category: string;
+    type: string;
+    targetType: string;
+    targetId: string;
+    title: string;
+    body: string;
+    readAt: string | null;
+    createdAt: string;
+  }>;
+  meta: CursorPageMeta;
+}
+
 export interface ICustomerCommercePort {
   getCart(userId: string): Promise<McpCartSummary>;
   addToCart(userId: string, skuId: string, quantity: number): Promise<unknown>;
@@ -104,6 +164,7 @@ export interface ICustomerCommercePort {
     quantity: number,
   ): Promise<unknown>;
   removeCartItem(userId: string, skuId: string): Promise<void>;
+  clearCart(userId: string): Promise<{ cleared: true }>;
   listVouchers(userId: string): Promise<unknown[]>;
   findBestVoucherForCart(userId: string): Promise<McpBestVoucherResult>;
   previewVoucher(
@@ -111,6 +172,14 @@ export interface ICustomerCommercePort {
     code: string,
   ): Promise<McpVoucherPreviewResult>;
   listAddresses(userId: string): Promise<McpAddressSummary[]>;
+  addMyAddress(
+    userId: string,
+    input: McpAddAddressInput,
+  ): Promise<McpAddressSummary>;
+  setDefaultAddress(
+    userId: string,
+    addressId: string,
+  ): Promise<McpAddressSummary>;
   estimateShippingFee(params: {
     userId: string;
     addressId?: string;
@@ -123,7 +192,23 @@ export interface ICustomerCommercePort {
     cursor?: string;
     status?: string;
   }): Promise<{ data: McpOrderSummaryView[]; meta: CursorPageMeta }>;
+  getOrderCounts(userId: string): Promise<Record<string, number>>;
   getOrderDetail(userId: string, orderId: string): Promise<McpOrderDetailView>;
+  listOrderPayments(
+    userId: string,
+    orderId: string,
+  ): Promise<McpOrderPaymentSummaryView[]>;
+  getOrderReviewStatus(
+    userId: string,
+    orderId: string,
+  ): Promise<McpOrderReviewStatusResult>;
   cancelMyOrder(userId: string, orderId: string): Promise<McpCancelOrderResult>;
   reorderFromOrder(userId: string, orderId: string): Promise<McpReorderResult>;
+  getMyProfile(userId: string): Promise<McpCustomerProfileView>;
+  listMyNotifications(params: {
+    userId: string;
+    unreadOnly?: boolean;
+    limit?: number;
+    cursor?: string;
+  }): Promise<McpCustomerNotificationsResult>;
 }

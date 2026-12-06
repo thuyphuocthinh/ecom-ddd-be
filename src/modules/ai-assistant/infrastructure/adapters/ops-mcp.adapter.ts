@@ -1,6 +1,18 @@
 import { Injectable, Optional } from '@nestjs/common';
-import { CommandBus } from '@nestjs/cqrs';
-import { CoreErrorCodes } from '@/core/index.js';
+import { CommandBus, QueryBus } from '@nestjs/cqrs';
+import { CoreErrorCodes, type CursorPage } from '@/core/index.js';
+import {
+  GetProductByIdQuery,
+  GetProductCountsQuery,
+  GetProductsQuery,
+  PublishProductCommand,
+  UnpublishProductCommand,
+} from '../../../catalog/application/index.js';
+import type {
+  Product,
+  ProductStatus,
+  ProductStatusCounts,
+} from '../../../catalog/domain/index.js';
 import { AdminDashboardService } from '../../../dashboard/application/services/admin-dashboard.service.js';
 import type { InventoryStockFilter } from '../../../inventory/application/admin-inventory.types.js';
 import { AdminInventoryService } from '../../../inventory/application/services/admin-inventory.service.js';
@@ -10,6 +22,8 @@ import type {
   OrderStatus,
   PaymentMethod,
 } from '../../../orders/domain/index.js';
+import { AdminVoucherService } from '../../../vouchers/application/services/admin-voucher.service.js';
+import type { VoucherStatus } from '../../../vouchers/domain/index.js';
 import type {
   IOpsToolPort,
   OpsPendingOrderStockRiskItem,
@@ -25,6 +39,10 @@ export class OpsMcpAdapter implements IOpsToolPort {
     private readonly adminDashboardService: AdminDashboardService,
     @Optional()
     private readonly commandBus?: CommandBus,
+    @Optional()
+    private readonly queryBus?: QueryBus,
+    @Optional()
+    private readonly adminVoucherService?: AdminVoucherService,
   ) {}
 
   listOrders(params: {
@@ -143,13 +161,160 @@ export class OpsMcpAdapter implements IOpsToolPort {
     orderId: string,
     reason?: string,
   ): Promise<{ cancelled: true; orderId: string }> {
+    const commandBus = this.requireCommandBus('admin order cancellation');
+    await commandBus.execute(new AdminCancelOrderCommand(orderId, reason));
+    return { cancelled: true, orderId };
+  }
+
+  shipOrder(
+    orderId: string,
+    payload?: {
+      weightInGrams?: number;
+      length?: number;
+      width?: number;
+      height?: number;
+      note?: string;
+      requiredNote?: 'CHOXEMHANGKHONGTHU' | 'CHOTHUBANG' | 'KHONGCHOXEMHANG';
+    },
+  ): Promise<unknown> {
+    return this.adminOrderService.shipOrder(orderId, payload);
+  }
+
+  deliverOrder(orderId: string): Promise<unknown> {
+    return this.adminOrderService.deliverOrder(orderId);
+  }
+
+  adjustInventoryStock(skuId: string, totalStock: number): Promise<unknown> {
+    return this.adminInventoryService.adjustStock(skuId, { totalStock });
+  }
+
+  async listProducts(params: {
+    limit?: number;
+    cursor?: string;
+    categoryId?: string;
+    search?: string;
+    status?: string;
+  }): Promise<unknown> {
+    const queryBus = this.requireQueryBus('admin product listing');
+    const page = await queryBus.execute<GetProductsQuery, CursorPage<Product>>(
+      new GetProductsQuery(
+        params.limit ?? 20,
+        params.cursor,
+        params.categoryId,
+        params.search,
+        params.status as ProductStatus | undefined,
+      ),
+    );
+    return {
+      data: page.data.map((product) => this.mapAdminProductView(product)),
+      meta: page.meta,
+    };
+  }
+
+  getProductCounts(): Promise<unknown> {
+    const queryBus = this.requireQueryBus('admin product counts');
+    return queryBus.execute<GetProductCountsQuery, ProductStatusCounts>(
+      new GetProductCountsQuery(),
+    );
+  }
+
+  async getProductDetail(productId: string): Promise<unknown> {
+    const queryBus = this.requireQueryBus('admin product detail');
+    const product = await queryBus.execute<GetProductByIdQuery, Product>(
+      new GetProductByIdQuery(productId),
+    );
+    return this.mapAdminProductView(product);
+  }
+
+  async setProductPublish(
+    productId: string,
+    published: boolean,
+  ): Promise<unknown> {
+    const commandBus = this.requireCommandBus('admin product publish');
+    const product = await commandBus.execute<
+      PublishProductCommand | UnpublishProductCommand,
+      Product
+    >(
+      published
+        ? new PublishProductCommand(productId)
+        : new UnpublishProductCommand(productId),
+    );
+    return this.mapAdminProductView(product);
+  }
+
+  listVouchers(params: {
+    page?: number;
+    limit?: number;
+    status?: string;
+    search?: string;
+  }): Promise<unknown> {
+    const voucherService = this.requireVoucherService();
+    return voucherService.listVouchers({
+      page: params.page ?? 1,
+      limit: params.limit ?? 20,
+      status: params.status as VoucherStatus | undefined,
+      q: params.search,
+    });
+  }
+
+  getVoucherKpis(): Promise<unknown> {
+    return this.requireVoucherService().getVoucherKpis();
+  }
+
+  toggleVoucherStatus(voucherId: string, active: boolean): Promise<unknown> {
+    return this.requireVoucherService().updateVoucherStatus(voucherId, active);
+  }
+
+  private mapAdminProductView(product: Product) {
+    return {
+      id: product.id,
+      name: product.name,
+      slug: product.slug,
+      status: product.status,
+      categoryId: product.categoryId,
+      categoryName: product.categoryName,
+      minPrice: product.minPrice,
+      onSale: product.onSale,
+      discountPercent: product.discountPercent,
+      ratingAvg: product.ratingAvg,
+      reviewCount: product.reviewCount,
+      skus: product.skus.map((sku) => ({
+        id: sku.id,
+        skuCode: sku.skuCode,
+        price: sku.price.amount,
+        compareAtPrice: sku.compareAtPrice ? sku.compareAtPrice.amount : null,
+        attributes: sku.attributes.toPlainObject(),
+      })),
+    };
+  }
+
+  private requireCommandBus(action: string): CommandBus {
     if (!this.commandBus) {
       throw new AiAssistantDomainException(
         CoreErrorCodes.SYSTEM_ERROR,
-        'CommandBus is not available for admin order cancellation',
+        `CommandBus is not available for ${action}`,
       );
     }
-    await this.commandBus.execute(new AdminCancelOrderCommand(orderId, reason));
-    return { cancelled: true, orderId };
+    return this.commandBus;
+  }
+
+  private requireQueryBus(action: string): QueryBus {
+    if (!this.queryBus) {
+      throw new AiAssistantDomainException(
+        CoreErrorCodes.SYSTEM_ERROR,
+        `QueryBus is not available for ${action}`,
+      );
+    }
+    return this.queryBus;
+  }
+
+  private requireVoucherService(): AdminVoucherService {
+    if (!this.adminVoucherService) {
+      throw new AiAssistantDomainException(
+        CoreErrorCodes.SYSTEM_ERROR,
+        'AdminVoucherService is not available',
+      );
+    }
+    return this.adminVoucherService;
   }
 }

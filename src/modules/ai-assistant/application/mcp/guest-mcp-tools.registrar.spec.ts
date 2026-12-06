@@ -35,6 +35,9 @@ describe('GuestMcpToolsRegistrar', () => {
     getProductDetail: ReturnType<typeof vi.fn>;
     getCategories: ReturnType<typeof vi.fn>;
     getProductFacets: ReturnType<typeof vi.fn>;
+    getProductReviews: ReturnType<typeof vi.fn>;
+    listProvinces: ReturnType<typeof vi.fn>;
+    listWards: ReturnType<typeof vi.fn>;
   };
   let registrar: GuestMcpToolsRegistrar;
 
@@ -45,13 +48,16 @@ describe('GuestMcpToolsRegistrar', () => {
       getProductDetail: vi.fn(),
       getCategories: vi.fn(),
       getProductFacets: vi.fn(),
+      getProductReviews: vi.fn(),
+      listProvinces: vi.fn(),
+      listWards: vi.fn(),
     };
     registrar = new GuestMcpToolsRegistrar(
       catalogPort as unknown as ICatalogToolPort,
     );
   });
 
-  it('registers only public read-only catalog tools', async () => {
+  it('registers only public read-only catalog, reviews, and location tools', async () => {
     const { client, close } = await connectTestClient((s) =>
       registrar.register(s),
     );
@@ -61,6 +67,9 @@ describe('GuestMcpToolsRegistrar', () => {
         'get_categories',
         'get_product_detail',
         'get_product_facets',
+        'get_product_reviews',
+        'list_provinces',
+        'list_wards',
         'search_products',
         'suggest_products',
       ]);
@@ -215,6 +224,77 @@ describe('GuestMcpToolsRegistrar', () => {
         category: KnowledgeCategory.POLICY,
         limit: 3,
       });
+    } finally {
+      await close();
+    }
+  });
+
+  it('supports minRating/rating_desc search, get_product_reviews, list_provinces, and list_wards', async () => {
+    catalogPort.searchProducts.mockResolvedValue({ items: [], meta: {} });
+    catalogPort.getProductReviews.mockResolvedValue({
+      summary: {
+        ratingAvg: 4.8,
+        reviewCount: 5,
+        breakdown: { 1: 0, 2: 0, 3: 0, 4: 1, 5: 4 },
+      },
+      items: [],
+      meta: { hasMore: false, nextCursor: null },
+    });
+    catalogPort.listProvinces.mockResolvedValue([
+      {
+        code: '01',
+        name: 'Hà Nội',
+        fullName: 'Thành phố Hà Nội',
+        type: 'CITY',
+      },
+    ]);
+    catalogPort.listWards.mockResolvedValue([
+      {
+        code: '00001',
+        name: 'Phúc Xá',
+        fullName: 'Phường Phúc Xá',
+        type: 'WARD',
+      },
+    ]);
+
+    const { client, close } = await connectTestClient((s) =>
+      registrar.register(s),
+    );
+    try {
+      await client.callTool({
+        name: 'search_products',
+        arguments: { minRating: 4, sort: 'rating_desc' },
+      });
+      expect(catalogPort.searchProducts).toHaveBeenCalledWith(
+        expect.objectContaining({
+          minRating: 4,
+          sort: 'rating_desc',
+        }),
+      );
+
+      await client.callTool({
+        name: 'get_product_reviews',
+        arguments: { productId: 'prod-1', rating: 5 },
+      });
+      expect(catalogPort.getProductReviews).toHaveBeenCalledWith({
+        productId: 'prod-1',
+        rating: 5,
+        sort: undefined,
+        cursor: undefined,
+        limit: 5,
+      });
+
+      await client.callTool({
+        name: 'list_provinces',
+        arguments: { search: 'ha noi' },
+      });
+      expect(catalogPort.listProvinces).toHaveBeenCalledWith('ha noi');
+
+      await client.callTool({
+        name: 'list_wards',
+        arguments: { provinceCode: '01', search: 'phuc xa' },
+      });
+      expect(catalogPort.listWards).toHaveBeenCalledWith('01', 'phuc xa');
     } finally {
       await close();
     }
