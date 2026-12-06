@@ -141,6 +141,8 @@ describe('ProductSearchSyncListener', () => {
       skuPrices: [150000],
       inStock: true,
       onSale: true,
+      ratingAvg: 0,
+      reviewCount: 0,
       createdAt: now.toISOString(),
       updatedAt: now.toISOString(),
     });

@@ -118,6 +118,12 @@ export class ProductResponseDto {
   })
   inStock?: boolean;
 
+  @ApiProperty({ example: 4.8, description: 'Điểm đánh giá trung bình (0..5)' })
+  ratingAvg: number;
+
+  @ApiProperty({ example: 12, description: 'Tổng số lượt đánh giá' })
+  reviewCount: number;
+
   @ApiProperty()
   createdAt: Date;
 

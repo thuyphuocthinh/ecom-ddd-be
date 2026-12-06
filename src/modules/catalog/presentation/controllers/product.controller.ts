@@ -108,6 +108,7 @@ export class ProductController {
         maxPrice: dto.maxPrice,
         inStock: dto.inStock === 'true' ? true : undefined,
         onSale: dto.onSale === 'true' ? true : undefined,
+        minRating: dto.minRating,
       }),
     );
     return {
@@ -140,6 +141,7 @@ export class ProductController {
         maxPrice: dto.maxPrice,
         inStock: dto.inStock === 'true' ? true : undefined,
         onSale: dto.onSale === 'true' ? true : undefined,
+        minRating: dto.minRating,
       }),
     );
   }

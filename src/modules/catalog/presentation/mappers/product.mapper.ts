@@ -47,6 +47,8 @@ export class ProductMapper {
       minPrice: entity.minPrice,
       onSale: entity.onSale,
       discountPercent: entity.discountPercent,
+      ratingAvg: entity.ratingAvg,
+      reviewCount: entity.reviewCount,
       createdAt: entity.createdAt,
       updatedAt: entity.updatedAt,
     };
@@ -106,6 +108,8 @@ export class ProductMapper {
       minPrice: entity.minPrice,
       onSale: entity.onSale,
       discountPercent: entity.discountPercent,
+      ratingAvg: entity.ratingAvg,
+      reviewCount: entity.reviewCount,
       thumbnail: props.thumbnail,
       status: props.status,
       skus,

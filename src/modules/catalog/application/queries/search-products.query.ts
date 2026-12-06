@@ -15,6 +15,7 @@ export interface SearchProductsOptions {
   maxPrice?: number;
   inStock?: boolean;
   onSale?: boolean;
+  minRating?: number;
 }
 
 /**

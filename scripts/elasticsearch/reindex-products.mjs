@@ -73,6 +73,8 @@ const PRODUCT_INDEX_MAPPING = {
       skuPrices: { type: 'double' },
       inStock: { type: 'boolean' },
       onSale: { type: 'boolean' },
+      ratingAvg: { type: 'double' },
+      reviewCount: { type: 'integer' },
       createdAt: { type: 'date' },
       updatedAt: { type: 'date' },
     },
@@ -175,6 +177,8 @@ async function main() {
           skuPrices,
           inStock,
           onSale,
+          ratingAvg: Number(product.ratingAvg ?? 0),
+          reviewCount: Number(product.reviewCount ?? 0),
           createdAt: product.createdAt.toISOString(),
           updatedAt: product.updatedAt.toISOString(),
         };

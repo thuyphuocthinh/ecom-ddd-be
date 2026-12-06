@@ -3,6 +3,7 @@ export const PRODUCT_SORTS = [
   'newest',
   'price_asc',
   'price_desc',
+  'rating_desc',
   'relevance',
 ] as const;
 export type ProductSort = (typeof PRODUCT_SORTS)[number];
@@ -43,6 +44,8 @@ export interface ProductSearchFilters {
   inStock?: boolean;
   /** Some SKU of the product has a price before a discount. */
   onSale?: boolean;
+  /** Minimum average rating (1..5). */
+  minRating?: number;
 }
 
 export interface SearchProductsByCursorParams extends ProductSearchFilters {

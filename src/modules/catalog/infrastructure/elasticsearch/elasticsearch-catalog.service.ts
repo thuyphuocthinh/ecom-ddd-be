@@ -89,6 +89,8 @@ export const PRODUCT_INDEX_MAPPING: {
       skuPrices: { type: 'double' },
       inStock: { type: 'boolean' },
       onSale: { type: 'boolean' },
+      ratingAvg: { type: 'double' },
+      reviewCount: { type: 'integer' },
       createdAt: { type: 'date' },
       updatedAt: { type: 'date' },
     },
@@ -516,8 +518,15 @@ export class ElasticsearchCatalogService {
   private buildBoolQuery(
     filters: ProductSearchFilters,
   ): estypes.QueryDslQueryContainer {
-    const { search, categoryPath, minPrice, maxPrice, inStock, onSale } =
-      filters;
+    const {
+      search,
+      categoryPath,
+      minPrice,
+      maxPrice,
+      inStock,
+      onSale,
+      minRating,
+    } = filters;
 
     const filterClauses: estypes.QueryDslQueryContainer[] = [
       { term: { status: ProductStatus.PUBLISHED } },
@@ -531,6 +540,9 @@ export class ElasticsearchCatalogService {
     }
     if (onSale) {
       filterClauses.push({ term: { onSale: true } });
+    }
+    if (minRating !== undefined) {
+      filterClauses.push({ range: { ratingAvg: { gte: minRating } } });
     }
     if (minPrice !== undefined || maxPrice !== undefined) {
       const range: estypes.QueryDslNumberRangeQuery = {};
@@ -588,6 +600,12 @@ export class ElasticsearchCatalogService {
       case 'price_desc':
         return [
           { minPrice: { order: 'desc', missing: '_last' } },
+          { id: { order: 'desc' } },
+        ];
+      case 'rating_desc':
+        return [
+          { ratingAvg: { order: 'desc' } },
+          { reviewCount: { order: 'desc' } },
           { id: { order: 'desc' } },
         ];
       case 'newest':

@@ -105,6 +105,8 @@ describe('SyncProductsToEsHandler', () => {
           skuPrices: [25000000, 27000000],
           inStock: true,
           onSale: true,
+          ratingAvg: 0,
+          reviewCount: 0,
           createdAt: '2026-01-01T00:00:00.000Z',
           updatedAt: '2026-01-02T10:00:00.000Z',
         },

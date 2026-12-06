@@ -512,4 +512,41 @@ describe('ElasticsearchCatalogService', () => {
       );
     });
   });
+
+  describe('rating filter and sort', () => {
+    it('applies minRating range filter and rating_desc sort in searchByPage', async () => {
+      clientMock.search.mockResolvedValue({
+        hits: {
+          total: { value: 1 },
+          hits: [{ _id: 'prod_top' }],
+        },
+      });
+
+      const result = await service.searchByPage({
+        limit: 12,
+        page: 1,
+        sort: 'rating_desc',
+        minRating: 4,
+      });
+
+      expect(clientMock.search).toHaveBeenCalledWith(
+        expect.objectContaining({
+          index: 'products',
+          sort: [
+            { ratingAvg: { order: 'desc' } },
+            { reviewCount: { order: 'desc' } },
+            { id: { order: 'desc' } },
+          ],
+          query: expect.objectContaining({
+            bool: expect.objectContaining({
+              filter: expect.arrayContaining([
+                { range: { ratingAvg: { gte: 4 } } },
+              ]),
+            }),
+          }),
+        }),
+      );
+      expect(result).toEqual({ productIds: ['prod_top'], total: 1 });
+    });
+  });
 });

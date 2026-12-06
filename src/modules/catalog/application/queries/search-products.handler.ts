@@ -101,6 +101,7 @@ export class SearchProductsHandler implements IQueryHandler<
       maxPrice: options.maxPrice,
       inStock: options.inStock,
       onSale: options.onSale,
+      minRating: options.minRating,
     };
 
     let found: {

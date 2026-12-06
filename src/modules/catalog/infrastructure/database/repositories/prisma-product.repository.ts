@@ -55,6 +55,8 @@ const orderBy = (sort: ProductSort, search?: string): Prisma.Sql => {
       return Prisma.sql`p."minPrice" ASC NULLS LAST, p."id" ASC`;
     case 'price_desc':
       return Prisma.sql`p."minPrice" DESC NULLS LAST, p."id" DESC`;
+    case 'rating_desc':
+      return Prisma.sql`p."ratingAvg" DESC, p."reviewCount" DESC, p."id" DESC`;
     case 'relevance':
       return Prisma.sql`ts_rank(p."searchVector", plainto_tsquery('simple', public.immutable_unaccent(${search}))) DESC, p."id" DESC`;
     default:
@@ -67,7 +69,15 @@ const orderBy = (sort: ProductSort, search?: string): Prisma.Sql => {
  * products are ever here, whatever the filters say.
  */
 function searchConditions(filters: ProductSearchFilters): Prisma.Sql[] {
-  const { categoryPath, search, minPrice, maxPrice, inStock, onSale } = filters;
+  const {
+    categoryPath,
+    search,
+    minPrice,
+    maxPrice,
+    inStock,
+    onSale,
+    minRating,
+  } = filters;
   const conditions: Prisma.Sql[] = [Prisma.sql`p."status" = 'PUBLISHED'`];
   if (categoryPath) {
     // Every category path ends with `/`, so `/10/` matches `/10/20/` but not `/100/`
@@ -102,6 +112,9 @@ function searchConditions(filters: ProductSearchFilters): Prisma.Sql[] {
     conditions.push(
       Prisma.sql`EXISTS (SELECT 1 FROM "Sku" s WHERE s."productId" = p."id" AND s."compareAtPrice" IS NOT NULL)`,
     );
+  }
+  if (minRating !== undefined) {
+    conditions.push(Prisma.sql`p."ratingAvg" >= ${minRating}::numeric`);
   }
   return conditions;
 }

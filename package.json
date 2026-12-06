@@ -22,6 +22,7 @@
     "test:e2e": "vitest run --config ./vitest.config.e2e.ts",
     "postinstall": "prisma skills sync || exit 0",
     "seed:admin": "node scripts/seed-admin.mjs",
+    "seed:reviews": "node scripts/seed-reviews.mjs",
     "seed:es": "node scripts/elasticsearch/reindex-products.mjs",
     "sync:ghn": "node scripts/sync-ghn-locations.mjs",
     "sync:knowledge": "node scripts/sync-knowledge-docs.mjs",

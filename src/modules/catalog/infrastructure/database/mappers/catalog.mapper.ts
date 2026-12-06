@@ -89,6 +89,9 @@ export class CatalogMapper {
         images: prismaProduct.images ?? [],
         status: statusMap[prismaProduct.status],
         skus,
+        ratingAvg:
+          prismaProduct.ratingAvg != null ? Number(prismaProduct.ratingAvg) : 0,
+        reviewCount: prismaProduct.reviewCount ?? 0,
         version: prismaProduct.version,
       },
       prismaProduct.id,
@@ -104,7 +107,10 @@ export class CatalogMapper {
 
   static toProductPersistence(
     product: Product,
-  ): Omit<PrismaProduct, 'createdAt' | 'updatedAt'> {
+  ): Omit<
+    PrismaProduct,
+    'createdAt' | 'updatedAt' | 'ratingAvg' | 'reviewCount'
+  > {
     const statusMap: Record<ProductStatus, PrismaProductStatus> = {
       [ProductStatus.DRAFT]: 'DRAFT',
       [ProductStatus.PUBLISHED]: 'PUBLISHED',

@@ -73,6 +73,8 @@ model Product {
   // The lowest price among the SKUs, kept by the repository every time a product is saved. It is
   // what the public list sorts by price on, so it must never be written anywhere else.
   minPrice    Decimal?      @db.Decimal(10, 2)
+  ratingAvg   Decimal       @default(0) @db.Decimal(3, 2)
+  reviewCount Int           @default(0)
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt
 
@@ -88,10 +90,12 @@ model Product {
 
   category Category @relation(fields: [categoryId], references: [id])
   skus     Sku[]
+  reviews  ProductReview[]
 
   @@index([categoryId, status])
   @@index([status, createdAt(sort: Desc), id(sort: Desc)])
   @@index([status, minPrice, id])
+  @@index([status, ratingAvg(sort: Desc), id(sort: Desc)])
   @@index([searchVector], type: Gin)
   @@index([name(ops: raw("gin_trgm_ops"))], type: Gin)
 }
@@ -181,6 +185,7 @@ model User {
   assignedSupportTickets SupportTicket[]      @relation("AssignedSupportTickets")
   aiChatSessions         AiChatSession[]
   notifications          Notification[]
+  reviews                ProductReview[]
 
   @@index([createdAt(sort: Desc), id(sort: Desc)])
 }
@@ -464,7 +469,8 @@ model OrderItem {
   quantity    Int
   lineTotal   Decimal @db.Decimal(12, 2)
 
-  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  order  Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  review ProductReview?
 
   @@unique([orderId, skuId])
   @@index([skuId])
@@ -911,6 +917,29 @@ model Notification {
   @@index([userId, scope, createdAt(sort: Desc), id(sort: Desc)])
   @@index([userId, scope, category, createdAt(sort: Desc), id(sort: Desc)])
   @@index([targetType, targetId])
+}
+
+// Verified-purchase product review (1 review per delivered OrderItem, immutable after creation).
+// Hand-written in the migration: CHECK ("rating" BETWEEN 1 AND 5), CHECK ("ratingAvg" BETWEEN 0 AND 5),
+// and CHECK ("reviewCount" >= 0).
+model ProductReview {
+  id           String   @id
+  productId    String
+  orderItemId  String   @unique
+  userId       String
+  authorName   String   @db.VarChar(120)
+  variantLabel String?  @db.VarChar(255)
+  rating       Int
+  comment      String?  @db.VarChar(1000)
+  createdAt    DateTime @default(now())
+
+  product   Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  orderItem OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([productId, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([productId, rating, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([userId, createdAt(sort: Desc)])
 }
 
 

@@ -15,6 +15,8 @@ export interface ProductIndexDocument {
   readonly skuPrices: readonly number[];
   readonly inStock: boolean;
   readonly onSale: boolean;
+  readonly ratingAvg: number;
+  readonly reviewCount: number;
   readonly createdAt: string;
   readonly updatedAt: string;
 }
@@ -28,6 +30,8 @@ export interface ProductIndexSource {
   status: string;
   categoryId: string;
   minPrice: unknown;
+  ratingAvg?: unknown;
+  reviewCount?: number;
   createdAt: Date;
   updatedAt: Date;
   category: { path: string; name: string };
@@ -77,6 +81,8 @@ export function toProductIndexDocument(
     skuPrices,
     inStock,
     onSale,
+    ratingAvg: Number(product.ratingAvg ?? 0),
+    reviewCount: Number(product.reviewCount ?? 0),
     createdAt: product.createdAt.toISOString(),
     updatedAt: product.updatedAt.toISOString(),
   };

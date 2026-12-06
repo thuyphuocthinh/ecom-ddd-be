@@ -890,3 +890,36 @@ export const NotificationErrorCodes = {
     status: HttpStatus.CONFLICT,
   },
 } as const satisfies Record<string, ErrorCode>;
+
+export const ReviewErrorCodes = {
+  DOMAIN_EXCEPTION: {
+    code: 'REV-000',
+    message: 'Dữ liệu đánh giá không hợp lệ',
+    status: HttpStatus.BAD_REQUEST,
+  },
+  ORDER_ITEM_NOT_FOUND: {
+    code: 'REV-001',
+    message: 'Không tìm thấy sản phẩm trong đơn hàng của bạn',
+    status: HttpStatus.NOT_FOUND,
+  },
+  ORDER_NOT_DELIVERED: {
+    code: 'REV-002',
+    message: 'Chỉ đơn hàng đã giao thành công mới có thể đánh giá',
+    status: HttpStatus.CONFLICT,
+  },
+  ALREADY_REVIEWED: {
+    code: 'REV-003',
+    message: 'Bạn đã đánh giá sản phẩm này trong đơn hàng rồi',
+    status: HttpStatus.CONFLICT,
+  },
+  PRODUCT_UNAVAILABLE: {
+    code: 'REV-004',
+    message: 'Sản phẩm này hiện không còn khả dụng để nhận đánh giá',
+    status: HttpStatus.CONFLICT,
+  },
+  INVALID_RATING: {
+    code: 'REV-005',
+    message: 'Số sao đánh giá phải là số nguyên từ 1 đến 5',
+    status: HttpStatus.BAD_REQUEST,
+  },
+} as const satisfies Record<string, ErrorCode>;

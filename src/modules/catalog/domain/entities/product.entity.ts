@@ -24,6 +24,8 @@ export interface ProductProps {
   images?: string[];
   status: ProductStatus;
   skus: Sku[]; // Danh sách biến thể
+  ratingAvg?: number;
+  reviewCount?: number;
   // Optimistic concurrency token. Mutating methods below don't bump this —
   // the repository increments it on a successful save, so it always
   // reflects the row version this in-memory instance was loaded from.
@@ -56,6 +58,8 @@ export class Product extends AggregateRoot<ProductProps> {
         images: props.images || [],
         status: ProductStatus.DRAFT, // Mặc định luôn là DRAFT
         skus: [],
+        ratingAvg: props.ratingAvg ?? 0,
+        reviewCount: props.reviewCount ?? 0,
         version: 1,
       },
       productId,
@@ -93,6 +97,12 @@ export class Product extends AggregateRoot<ProductProps> {
   }
   get version(): number {
     return this.props.version;
+  }
+  get ratingAvg(): number {
+    return this.props.ratingAvg ?? 0;
+  }
+  get reviewCount(): number {
+    return this.props.reviewCount ?? 0;
   }
 
   /** The lowest selling price among the SKUs, or null when there is none. */
